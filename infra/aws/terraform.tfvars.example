@@ -1,0 +1,19 @@
+# Copy this file to terraform.tfvars and fill in your own values.
+# terraform.tfvars is gitignored -- never commit it if it ever contains
+# anything sensitive (it currently only holds non-secret config, but keep
+# the habit).
+
+aws_region   = "us-east-1"
+environment  = "production"
+project_name = "deeptech-outreach"
+
+# REQUIRED: which GitHub repo is allowed to deploy via OIDC.
+github_repository = "your-org/your-repo"
+
+# Networking / access. Defaults to fully closed inbound (SSM only).
+# api_public       = false
+# ssh_ingress_cidr = null
+# key_pair_name    = null
+
+# Set api_public = true (and optionally change api_public_port) if you
+# want the API reachable directly from the internet.

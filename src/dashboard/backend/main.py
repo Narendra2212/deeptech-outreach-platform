@@ -1,0 +1,254 @@
+"""FastAPI application for DeepTech Outreach Dashboard."""
+from contextlib import asynccontextmanager
+from typing import List, Optional
+
+from fastapi import FastAPI, Depends, HTTPException, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.database.connection import get_db, engine
+from src.database.models import Base, Opportunity, Investor, Startup, Application
+from src.crm.manager import CRMManager
+from src.ai_engine.ranker import OpportunityRanker, StartupProfile
+from src.config.settings import get_settings
+from src.utils.logging import get_logger, configure_logging
+
+logger = get_logger(__name__)
+settings = get_settings()
+configure_logging()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    logger.info("Database tables created")
+    yield
+    await engine.dispose()
+    logger.info("Application shutdown")
+
+
+app = FastAPI(
+    title="DeepTech Outreach Platform",
+    description="API for DeepTech Startup Outreach Platform",
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"] if settings.is_development else ["https://deeptech-outreach.com"],
+    allow_credentials=True, allow_methods=["*"], allow_headers=["*"],
+)
+
+
+@app.middleware("http")
+async def require_api_key(request: Request, call_next):
+    """Guard every route except /health with a shared API key.
+
+    This service has no user-level auth (it's an internal data API meant
+    to be called by other Aerora services, not end users). If API_KEY is
+    configured, callers must send it via the X-API-Key header. If API_KEY
+    is unset (e.g. local dev), this check is skipped entirely.
+    """
+    if settings.api_key and request.url.path != "/health":
+        if request.headers.get("X-API-Key") != settings.api_key:
+            return JSONResponse(status_code=401, content={"detail": "Invalid or missing API key"})
+    return await call_next(request)
+
+
+async def get_db_session() -> AsyncSession:
+    async for session in get_db():
+        yield session
+
+
+@app.get("/api/opportunities")
+async def list_opportunities(
+    sector: Optional[str] = Query(None),
+    country: Optional[str] = Query(None),
+    opportunity_type: Optional[str] = Query(None),
+    min_score: Optional[float] = Query(None, ge=0, le=100),
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """List opportunities with filters."""
+    from sqlalchemy import select
+    query = select(Opportunity).where(Opportunity.is_active == True)
+    if sector:
+        query = query.where(Opportunity.sectors.contains([sector]))
+    if country:
+        query = query.where(Opportunity.country == country.lower())
+    if opportunity_type:
+        query = query.where(Opportunity.opportunity_type == opportunity_type)
+    if min_score:
+        query = query.where(Opportunity.opportunity_score >= min_score)
+    query = query.order_by(Opportunity.opportunity_score.desc()).offset(offset).limit(limit)
+    result = await db.execute(query)
+    opportunities = result.scalars().all()
+    return {
+        "items": [
+            {"id": o.id, "name": o.name, "type": o.opportunity_type, "sectors": o.sectors,
+             "country": o.country, "funding": o.funding_amount, "score": o.opportunity_score,
+             "deadline": o.application_closes.isoformat() if o.application_closes else None,
+             "website": o.website}
+            for o in opportunities
+        ],
+        "total": len(opportunities), "offset": offset, "limit": limit,
+    }
+
+
+@app.get("/api/opportunities/{opportunity_id}")
+async def get_opportunity(opportunity_id: int, db: AsyncSession = Depends(get_db_session)):
+    """Get opportunity details."""
+    from sqlalchemy import select
+    result = await db.execute(select(Opportunity).where(Opportunity.id == opportunity_id))
+    opp = result.scalar_one_or_none()
+    if not opp:
+        raise HTTPException(status_code=404, detail="Opportunity not found")
+    return {
+        "id": opp.id, "name": opp.name, "type": opp.opportunity_type, "sectors": opp.sectors,
+        "country": opp.country, "city": opp.city, "description": opp.description,
+        "eligibility": opp.eligibility, "funding": opp.funding_amount,
+        "equity": opp.equity_percentage,
+        "deadline": opp.application_closes.isoformat() if opp.application_closes else None,
+        "is_rolling": opp.is_rolling, "website": opp.website,
+        "application_url": opp.application_url, "email": opp.email,
+        "linkedin": opp.linkedin_url, "score": opp.opportunity_score,
+        "priority": opp.priority,
+        "contacts": [{"name": c.name, "role": c.role, "email": c.email, "email_status": c.email_status} for c in opp.contacts],
+    }
+
+
+@app.post("/api/opportunities/{opportunity_id}/rank")
+async def rank_opportunity(opportunity_id: int, startup_profile: dict, db: AsyncSession = Depends(get_db_session)):
+    """Rank a specific opportunity against startup profile."""
+    from sqlalchemy import select
+    result = await db.execute(select(Opportunity).where(Opportunity.id == opportunity_id))
+    opp = result.scalar_one_or_none()
+    if not opp:
+        raise HTTPException(status_code=404, detail="Opportunity not found")
+
+    ranker = OpportunityRanker()
+    profile = StartupProfile(**startup_profile)
+    scored = ranker.rank_opportunities([{
+        "id": opp.id, "name": opp.name, "opportunity_type": opp.opportunity_type,
+        "sectors": opp.sectors, "country": opp.country, "description": opp.description,
+        "funding_amount": opp.funding_amount, "funding_max": opp.funding_max,
+        "application_closes": opp.application_closes, "is_rolling": opp.is_rolling,
+        "investment_stage": opp.investment_stage, "trl_level": opp.trl_level,
+    }], profile)
+    return scored[0] if scored else None
+
+
+@app.get("/api/investors")
+async def list_investors(
+    sector: Optional[str] = Query(None),
+    country: Optional[str] = Query(None),
+    investor_type: Optional[str] = Query(None),
+    limit: int = Query(50, ge=1, le=500),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """List investors with filters."""
+    from sqlalchemy import select
+    query = select(Investor).where(Investor.is_active == True)
+    if sector:
+        query = query.where(Investor.sectors.contains([sector]))
+    if country:
+        query = query.where(Investor.country == country.lower())
+    if investor_type:
+        query = query.where(Investor.investor_type == investor_type)
+    query = query.order_by(Investor.relevance_score.desc()).limit(limit)
+    result = await db.execute(query)
+    investors = result.scalars().all()
+    return {
+        "items": [
+            {"id": i.id, "name": i.name, "type": i.investor_type, "sectors": i.sectors,
+             "country": i.country, "ticket_min": i.ticket_size_min, "ticket_max": i.ticket_size_max,
+             "relevance": i.relevance_score}
+            for i in investors
+        ],
+        "total": len(investors),
+    }
+
+
+@app.get("/api/crm/applications")
+async def list_applications(
+    status: Optional[str] = Query(None),
+    priority: Optional[str] = Query(None),
+    overdue: bool = Query(False),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """List CRM applications."""
+    crm = CRMManager(db)
+    from src.config.constants import ApplicationStatus, Priority
+    status_enum = ApplicationStatus(status) if status else None
+    priority_enum = Priority(priority) if priority else None
+    applications = await crm.get_applications(status=status_enum, priority=priority_enum, overdue=overdue)
+    return {
+        "items": [
+            {"id": app.id, "opportunity_name": app.opportunity.name, "status": app.status,
+             "priority": app.priority, "applied_at": app.applied_at.isoformat() if app.applied_at else None,
+             "reminder_date": app.reminder_date.isoformat() if app.reminder_date else None,
+             "follow_up_date": app.follow_up_date.isoformat() if app.follow_up_date else None}
+            for app in applications
+        ],
+        "total": len(applications),
+    }
+
+
+@app.post("/api/crm/applications")
+async def create_application(
+    opportunity_id: int, notes: Optional[str] = None, priority: str = "medium",
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Create new application tracking entry."""
+    from src.config.constants import Priority
+    crm = CRMManager(db)
+    priority_enum = Priority(priority)
+    application = await crm.create_application(opportunity_id=opportunity_id, notes=notes, priority=priority_enum)
+    return {"id": application.id, "status": "created"}
+
+
+@app.get("/api/crm/stats")
+async def get_crm_stats(db: AsyncSession = Depends(get_db_session)):
+    """Get CRM dashboard statistics."""
+    crm = CRMManager(db)
+    return await crm.get_dashboard_stats()
+
+
+@app.get("/api/export/{data_type}")
+async def export_data(
+    data_type: str, format: str = Query("csv", enum=["csv", "excel", "json"]),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Export data in various formats."""
+    from src.output.exporter import DataExporter
+    exporter = DataExporter(db)
+    if data_type == "opportunities":
+        data = await exporter.export_opportunities()
+    elif data_type == "investors":
+        data = await exporter.export_investors()
+    elif data_type == "startups":
+        data = await exporter.export_startups()
+    else:
+        raise HTTPException(status_code=400, detail="Invalid data type")
+    if format == "csv":
+        return await exporter.to_csv(data)
+    elif format == "excel":
+        return await exporter.to_excel(data)
+    else:
+        return data
+
+
+@app.get("/health")
+async def health_check():
+    """Health check endpoint."""
+    return {"status": "healthy", "version": "1.0.0"}
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("src.dashboard.backend.main:app", host=settings.api_host, port=settings.api_port,
+                workers=settings.api_workers, reload=settings.is_development)

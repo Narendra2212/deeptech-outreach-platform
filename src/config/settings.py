@@ -1,0 +1,112 @@
+"""Application settings using Pydantic Settings."""
+from functools import lru_cache
+from pathlib import Path
+from typing import List, Optional
+
+from pydantic import Field, PostgresDsn, RedisDsn, validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Application configuration settings."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
+    # Application
+    app_name: str = Field(default="DeepTech Outreach Platform", alias="APP_NAME")
+    app_env: str = Field(default="development", alias="APP_ENV")
+    debug: bool = Field(default=False, alias="DEBUG")
+    secret_key: str = Field(default="change-me", alias="SECRET_KEY")
+    # When set, all API routes (except /health) require a matching
+    # X-API-Key header. Left unset by default so local dev is unaffected;
+    # production deployments should always set this.
+    api_key: Optional[str] = Field(default=None, alias="API_KEY")
+
+    # Database
+    database_url: PostgresDsn = Field(
+        default="postgresql://postgres:postgres@localhost:5432/deeptech_outreach",
+        alias="DATABASE_URL",
+    )
+    database_pool_size: int = Field(default=20, alias="DATABASE_POOL_SIZE")
+    database_max_overflow: int = Field(default=10, alias="DATABASE_MAX_OVERFLOW")
+
+    # Redis
+    redis_url: RedisDsn = Field(
+        default="redis://localhost:6379/0", alias="REDIS_URL"
+    )
+    redis_password: Optional[str] = Field(default=None, alias="REDIS_PASSWORD")
+
+    # Celery
+    celery_broker_url: str = Field(
+        default="redis://localhost:6379/1", alias="CELERY_BROKER_URL"
+    )
+    celery_result_backend: str = Field(
+        default="redis://localhost:6379/2", alias="CELERY_RESULT_BACKEND"
+    )
+    celery_worker_concurrency: int = Field(default=4, alias="CELERY_WORKER_CONCURRENCY")
+
+    # API
+    api_host: str = Field(default="0.0.0.0", alias="API_HOST")
+    api_port: int = Field(default=8000, alias="API_PORT")
+    api_workers: int = Field(default=4, alias="API_WORKERS")
+
+    # Search Engines
+    google_api_key: Optional[str] = Field(default=None, alias="GOOGLE_API_KEY")
+    google_cse_id: Optional[str] = Field(default=None, alias="GOOGLE_CSE_ID")
+    bing_api_key: Optional[str] = Field(default=None, alias="BING_API_KEY")
+    serpapi_key: Optional[str] = Field(default=None, alias="SERPAPI_KEY")
+
+    # OpenAI
+    openai_api_key: Optional[str] = Field(default=None, alias="OPENAI_API_KEY")
+    openai_model: str = Field(default="gpt-4-turbo-preview", alias="OPENAI_MODEL")
+
+    # Email Verification
+    verify_emails: bool = Field(default=True, alias="VERIFY_EMAILS")
+    smtp_timeout: int = Field(default=10, alias="SMTP_TIMEOUT")
+
+    # Crawler
+    crawl_delay: float = Field(default=2.0, alias="CRAWL_DELAY")
+    max_concurrent_requests: int = Field(default=16, alias="MAX_CONCURRENT_REQUESTS")
+    download_timeout: int = Field(default=30, alias="DOWNLOAD_TIMEOUT")
+    robotstxt_obey: bool = Field(default=True, alias="ROBOTSTXT_OBEY")
+    user_agent: str = Field(
+        default="DeepTechOutreachBot/1.0 (+https://deeptech-outreach.com/bot)",
+        alias="USER_AGENT",
+    )
+
+    # Proxy
+    proxy_url: Optional[str] = Field(default=None, alias="PROXY_URL")
+    proxy_username: Optional[str] = Field(default=None, alias="PROXY_USERNAME")
+    proxy_password: Optional[str] = Field(default=None, alias="PROXY_PASSWORD")
+
+    # Logging
+    log_level: str = Field(default="INFO", alias="LOG_LEVEL")
+    log_format: str = Field(default="json", alias="LOG_FORMAT")
+
+    # Output
+    output_dir: Path = Field(default=Path("./data/output"), alias="OUTPUT_DIR")
+
+    @validator("output_dir", pre=True)
+    def create_output_dir(cls, v: str) -> Path:
+        path = Path(v)
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env.lower() == "production"
+
+    @property
+    def is_development(self) -> bool:
+        return self.app_env.lower() == "development"
+
+
+@lru_cache()
+def get_settings() -> Settings:
+    """Get cached settings instance."""
+    return Settings()

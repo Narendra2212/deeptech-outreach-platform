@@ -1,0 +1,1 @@
+"""Government grants collector module."""

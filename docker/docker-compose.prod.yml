@@ -1,0 +1,144 @@
+name: deeptech_outreach
+
+# Production compose file for a single EC2 host deployment.
+# Differences from docker-compose.yml (local dev):
+#   - No hardcoded credentials; everything comes from the environment
+#     (populated from an .env file written by the CI/CD deploy step, sourced
+#     from AWS Secrets Manager -- see .github/workflows/deploy.yml).
+#   - Postgres/Redis ports are not published to the host at all (only
+#     reachable by other containers on the compose network).
+#   - restart: unless-stopped on every service so a host reboot or crashed
+#     container recovers on its own.
+#   - Resource limits sized for a single t3.medium (2 vCPU / 4 GiB RAM) host
+#     shared by all 5 services -- adjust if you change instance size.
+#   - Named volumes for both Postgres data and app data/ (exports), so both
+#     survive `docker compose down` / container replacement on the same host.
+#     This does NOT protect against total instance loss -- see README note
+#     added by this deployment about EBS snapshots for that.
+#   - flower is bound to 127.0.0.1 only (not 0.0.0.0) so it's reachable only
+#     via an SSH tunnel, never directly from the internet.
+
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: ${ECR_IMAGE:-deeptech-outreach:latest}
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - APP_ENV=production
+      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/1
+      - CELERY_RESULT_BACKEND=redis://redis:6379/2
+      - SECRET_KEY=${SECRET_KEY}
+      - API_KEY=${API_KEY}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY:-}
+      - GOOGLE_CSE_ID=${GOOGLE_CSE_ID:-}
+      - BING_API_KEY=${BING_API_KEY:-}
+      - SERPAPI_KEY=${SERPAPI_KEY:-}
+    depends_on:
+      - db
+      - redis
+    volumes:
+      - app_data:/app/data
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+
+  worker:
+    image: ${ECR_IMAGE:-deeptech-outreach:latest}
+    restart: unless-stopped
+    command: celery -A src.scheduler.celery_app worker -l info -c 2
+    environment:
+      - APP_ENV=production
+      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/1
+      - CELERY_RESULT_BACKEND=redis://redis:6379/2
+      - CELERY_WORKER_CONCURRENCY=2
+      - SECRET_KEY=${SECRET_KEY}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY:-}
+      - GOOGLE_CSE_ID=${GOOGLE_CSE_ID:-}
+      - BING_API_KEY=${BING_API_KEY:-}
+      - SERPAPI_KEY=${SERPAPI_KEY:-}
+    depends_on:
+      - db
+      - redis
+    volumes:
+      - app_data:/app/data
+    deploy:
+      resources:
+        limits:
+          memory: 1536M
+
+  scheduler:
+    image: ${ECR_IMAGE:-deeptech-outreach:latest}
+    restart: unless-stopped
+    # Exactly one instance of beat must ever run -- do not scale this
+    # service, or scheduled jobs (crawl, email verification, dedup,
+    # ranking) will fire multiple times each.
+    command: celery -A src.scheduler.celery_app beat -l info
+    environment:
+      - APP_ENV=production
+      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      - CELERY_BROKER_URL=redis://redis:6379/1
+      - CELERY_RESULT_BACKEND=redis://redis:6379/2
+      - SECRET_KEY=${SECRET_KEY}
+    depends_on:
+      - db
+      - redis
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  db:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=${POSTGRES_DB}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    # Intentionally not published to the host -- only reachable from other
+    # containers on this compose network.
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --maxmemory 200mb --maxmemory-policy allkeys-lru
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  flower:
+    image: ${ECR_IMAGE:-deeptech-outreach:latest}
+    restart: unless-stopped
+    command: celery -A src.scheduler.celery_app flower --port=5555
+    ports:
+      # Bound to loopback only -- access via `ssh -L 5555:localhost:5555`.
+      - "127.0.0.1:5555:5555"
+    environment:
+      - CELERY_BROKER_URL=redis://redis:6379/1
+    depends_on:
+      - redis
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+
+volumes:
+  postgres_data:
+  app_data:
