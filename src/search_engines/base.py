@@ -1,24 +1,26 @@
 """Base search engine interface."""
+
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import List, Optional, Dict, Any
+from typing import Any
 
 
 @dataclass
 class SearchResult:
     """Search result item."""
+
     title: str
     url: str
     snippet: str
     source: str
     rank: int
-    metadata: Optional[Dict[str, Any]] = None
+    metadata: dict[str, Any] | None = None
 
 
 class BaseSearchEngine(ABC):
     """Abstract base class for search engines."""
 
-    def __init__(self, name: str, api_key: Optional[str] = None):
+    def __init__(self, name: str, api_key: str | None = None):
         self.name = name
         self.api_key = api_key
         self.enabled = api_key is not None
@@ -29,7 +31,7 @@ class BaseSearchEngine(ABC):
         query: str,
         num_results: int = 10,
         **kwargs,
-    ) -> List[SearchResult]:
+    ) -> list[SearchResult]:
         """Execute search query."""
         pass
 

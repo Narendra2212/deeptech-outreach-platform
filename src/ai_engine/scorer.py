@@ -1,6 +1,7 @@
 """Opportunity scoring utilities."""
-from typing import Dict, Any
-from datetime import datetime, date
+
+from datetime import date
+from typing import Any
 
 from src.utils.logging import get_logger
 
@@ -11,7 +12,7 @@ class OpportunityScorer:
     """Additional scoring logic for opportunities."""
 
     @staticmethod
-    def calculate_acceptance_probability(opp: Dict[str, Any]) -> float:
+    def calculate_acceptance_probability(opp: dict[str, Any]) -> float:
         """Estimate acceptance probability based on historical factors."""
         score = 0.5  # Base probability
 
@@ -27,6 +28,7 @@ class OpportunityScorer:
         if opp.get("application_closes"):
             try:
                 import dateutil.parser
+
                 deadline = dateutil.parser.parse(str(opp["application_closes"])).date()
                 days_left = (deadline - date.today()).days
                 if days_left < 7:
@@ -37,10 +39,10 @@ class OpportunityScorer:
         return max(0.0, min(1.0, score))
 
     @staticmethod
-    def calculate_investor_relevance(investor: Dict[str, Any], startup_sectors: list) -> float:
+    def calculate_investor_relevance(investor: dict[str, Any], startup_sectors: list) -> float:
         """Calculate investor relevance score."""
-        investor_sectors = set(s.lower() for s in investor.get("sectors", []))
-        startup_sectors = set(s.lower() for s in startup_sectors)
+        investor_sectors = {s.lower() for s in investor.get("sectors", [])}
+        startup_sectors = {s.lower() for s in startup_sectors}
 
         overlap = len(investor_sectors & startup_sectors)
         total = len(investor_sectors | startup_sectors)

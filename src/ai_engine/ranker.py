@@ -1,12 +1,10 @@
 """AI-powered opportunity ranking using embeddings and similarity."""
-from typing import List, Optional
+
 from dataclasses import dataclass
 
-import numpy as np
 from sentence_transformers import SentenceTransformer
-from sklearn.metrics.pairwise import cosine_similarity
 
-from src.config.constants import Sector, Priority
+from src.config.constants import Priority
 from src.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -15,13 +13,14 @@ logger = get_logger(__name__)
 @dataclass
 class StartupProfile:
     """Startup profile for matching."""
+
     name: str
-    sectors: List[str]
+    sectors: list[str]
     stage: str
     trl_level: str
     technology_description: str
     location: str
-    funding_needed: Optional[float] = None
+    funding_needed: float | None = None
 
 
 class OpportunityRanker:
@@ -34,7 +33,9 @@ class OpportunityRanker:
             logger.warning("Failed to load sentence transformer, using fallback", error=str(e))
             self.model = None
 
-    def rank_opportunities(self, opportunities: List[dict], startup: StartupProfile, top_k: int = 50) -> List[dict]:
+    def rank_opportunities(
+        self, opportunities: list[dict], startup: StartupProfile, top_k: int = 50
+    ) -> list[dict]:
         """Rank opportunities by relevance to startup profile."""
         if not opportunities:
             return []
@@ -55,8 +56,8 @@ class OpportunityRanker:
         score = 50.0  # Base score
 
         # Sector match bonus (up to +20)
-        opp_sectors = set(s.lower() for s in opp.get("sectors", []))
-        startup_sectors = set(s.lower() for s in startup.sectors)
+        opp_sectors = {s.lower() for s in opp.get("sectors", [])}
+        startup_sectors = {s.lower() for s in startup.sectors}
         sector_overlap = len(opp_sectors & startup_sectors)
         score += min(sector_overlap * 5, 20)
 
@@ -126,12 +127,14 @@ class OpportunityRanker:
         return 0
 
     def _deadline_score(self, deadline) -> float:
-        from datetime import datetime, date
+        from datetime import date, datetime
+
         try:
             if not deadline:
                 return 5
             if isinstance(deadline, str):
                 import dateutil.parser
+
                 deadline_date = dateutil.parser.parse(deadline).date()
             elif isinstance(deadline, datetime):
                 deadline_date = deadline.date()

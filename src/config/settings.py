@@ -1,7 +1,7 @@
 """Application settings using Pydantic Settings."""
+
 from functools import lru_cache
 from pathlib import Path
-from typing import List, Optional
 
 from pydantic import Field, PostgresDsn, RedisDsn, validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     # When set, all API routes (except /health) require a matching
     # X-API-Key header. Left unset by default so local dev is unaffected;
     # production deployments should always set this.
-    api_key: Optional[str] = Field(default=None, alias="API_KEY")
+    api_key: str | None = Field(default=None, alias="API_KEY")
 
     # Database
     database_url: PostgresDsn = Field(
@@ -36,15 +36,11 @@ class Settings(BaseSettings):
     database_max_overflow: int = Field(default=10, alias="DATABASE_MAX_OVERFLOW")
 
     # Redis
-    redis_url: RedisDsn = Field(
-        default="redis://localhost:6379/0", alias="REDIS_URL"
-    )
-    redis_password: Optional[str] = Field(default=None, alias="REDIS_PASSWORD")
+    redis_url: RedisDsn = Field(default="redis://localhost:6379/0", alias="REDIS_URL")
+    redis_password: str | None = Field(default=None, alias="REDIS_PASSWORD")
 
     # Celery
-    celery_broker_url: str = Field(
-        default="redis://localhost:6379/1", alias="CELERY_BROKER_URL"
-    )
+    celery_broker_url: str = Field(default="redis://localhost:6379/1", alias="CELERY_BROKER_URL")
     celery_result_backend: str = Field(
         default="redis://localhost:6379/2", alias="CELERY_RESULT_BACKEND"
     )
@@ -56,13 +52,13 @@ class Settings(BaseSettings):
     api_workers: int = Field(default=4, alias="API_WORKERS")
 
     # Search Engines
-    google_api_key: Optional[str] = Field(default=None, alias="GOOGLE_API_KEY")
-    google_cse_id: Optional[str] = Field(default=None, alias="GOOGLE_CSE_ID")
-    bing_api_key: Optional[str] = Field(default=None, alias="BING_API_KEY")
-    serpapi_key: Optional[str] = Field(default=None, alias="SERPAPI_KEY")
+    google_api_key: str | None = Field(default=None, alias="GOOGLE_API_KEY")
+    google_cse_id: str | None = Field(default=None, alias="GOOGLE_CSE_ID")
+    bing_api_key: str | None = Field(default=None, alias="BING_API_KEY")
+    serpapi_key: str | None = Field(default=None, alias="SERPAPI_KEY")
 
     # OpenAI
-    openai_api_key: Optional[str] = Field(default=None, alias="OPENAI_API_KEY")
+    openai_api_key: str | None = Field(default=None, alias="OPENAI_API_KEY")
     openai_model: str = Field(default="gpt-4-turbo-preview", alias="OPENAI_MODEL")
 
     # Email Verification
@@ -80,9 +76,9 @@ class Settings(BaseSettings):
     )
 
     # Proxy
-    proxy_url: Optional[str] = Field(default=None, alias="PROXY_URL")
-    proxy_username: Optional[str] = Field(default=None, alias="PROXY_USERNAME")
-    proxy_password: Optional[str] = Field(default=None, alias="PROXY_PASSWORD")
+    proxy_url: str | None = Field(default=None, alias="PROXY_URL")
+    proxy_username: str | None = Field(default=None, alias="PROXY_USERNAME")
+    proxy_password: str | None = Field(default=None, alias="PROXY_PASSWORD")
 
     # Logging
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
@@ -92,7 +88,7 @@ class Settings(BaseSettings):
     output_dir: Path = Field(default=Path("./data/output"), alias="OUTPUT_DIR")
 
     @validator("output_dir", pre=True)
-    def create_output_dir(cls, v: str) -> Path:
+    def create_output_dir(self, v: str) -> Path:
         path = Path(v)
         path.mkdir(parents=True, exist_ok=True)
         return path
@@ -106,7 +102,7 @@ class Settings(BaseSettings):
         return self.app_env.lower() == "development"
 
 
-@lru_cache()
+@lru_cache
 def get_settings() -> Settings:
     """Get cached settings instance."""
     return Settings()

@@ -1,6 +1,7 @@
 """Outreach template management."""
-from typing import List, Dict, Any, Optional
+
 from dataclasses import dataclass
+from typing import Any
 
 from src.utils.logging import get_logger
 
@@ -10,13 +11,14 @@ logger = get_logger(__name__)
 @dataclass
 class Template:
     """Outreach template."""
+
     id: str
     name: str
     template_type: str
     subject: str
     body: str
-    sectors: List[str]
-    variables: List[str]
+    sectors: list[str]
+    variables: list[str]
 
 
 class TemplateManager:
@@ -47,7 +49,14 @@ Sincerely,
 {{ founder_name }}
 {{ startup_name }}""",
             sectors=["ai", "drone", "robotics", "aerospace"],
-            variables=["startup_name", "grant_name", "technology_description", "alignment", "outcomes", "founder_name"],
+            variables=[
+                "startup_name",
+                "grant_name",
+                "technology_description",
+                "alignment",
+                "outcomes",
+                "founder_name",
+            ],
         ),
         Template(
             id="investor_cold",
@@ -72,7 +81,22 @@ Best regards,
 {{ title }}, {{ startup_name }}
 {{ website }}""",
             sectors=["ai", "drone", "robotics"],
-            variables=["recipient_name", "firm_name", "portfolio_company", "sector", "startup_name", "one_liner", "traction", "raise_stage", "metric_1", "metric_2", "metric_3", "founder_name", "title", "website"],
+            variables=[
+                "recipient_name",
+                "firm_name",
+                "portfolio_company",
+                "sector",
+                "startup_name",
+                "one_liner",
+                "traction",
+                "raise_stage",
+                "metric_1",
+                "metric_2",
+                "metric_3",
+                "founder_name",
+                "title",
+                "website",
+            ],
         ),
         Template(
             id="accelerator_apply",
@@ -100,26 +124,34 @@ Thank you for considering our application.
 Best,
 {{ founder_name }}""",
             sectors=["ai", "drone", "robotics", "hardware"],
-            variables=["accelerator_name", "startup_name", "description", "fit_reason", "goals", "team_description", "founder_name"],
+            variables=[
+                "accelerator_name",
+                "startup_name",
+                "description",
+                "fit_reason",
+                "goals",
+                "team_description",
+                "founder_name",
+            ],
         ),
     ]
 
     def __init__(self):
         self.templates = {t.id: t for t in self.DEFAULT_TEMPLATES}
 
-    def get_template(self, template_id: str) -> Optional[Template]:
+    def get_template(self, template_id: str) -> Template | None:
         """Get template by ID."""
         return self.templates.get(template_id)
 
-    def get_templates_by_type(self, template_type: str) -> List[Template]:
+    def get_templates_by_type(self, template_type: str) -> list[Template]:
         """Get templates by type."""
         return [t for t in self.templates.values() if t.template_type == template_type]
 
-    def get_templates_by_sector(self, sector: str) -> List[Template]:
+    def get_templates_by_sector(self, sector: str) -> list[Template]:
         """Get templates by sector."""
         return [t for t in self.templates.values() if sector in t.sectors]
 
-    def render_template(self, template_id: str, variables: Dict[str, Any]) -> Dict[str, str]:
+    def render_template(self, template_id: str, variables: dict[str, Any]) -> dict[str, str]:
         """Render template with variables."""
         from jinja2 import Template
 

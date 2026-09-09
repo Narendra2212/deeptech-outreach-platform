@@ -1,11 +1,10 @@
 """Async HTTP client with rate limiting and retry logic."""
+
 import asyncio
-from typing import Any, Optional
-from contextlib import asynccontextmanager
+from typing import Any
 
 import aiohttp
-import httpx
-from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
+from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 from src.config.settings import get_settings
 from src.utils.logging import get_logger
@@ -52,7 +51,7 @@ class AsyncHTTPClient:
         self.rate_limiter = RateLimiter(rate=rate_limit, burst=5)
         self.timeout = aiohttp.ClientTimeout(total=timeout)
         self.max_retries = max_retries
-        self._session: Optional[aiohttp.ClientSession] = None
+        self._session: aiohttp.ClientSession | None = None
         self._headers = {
             "User-Agent": settings.user_agent,
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",

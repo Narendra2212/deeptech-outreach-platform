@@ -1,18 +1,18 @@
 """FastAPI application for DeepTech Outreach Dashboard."""
-from contextlib import asynccontextmanager
-from typing import List, Optional
 
-from fastapi import FastAPI, Depends, HTTPException, Query, Request
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.database.connection import get_db, engine
-from src.database.models import Base, Opportunity, Investor, Startup, Application
-from src.crm.manager import CRMManager
 from src.ai_engine.ranker import OpportunityRanker, StartupProfile
 from src.config.settings import get_settings
-from src.utils.logging import get_logger, configure_logging
+from src.crm.manager import CRMManager
+from src.database.connection import engine, get_db
+from src.database.models import Base, Investor, Opportunity
+from src.utils.logging import configure_logging, get_logger
 
 logger = get_logger(__name__)
 settings = get_settings()
@@ -39,7 +39,9 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"] if settings.is_development else ["https://deeptech-outreach.com"],
-    allow_credentials=True, allow_methods=["*"], allow_headers=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 
@@ -52,9 +54,12 @@ async def require_api_key(request: Request, call_next):
     configured, callers must send it via the X-API-Key header. If API_KEY
     is unset (e.g. local dev), this check is skipped entirely.
     """
-    if settings.api_key and request.url.path != "/health":
-        if request.headers.get("X-API-Key") != settings.api_key:
-            return JSONResponse(status_code=401, content={"detail": "Invalid or missing API key"})
+    if (
+        settings.api_key
+        and request.url.path != "/health"
+        and request.headers.get("X-API-Key") != settings.api_key
+    ):
+        return JSONResponse(status_code=401, content={"detail": "Invalid or missing API key"})
     return await call_next(request)
 
 
@@ -65,17 +70,18 @@ async def get_db_session() -> AsyncSession:
 
 @app.get("/api/opportunities")
 async def list_opportunities(
-    sector: Optional[str] = Query(None),
-    country: Optional[str] = Query(None),
-    opportunity_type: Optional[str] = Query(None),
-    min_score: Optional[float] = Query(None, ge=0, le=100),
+    sector: str | None = Query(None),
+    country: str | None = Query(None),
+    opportunity_type: str | None = Query(None),
+    min_score: float | None = Query(None, ge=0, le=100),
     limit: int = Query(50, ge=1, le=500),
     offset: int = Query(0, ge=0),
     db: AsyncSession = Depends(get_db_session),
 ):
     """List opportunities with filters."""
     from sqlalchemy import select
-    query = select(Opportunity).where(Opportunity.is_active == True)
+
+    query = select(Opportunity).where(Opportunity.is_active)
     if sector:
         query = query.where(Opportunity.sectors.contains([sector]))
     if country:
@@ -89,13 +95,22 @@ async def list_opportunities(
     opportunities = result.scalars().all()
     return {
         "items": [
-            {"id": o.id, "name": o.name, "type": o.opportunity_type, "sectors": o.sectors,
-             "country": o.country, "funding": o.funding_amount, "score": o.opportunity_score,
-             "deadline": o.application_closes.isoformat() if o.application_closes else None,
-             "website": o.website}
+            {
+                "id": o.id,
+                "name": o.name,
+                "type": o.opportunity_type,
+                "sectors": o.sectors,
+                "country": o.country,
+                "funding": o.funding_amount,
+                "score": o.opportunity_score,
+                "deadline": o.application_closes.isoformat() if o.application_closes else None,
+                "website": o.website,
+            }
             for o in opportunities
         ],
-        "total": len(opportunities), "offset": offset, "limit": limit,
+        "total": len(opportunities),
+        "offset": offset,
+        "limit": limit,
     }
 
 
@@ -103,28 +118,44 @@ async def list_opportunities(
 async def get_opportunity(opportunity_id: int, db: AsyncSession = Depends(get_db_session)):
     """Get opportunity details."""
     from sqlalchemy import select
+
     result = await db.execute(select(Opportunity).where(Opportunity.id == opportunity_id))
     opp = result.scalar_one_or_none()
     if not opp:
         raise HTTPException(status_code=404, detail="Opportunity not found")
     return {
-        "id": opp.id, "name": opp.name, "type": opp.opportunity_type, "sectors": opp.sectors,
-        "country": opp.country, "city": opp.city, "description": opp.description,
-        "eligibility": opp.eligibility, "funding": opp.funding_amount,
+        "id": opp.id,
+        "name": opp.name,
+        "type": opp.opportunity_type,
+        "sectors": opp.sectors,
+        "country": opp.country,
+        "city": opp.city,
+        "description": opp.description,
+        "eligibility": opp.eligibility,
+        "funding": opp.funding_amount,
         "equity": opp.equity_percentage,
         "deadline": opp.application_closes.isoformat() if opp.application_closes else None,
-        "is_rolling": opp.is_rolling, "website": opp.website,
-        "application_url": opp.application_url, "email": opp.email,
-        "linkedin": opp.linkedin_url, "score": opp.opportunity_score,
+        "is_rolling": opp.is_rolling,
+        "website": opp.website,
+        "application_url": opp.application_url,
+        "email": opp.email,
+        "linkedin": opp.linkedin_url,
+        "score": opp.opportunity_score,
         "priority": opp.priority,
-        "contacts": [{"name": c.name, "role": c.role, "email": c.email, "email_status": c.email_status} for c in opp.contacts],
+        "contacts": [
+            {"name": c.name, "role": c.role, "email": c.email, "email_status": c.email_status}
+            for c in opp.contacts
+        ],
     }
 
 
 @app.post("/api/opportunities/{opportunity_id}/rank")
-async def rank_opportunity(opportunity_id: int, startup_profile: dict, db: AsyncSession = Depends(get_db_session)):
+async def rank_opportunity(
+    opportunity_id: int, startup_profile: dict, db: AsyncSession = Depends(get_db_session)
+):
     """Rank a specific opportunity against startup profile."""
     from sqlalchemy import select
+
     result = await db.execute(select(Opportunity).where(Opportunity.id == opportunity_id))
     opp = result.scalar_one_or_none()
     if not opp:
@@ -132,27 +163,40 @@ async def rank_opportunity(opportunity_id: int, startup_profile: dict, db: Async
 
     ranker = OpportunityRanker()
     profile = StartupProfile(**startup_profile)
-    scored = ranker.rank_opportunities([{
-        "id": opp.id, "name": opp.name, "opportunity_type": opp.opportunity_type,
-        "sectors": opp.sectors, "country": opp.country, "description": opp.description,
-        "funding_amount": opp.funding_amount, "funding_max": opp.funding_max,
-        "application_closes": opp.application_closes, "is_rolling": opp.is_rolling,
-        "investment_stage": opp.investment_stage, "trl_level": opp.trl_level,
-    }], profile)
+    scored = ranker.rank_opportunities(
+        [
+            {
+                "id": opp.id,
+                "name": opp.name,
+                "opportunity_type": opp.opportunity_type,
+                "sectors": opp.sectors,
+                "country": opp.country,
+                "description": opp.description,
+                "funding_amount": opp.funding_amount,
+                "funding_max": opp.funding_max,
+                "application_closes": opp.application_closes,
+                "is_rolling": opp.is_rolling,
+                "investment_stage": opp.investment_stage,
+                "trl_level": opp.trl_level,
+            }
+        ],
+        profile,
+    )
     return scored[0] if scored else None
 
 
 @app.get("/api/investors")
 async def list_investors(
-    sector: Optional[str] = Query(None),
-    country: Optional[str] = Query(None),
-    investor_type: Optional[str] = Query(None),
+    sector: str | None = Query(None),
+    country: str | None = Query(None),
+    investor_type: str | None = Query(None),
     limit: int = Query(50, ge=1, le=500),
     db: AsyncSession = Depends(get_db_session),
 ):
     """List investors with filters."""
     from sqlalchemy import select
-    query = select(Investor).where(Investor.is_active == True)
+
+    query = select(Investor).where(Investor.is_active)
     if sector:
         query = query.where(Investor.sectors.contains([sector]))
     if country:
@@ -164,9 +208,16 @@ async def list_investors(
     investors = result.scalars().all()
     return {
         "items": [
-            {"id": i.id, "name": i.name, "type": i.investor_type, "sectors": i.sectors,
-             "country": i.country, "ticket_min": i.ticket_size_min, "ticket_max": i.ticket_size_max,
-             "relevance": i.relevance_score}
+            {
+                "id": i.id,
+                "name": i.name,
+                "type": i.investor_type,
+                "sectors": i.sectors,
+                "country": i.country,
+                "ticket_min": i.ticket_size_min,
+                "ticket_max": i.ticket_size_max,
+                "relevance": i.relevance_score,
+            }
             for i in investors
         ],
         "total": len(investors),
@@ -175,23 +226,31 @@ async def list_investors(
 
 @app.get("/api/crm/applications")
 async def list_applications(
-    status: Optional[str] = Query(None),
-    priority: Optional[str] = Query(None),
+    status: str | None = Query(None),
+    priority: str | None = Query(None),
     overdue: bool = Query(False),
     db: AsyncSession = Depends(get_db_session),
 ):
     """List CRM applications."""
     crm = CRMManager(db)
     from src.config.constants import ApplicationStatus, Priority
+
     status_enum = ApplicationStatus(status) if status else None
     priority_enum = Priority(priority) if priority else None
-    applications = await crm.get_applications(status=status_enum, priority=priority_enum, overdue=overdue)
+    applications = await crm.get_applications(
+        status=status_enum, priority=priority_enum, overdue=overdue
+    )
     return {
         "items": [
-            {"id": app.id, "opportunity_name": app.opportunity.name, "status": app.status,
-             "priority": app.priority, "applied_at": app.applied_at.isoformat() if app.applied_at else None,
-             "reminder_date": app.reminder_date.isoformat() if app.reminder_date else None,
-             "follow_up_date": app.follow_up_date.isoformat() if app.follow_up_date else None}
+            {
+                "id": app.id,
+                "opportunity_name": app.opportunity.name,
+                "status": app.status,
+                "priority": app.priority,
+                "applied_at": app.applied_at.isoformat() if app.applied_at else None,
+                "reminder_date": app.reminder_date.isoformat() if app.reminder_date else None,
+                "follow_up_date": app.follow_up_date.isoformat() if app.follow_up_date else None,
+            }
             for app in applications
         ],
         "total": len(applications),
@@ -200,14 +259,19 @@ async def list_applications(
 
 @app.post("/api/crm/applications")
 async def create_application(
-    opportunity_id: int, notes: Optional[str] = None, priority: str = "medium",
+    opportunity_id: int,
+    notes: str | None = None,
+    priority: str = "medium",
     db: AsyncSession = Depends(get_db_session),
 ):
     """Create new application tracking entry."""
     from src.config.constants import Priority
+
     crm = CRMManager(db)
     priority_enum = Priority(priority)
-    application = await crm.create_application(opportunity_id=opportunity_id, notes=notes, priority=priority_enum)
+    application = await crm.create_application(
+        opportunity_id=opportunity_id, notes=notes, priority=priority_enum
+    )
     return {"id": application.id, "status": "created"}
 
 
@@ -220,11 +284,13 @@ async def get_crm_stats(db: AsyncSession = Depends(get_db_session)):
 
 @app.get("/api/export/{data_type}")
 async def export_data(
-    data_type: str, format: str = Query("csv", enum=["csv", "excel", "json"]),
+    data_type: str,
+    format: str = Query("csv", enum=["csv", "excel", "json"]),
     db: AsyncSession = Depends(get_db_session),
 ):
     """Export data in various formats."""
     from src.output.exporter import DataExporter
+
     exporter = DataExporter(db)
     if data_type == "opportunities":
         data = await exporter.export_opportunities()
@@ -250,5 +316,11 @@ async def health_check():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("src.dashboard.backend.main:app", host=settings.api_host, port=settings.api_port,
-                workers=settings.api_workers, reload=settings.is_development)
+
+    uvicorn.run(
+        "src.dashboard.backend.main:app",
+        host=settings.api_host,
+        port=settings.api_port,
+        workers=settings.api_workers,
+        reload=settings.is_development,
+    )

@@ -1,14 +1,15 @@
 """Spider for crawling government portals and grants."""
-from typing import List, Optional, Dict, Any
-from urllib.parse import urljoin, urlparse
+
+from typing import Any
+from urllib.parse import urljoin
 
 import scrapy
-from scrapy.http import Response
 from bs4 import BeautifulSoup
+from scrapy.http import Response
 
 from src.config.constants import GOVERNMENT_PORTALS, OpportunityType
 from src.utils.logging import get_logger
-from src.utils.validators import normalize_url, generate_slug
+from src.utils.validators import generate_slug
 
 logger = get_logger(__name__)
 
@@ -26,7 +27,7 @@ class GovernmentSpider(scrapy.Spider):
 
     def __init__(
         self,
-        countries: Optional[List[str]] = None,
+        countries: list[str] | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -34,7 +35,7 @@ class GovernmentSpider(scrapy.Spider):
         self.start_urls = self._build_start_urls()
         self.discovered_urls: set = set()
 
-    def _build_start_urls(self) -> List[str]:
+    def _build_start_urls(self) -> list[str]:
         """Build start URLs from government portals."""
         urls = []
 
@@ -76,9 +77,22 @@ class GovernmentSpider(scrapy.Spider):
 
             # Check if link is related to grants/funding
             funding_keywords = [
-                "grant", "funding", "scheme", "program", "call", "tender",
-                "proposal", "application", "financial", "support", "subsidy",
-                "innovation", "startup", "R&D", "research", "development",
+                "grant",
+                "funding",
+                "scheme",
+                "program",
+                "call",
+                "tender",
+                "proposal",
+                "application",
+                "financial",
+                "support",
+                "subsidy",
+                "innovation",
+                "startup",
+                "R&D",
+                "research",
+                "development",
             ]
 
             if any(kw in text or kw in href.lower() for kw in funding_keywords):
@@ -95,7 +109,7 @@ class GovernmentSpider(scrapy.Spider):
                         },
                     )
 
-    def parse_grant_page(self, response: Response) -> Dict[str, Any]:
+    def parse_grant_page(self, response: Response) -> dict[str, Any]:
         """Parse individual grant page."""
         soup = BeautifulSoup(response.text, "html.parser")
 
@@ -108,7 +122,7 @@ class GovernmentSpider(scrapy.Spider):
         eligibility = self._extract_eligibility(soup)
 
         # Extract TRL level
-        trl = self._extract_trl(soup)
+        trl_level = self._extract_trl(soup)
 
         # Extract application link
         application_url = self._extract_application_url(soup, response.url)
@@ -129,7 +143,9 @@ class GovernmentSpider(scrapy.Spider):
             "requirements": self._extract_requirements(soup),
             "funding_amount": funding,
             "application_closes": deadline,
-            "is_rolling": "rolling" in (description or "").lower() or "continuous" in (description or "").lower(),
+            "trl_level": trl_level,
+            "is_rolling": "rolling" in (description or "").lower()
+            or "continuous" in (description or "").lower(),
             "email": self._extract_email(soup),
             "phone": self._extract_phone(soup),
             "notes": f"Government portal: {response.meta.get('parent_url', '')}",
@@ -166,7 +182,7 @@ class GovernmentSpider(scrapy.Spider):
 
         return ""
 
-    def _extract_funding_amount(self, soup: BeautifulSoup) -> Optional[str]:
+    def _extract_funding_amount(self, soup: BeautifulSoup) -> str | None:
         """Extract funding amount from government pages."""
         text = soup.get_text()
         import re
@@ -182,7 +198,7 @@ class GovernmentSpider(scrapy.Spider):
                 return matches[0]
         return None
 
-    def _extract_deadline(self, soup: BeautifulSoup) -> Optional[str]:
+    def _extract_deadline(self, soup: BeautifulSoup) -> str | None:
         """Extract application deadline."""
         text = soup.get_text()
         import re
@@ -198,7 +214,7 @@ class GovernmentSpider(scrapy.Spider):
                 return matches[0]
         return None
 
-    def _extract_eligibility(self, soup: BeautifulSoup) -> Optional[str]:
+    def _extract_eligibility(self, soup: BeautifulSoup) -> str | None:
         """Extract eligibility criteria."""
         text = soup.get_text()
         import re
@@ -213,7 +229,7 @@ class GovernmentSpider(scrapy.Spider):
                 return matches[0].strip()
         return None
 
-    def _extract_trl(self, soup: BeautifulSoup) -> Optional[str]:
+    def _extract_trl(self, soup: BeautifulSoup) -> str | None:
         """Extract TRL level if mentioned."""
         text = soup.get_text().lower()
         import re
@@ -223,7 +239,7 @@ class GovernmentSpider(scrapy.Spider):
             return matches[0]
         return None
 
-    def _extract_sectors(self, soup: BeautifulSoup) -> List[str]:
+    def _extract_sectors(self, soup: BeautifulSoup) -> list[str]:
         """Extract relevant sectors."""
         text = soup.get_text().lower()
         sectors = []
@@ -243,7 +259,7 @@ class GovernmentSpider(scrapy.Spider):
 
         return sectors if sectors else ["technology"]
 
-    def _extract_requirements(self, soup: BeautifulSoup) -> Optional[str]:
+    def _extract_requirements(self, soup: BeautifulSoup) -> str | None:
         """Extract application requirements."""
         text = soup.get_text()
         import re
@@ -258,7 +274,7 @@ class GovernmentSpider(scrapy.Spider):
                 return matches[0].strip()
         return None
 
-    def _extract_application_url(self, soup: BeautifulSoup, base_url: str) -> Optional[str]:
+    def _extract_application_url(self, soup: BeautifulSoup, base_url: str) -> str | None:
         """Extract application URL."""
         for link in soup.find_all("a", href=True):
             href = link["href"].lower()
@@ -267,7 +283,7 @@ class GovernmentSpider(scrapy.Spider):
                 return urljoin(base_url, link["href"])
         return None
 
-    def _extract_pdf_links(self, soup: BeautifulSoup, base_url: str) -> List[str]:
+    def _extract_pdf_links(self, soup: BeautifulSoup, base_url: str) -> list[str]:
         """Extract PDF document links."""
         pdfs = []
         for link in soup.find_all("a", href=True):
@@ -275,16 +291,18 @@ class GovernmentSpider(scrapy.Spider):
                 pdfs.append(urljoin(base_url, link["href"]))
         return pdfs
 
-    def _extract_email(self, soup: BeautifulSoup) -> Optional[str]:
+    def _extract_email(self, soup: BeautifulSoup) -> str | None:
         """Extract email from page."""
         import re
+
         text = soup.get_text()
         matches = re.findall(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", text)
         return matches[0] if matches else None
 
-    def _extract_phone(self, soup: BeautifulSoup) -> Optional[str]:
+    def _extract_phone(self, soup: BeautifulSoup) -> str | None:
         """Extract phone number."""
         import re
+
         text = soup.get_text()
         matches = re.findall(r"[\+]?[(]?[0-9]{3}[)]?[-\s.]?[0-9]{3}[-\s.]?[0-9]{4,6}", text)
         return matches[0] if matches else None

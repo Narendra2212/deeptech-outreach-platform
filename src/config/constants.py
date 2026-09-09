@@ -1,10 +1,11 @@
 """Constants and enumerations for the platform."""
-from enum import Enum, StrEnum
-from typing import FrozenSet
+
+from enum import StrEnum
 
 
 class Sector(StrEnum):
     """DeepTech sectors."""
+
     AI = "ai"
     DRONE = "drone"
     UAV = "uav"
@@ -26,6 +27,7 @@ class Sector(StrEnum):
 
 class OpportunityType(StrEnum):
     """Types of funding opportunities."""
+
     ACCELERATOR = "accelerator"
     INCUBATOR = "incubator"
     GRANT = "grant"
@@ -42,6 +44,7 @@ class OpportunityType(StrEnum):
 
 class InvestmentStage(StrEnum):
     """Startup investment stages."""
+
     PRE_SEED = "pre_seed"
     SEED = "seed"
     SERIES_A = "series_a"
@@ -53,6 +56,7 @@ class InvestmentStage(StrEnum):
 
 class TRLLevel(StrEnum):
     """Technology Readiness Levels."""
+
     TRL_1 = "1"
     TRL_2 = "2"
     TRL_3 = "3"
@@ -66,6 +70,7 @@ class TRLLevel(StrEnum):
 
 class ApplicationStatus(StrEnum):
     """CRM application status."""
+
     DISCOVERED = "discovered"
     SAVED = "saved"
     APPLIED = "applied"
@@ -78,6 +83,7 @@ class ApplicationStatus(StrEnum):
 
 class EmailStatus(StrEnum):
     """Email verification status."""
+
     VALID = "valid"
     INVALID = "invalid"
     DISPOSABLE = "disposable"
@@ -88,6 +94,7 @@ class EmailStatus(StrEnum):
 
 class Priority(StrEnum):
     """Opportunity priority levels."""
+
     CRITICAL = "critical"
     HIGH = "high"
     MEDIUM = "medium"
@@ -95,13 +102,42 @@ class Priority(StrEnum):
 
 
 # Target countries
-TARGET_COUNTRIES: FrozenSet[str] = frozenset({
-    "india", "usa", "canada", "uk", "germany", "france", "netherlands",
-    "switzerland", "israel", "singapore", "japan", "south_korea", "australia",
-    "new_zealand", "uae", "saudi_arabia", "qatar", "norway", "sweden",
-    "finland", "denmark", "italy", "spain", "portugal", "ireland", "belgium",
-    "austria", "poland", "estonia", "lithuania", "latvia", "brazil",
-})
+TARGET_COUNTRIES: frozenset[str] = frozenset(
+    {
+        "india",
+        "usa",
+        "canada",
+        "uk",
+        "germany",
+        "france",
+        "netherlands",
+        "switzerland",
+        "israel",
+        "singapore",
+        "japan",
+        "south_korea",
+        "australia",
+        "new_zealand",
+        "uae",
+        "saudi_arabia",
+        "qatar",
+        "norway",
+        "sweden",
+        "finland",
+        "denmark",
+        "italy",
+        "spain",
+        "portugal",
+        "ireland",
+        "belgium",
+        "austria",
+        "poland",
+        "estonia",
+        "lithuania",
+        "latvia",
+        "brazil",
+    }
+)
 
 # Search queries for each sector
 SEARCH_QUERIES: dict[str, list[str]] = {
@@ -145,20 +181,43 @@ SEARCH_QUERIES: dict[str, list[str]] = {
 # Government portals by country
 GOVERNMENT_PORTALS: dict[str, list[str]] = {
     "india": [
-        "dst.gov.in", "meity.gov.in", "startupindia.gov.in", "drdo.gov.in",
-        "idex.gov.in", "niti.gov.in", "isro.gov.in", "in-space.gov.in",
-        "msme.gov.in", "nsic.co.in", "birac.nic.in", "sidbi.in",
-        "nabard.org", "digitalindia.gov.in",
+        "dst.gov.in",
+        "meity.gov.in",
+        "startupindia.gov.in",
+        "drdo.gov.in",
+        "idex.gov.in",
+        "niti.gov.in",
+        "isro.gov.in",
+        "in-space.gov.in",
+        "msme.gov.in",
+        "nsic.co.in",
+        "birac.nic.in",
+        "sidbi.in",
+        "nabard.org",
+        "digitalindia.gov.in",
     ],
     "usa": [
-        "sbir.gov", "nsf.gov", "nasa.gov", "defense.gov", "energy.gov",
-        "afwerx.com", "diu.mil", "darpa.mil", "usda.gov", "nih.gov",
+        "sbir.gov",
+        "nsf.gov",
+        "nasa.gov",
+        "defense.gov",
+        "energy.gov",
+        "afwerx.com",
+        "diu.mil",
+        "darpa.mil",
+        "usda.gov",
+        "nih.gov",
     ],
     "eu": [
-        "ec.europa.eu", "eic.ec.europa.eu", "horizoneurope.eu",
-        "euroquity.com", "investeu.eu",
+        "ec.europa.eu",
+        "eic.ec.europa.eu",
+        "horizoneurope.eu",
+        "euroquity.com",
+        "investeu.eu",
     ],
     "uk": [
-        "innovateuk.ukri.org", "ukri.org", "beis.gov.uk",
+        "innovateuk.ukri.org",
+        "ukri.org",
+        "beis.gov.uk",
     ],
 }

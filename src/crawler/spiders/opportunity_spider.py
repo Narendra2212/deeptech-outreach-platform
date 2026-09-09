@@ -1,16 +1,17 @@
 """Spider for crawling accelerators, incubators, grants, and competitions."""
+
 import re
-from typing import List, Optional, Dict, Any
-from urllib.parse import urljoin, urlparse
+from typing import Any
+from urllib.parse import urljoin
 
 import scrapy
-from scrapy.http import Response
 from bs4 import BeautifulSoup
+from scrapy.http import Response
 
 from src.config.constants import SEARCH_QUERIES, OpportunityType
-from src.utils.logging import get_logger
-from src.utils.validators import normalize_url, generate_slug
 from src.search_engines.manager import SearchEngineManager
+from src.utils.logging import get_logger
+from src.utils.validators import generate_slug
 
 logger = get_logger(__name__)
 
@@ -28,11 +29,9 @@ class OpportunitySpider(scrapy.Spider):
         "https://www.crunchbase.com/hub/accelerators",
         "https://www.gust.com/accelerators",
         "https://angel.co/accelerators",
-
         # Grants
         "https://www.grants.gov/web/grants/search-grants.html",
         "https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/opportunities",
-
         # Startup programs
         "https://startupindia.gov.in/content/sih/en/search.html",
     ]
@@ -44,9 +43,9 @@ class OpportunitySpider(scrapy.Spider):
 
     def __init__(
         self,
-        sectors: Optional[List[str]] = None,
-        countries: Optional[List[str]] = None,
-        opportunity_types: Optional[List[str]] = None,
+        sectors: list[str] | None = None,
+        countries: list[str] | None = None,
+        opportunity_types: list[str] | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -76,7 +75,7 @@ class OpportunitySpider(scrapy.Spider):
                 meta={"source": "directory"},
             )
 
-    def _build_search_queries(self) -> List[str]:
+    def _build_search_queries(self) -> list[str]:
         """Build search queries based on configuration."""
         queries = []
 
@@ -165,8 +164,9 @@ class OpportunitySpider(scrapy.Spider):
     def _parse_generic_directory(self, response: Response) -> Any:
         """Parse generic directory pages."""
         # Look for links that might be opportunity pages
-        for link in response.css('a[href*="accelerator"], a[href*="incubator"], '
-                                  'a[href*="grant"], a[href*="program"]'):
+        for link in response.css(
+            'a[href*="accelerator"], a[href*="incubator"], ' 'a[href*="grant"], a[href*="program"]'
+        ):
             href = link.css("::attr(href)").get("")
             if href and not href.startswith(("#", "javascript:")):
                 url = urljoin(response.url, href)
@@ -178,7 +178,7 @@ class OpportunitySpider(scrapy.Spider):
                         meta={"source": "directory"},
                     )
 
-    def parse_opportunity_page(self, response: Response) -> Dict[str, Any]:
+    def parse_opportunity_page(self, response: Response) -> dict[str, Any]:
         """Parse individual opportunity page."""
         soup = BeautifulSoup(response.text, "html.parser")
 
@@ -258,21 +258,21 @@ class OpportunitySpider(scrapy.Spider):
 
         return ""
 
-    def _extract_email(self, soup: BeautifulSoup) -> Optional[str]:
+    def _extract_email(self, soup: BeautifulSoup) -> str | None:
         """Extract email from page."""
         email_pattern = r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}"
         text = soup.get_text()
         matches = re.findall(email_pattern, text)
         return matches[0] if matches else None
 
-    def _extract_phone(self, soup: BeautifulSoup) -> Optional[str]:
+    def _extract_phone(self, soup: BeautifulSoup) -> str | None:
         """Extract phone number from page."""
         phone_pattern = r"[\+]?[(]?[0-9]{3}[)]?[-\s.]?[0-9]{3}[-\s.]?[0-9]{4,6}"
         text = soup.get_text()
         matches = re.findall(phone_pattern, text)
         return matches[0] if matches else None
 
-    def _extract_funding(self, soup: BeautifulSoup) -> Optional[str]:
+    def _extract_funding(self, soup: BeautifulSoup) -> str | None:
         """Extract funding amount."""
         text = soup.get_text()
         patterns = [
@@ -285,7 +285,7 @@ class OpportunitySpider(scrapy.Spider):
                 return f"{matches[0][0]} {matches[0][1]}".strip()
         return None
 
-    def _extract_deadline(self, soup: BeautifulSoup) -> Optional[str]:
+    def _extract_deadline(self, soup: BeautifulSoup) -> str | None:
         """Extract application deadline."""
         text = soup.get_text()
         # Common deadline patterns
@@ -300,7 +300,7 @@ class OpportunitySpider(scrapy.Spider):
                 return matches[0]
         return None
 
-    def _extract_duration(self, soup: BeautifulSoup) -> Optional[str]:
+    def _extract_duration(self, soup: BeautifulSoup) -> str | None:
         """Extract program duration."""
         text = soup.get_text()
         patterns = [
@@ -330,7 +330,7 @@ class OpportunitySpider(scrapy.Spider):
         else:
             return OpportunityType.STARTUP_PROGRAM
 
-    def _extract_sectors(self, soup: BeautifulSoup, description: str) -> List[str]:
+    def _extract_sectors(self, soup: BeautifulSoup, description: str) -> list[str]:
         """Extract relevant sectors."""
         text = f"{soup.get_text()} {description}".lower()
         sectors = []
@@ -375,18 +375,19 @@ class OpportunitySpider(scrapy.Spider):
         city = None
         return country, city
 
-    def _extract_application_url(self, soup: BeautifulSoup, base_url: str) -> Optional[str]:
+    def _extract_application_url(self, soup: BeautifulSoup, base_url: str) -> str | None:
         """Extract application URL."""
         for link in soup.find_all("a", href=True):
             href = link["href"].lower()
             text = link.get_text().lower()
-            if any(word in href or word in text for word in [
-                "apply", "application", "register", "signup", "join"
-            ]):
+            if any(
+                word in href or word in text
+                for word in ["apply", "application", "register", "signup", "join"]
+            ):
                 return urljoin(base_url, link["href"])
         return None
 
-    def _extract_eligibility(self, soup: BeautifulSoup) -> Optional[str]:
+    def _extract_eligibility(self, soup: BeautifulSoup) -> str | None:
         """Extract eligibility criteria."""
         text = soup.get_text()
         patterns = [
@@ -399,7 +400,7 @@ class OpportunitySpider(scrapy.Spider):
                 return matches[0].strip()
         return None
 
-    def _extract_requirements(self, soup: BeautifulSoup) -> Optional[str]:
+    def _extract_requirements(self, soup: BeautifulSoup) -> str | None:
         """Extract application requirements."""
         text = soup.get_text()
         patterns = [
@@ -412,21 +413,21 @@ class OpportunitySpider(scrapy.Spider):
                 return matches[0].strip()
         return None
 
-    def _extract_linkedin(self, soup: BeautifulSoup) -> Optional[str]:
+    def _extract_linkedin(self, soup: BeautifulSoup) -> str | None:
         """Extract LinkedIn URL."""
         for link in soup.find_all("a", href=True):
             if "linkedin.com" in link["href"]:
                 return link["href"]
         return None
 
-    def _extract_twitter(self, soup: BeautifulSoup) -> Optional[str]:
+    def _extract_twitter(self, soup: BeautifulSoup) -> str | None:
         """Extract Twitter/X URL."""
         for link in soup.find_all("a", href=True):
             if any(x in link["href"] for x in ["twitter.com", "x.com"]):
                 return link["href"]
         return None
 
-    def _extract_contact_form(self, soup: BeautifulSoup, base_url: str) -> Optional[str]:
+    def _extract_contact_form(self, soup: BeautifulSoup, base_url: str) -> str | None:
         """Extract contact form URL."""
         for link in soup.find_all("a", href=True):
             href = link["href"].lower()

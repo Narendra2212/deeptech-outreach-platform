@@ -1,8 +1,7 @@
 """Caching utilities using Redis."""
-import json
+
 import pickle
-from typing import Any, Optional
-from datetime import timedelta
+from typing import Any
 
 import redis
 
@@ -17,7 +16,7 @@ class CacheManager:
     """Redis-based cache manager."""
 
     def __init__(self):
-        self._redis: Optional[redis.Redis] = None
+        self._redis: redis.Redis | None = None
         self._connect()
 
     def _connect(self) -> None:
@@ -36,7 +35,7 @@ class CacheManager:
             self._redis = None
             self._memory_cache: dict[str, Any] = {}
 
-    def get(self, key: str) -> Optional[Any]:
+    def get(self, key: str) -> Any | None:
         """Get value from cache."""
         try:
             if self._redis:
@@ -53,7 +52,7 @@ class CacheManager:
         self,
         key: str,
         value: Any,
-        ttl: Optional[int] = None,
+        ttl: int | None = None,
     ) -> None:
         """Set value in cache."""
         try:
@@ -91,7 +90,7 @@ class CacheManager:
         self,
         key: str,
         factory: callable,
-        ttl: Optional[int] = None,
+        ttl: int | None = None,
     ) -> Any:
         """Get from cache or set using factory."""
         value = self.get(key)

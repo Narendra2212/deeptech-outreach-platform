@@ -1,7 +1,6 @@
 """Proxy middleware."""
-from typing import Optional
 
-from scrapy.http import Request, Response
+from scrapy.http import Request
 
 from src.config.settings import get_settings
 from src.utils.logging import get_logger
@@ -19,12 +18,13 @@ class ProxyMiddleware:
 
         if settings.proxy_username and settings.proxy_password:
             import base64
+
             auth = base64.b64encode(
                 f"{settings.proxy_username}:{settings.proxy_password}".encode()
             ).decode()
             self.proxy_auth = f"Basic {auth}"
 
-    def process_request(self, request: Request, spider) -> Optional[Request]:
+    def process_request(self, request: Request, spider) -> Request | None:
         """Add proxy to request."""
         if self.proxy_url:
             request.meta["proxy"] = self.proxy_url

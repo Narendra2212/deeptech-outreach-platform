@@ -1,11 +1,12 @@
 """robots.txt compliance middleware."""
+
 from urllib.parse import urlparse
 
-from scrapy.http import Request, Response
 from scrapy.exceptions import IgnoreRequest
+from scrapy.http import Request
 
-from src.utils.logging import get_logger
 from src.utils.http import AsyncHTTPClient
+from src.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
@@ -55,9 +56,8 @@ class RobotsTxtMiddleware:
 
         if domain not in self.robots_cache:
             import asyncio
-            self.robots_cache[domain] = asyncio.run(
-                self._fetch_robots(request.url)
-            )
+
+            self.robots_cache[domain] = asyncio.run(self._fetch_robots(request.url))
 
         if not self._can_fetch(request.url, self.robots_cache[domain]):
             logger.warning("Blocked by robots.txt", url=request.url)

@@ -1,9 +1,8 @@
 """Bing Search API integration."""
-from typing import List
 
 from src.search_engines.base import BaseSearchEngine, SearchResult
-from src.utils.logging import get_logger
 from src.utils.http import AsyncHTTPClient
+from src.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
@@ -24,7 +23,7 @@ class BingSearchEngine(BaseSearchEngine):
         query: str,
         num_results: int = 10,
         **kwargs,
-    ) -> List[SearchResult]:
+    ) -> list[SearchResult]:
         """Search using Bing API."""
         if not self.is_available():
             return []
@@ -42,9 +41,7 @@ class BingSearchEngine(BaseSearchEngine):
                 headers = {"Ocp-Apim-Subscription-Key": self.api_key}
 
                 try:
-                    response = await client.get(
-                        self.BASE_URL, params=params, headers=headers
-                    )
+                    response = await client.get(self.BASE_URL, params=params, headers=headers)
                     data = await response.json()
                     items = data.get("webPages", {}).get("value", [])
 
@@ -57,7 +54,7 @@ class BingSearchEngine(BaseSearchEngine):
                             rank=len(results) + 1,
                             metadata={
                                 "date_last_crawled": item.get("dateLastCrawled", ""),
-                            }
+                            },
                         )
                         results.append(result)
 

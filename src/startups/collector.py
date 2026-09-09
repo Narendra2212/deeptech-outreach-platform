@@ -1,5 +1,6 @@
 """Startup data collector."""
-from typing import List, Dict, Any, Optional
+
+from typing import Any
 
 from src.search_engines.manager import SearchEngineManager
 from src.utils.logging import get_logger
@@ -21,7 +22,7 @@ class StartupCollector:
     def __init__(self):
         self.search_manager = SearchEngineManager()
 
-    async def collect_all(self, sectors: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+    async def collect_all(self, sectors: list[str] | None = None) -> list[dict[str, Any]]:
         """Collect startups from all sources."""
         results = []
 

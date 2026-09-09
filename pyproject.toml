@@ -151,6 +151,16 @@ target-version = "py311"
 select = ["E", "F", "I", "N", "W", "UP", "B", "C4", "SIM"]
 ignore = ["E501"]
 
+[tool.ruff.flake8-bugbear]
+# FastAPI's Depends()/Query() and Typer's Option() are designed to be called
+# in argument defaults -- that's the idiomatic dependency-injection pattern
+# for both frameworks, not the "mutable default" footgun B008 exists to catch.
+extend-immutable-calls = [
+    "fastapi.Depends",
+    "fastapi.Query",
+    "typer.Option",
+]
+
 [tool.pytest.ini_options]
 minversion = "7.0"
 addopts = "-ra -q --strict-markers --cov=src --cov-report=term-missing"

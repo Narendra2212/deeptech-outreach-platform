@@ -1,11 +1,11 @@
 """LinkedIn public profile discovery."""
-from typing import List, Dict, Any, Optional
-from urllib.parse import quote_plus
+
+from typing import Any
 
 from bs4 import BeautifulSoup
 
-from src.utils.logging import get_logger
 from src.utils.http import AsyncHTTPClient
+from src.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
@@ -17,10 +17,10 @@ class LinkedInDiscovery:
 
     async def search_profiles(
         self,
-        company: Optional[str] = None,
-        role: Optional[str] = None,
-        industry: Optional[str] = None,
-    ) -> List[Dict[str, Any]]:
+        company: str | None = None,
+        role: str | None = None,
+        industry: str | None = None,
+    ) -> list[dict[str, Any]]:
         """Search for public LinkedIn profiles via Google."""
         from src.search_engines.manager import SearchEngineManager
 
@@ -46,7 +46,7 @@ class LinkedInDiscovery:
 
         return profiles
 
-    async def _parse_profile(self, url: str, title: str) -> Optional[Dict[str, Any]]:
+    async def _parse_profile(self, url: str, title: str) -> dict[str, Any] | None:
         """Parse public LinkedIn profile."""
         try:
             async with AsyncHTTPClient(rate_limit=0.3) as client:
@@ -63,6 +63,7 @@ class LinkedInDiscovery:
                 email = None
                 text = soup.get_text()
                 import re
+
                 emails = re.findall(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", text)
                 if emails:
                     email = emails[0]
@@ -79,6 +80,6 @@ class LinkedInDiscovery:
             logger.debug("Failed to parse LinkedIn profile", url=url, error=str(e))
             return None
 
-    async def discover_company_people(self, company_name: str) -> List[Dict[str, Any]]:
+    async def discover_company_people(self, company_name: str) -> list[dict[str, Any]]:
         """Discover people at a company via public search."""
         return await self.search_profiles(company=company_name, role="founder")

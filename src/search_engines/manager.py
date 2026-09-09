@@ -1,13 +1,13 @@
 """Search engine manager for multi-source discovery."""
-from typing import List, Set
+
 import asyncio
 
+from src.config.settings import get_settings
 from src.search_engines.base import BaseSearchEngine, SearchResult
-from src.search_engines.google import GoogleSearchEngine
 from src.search_engines.bing import BingSearchEngine
 from src.search_engines.duckduckgo import DuckDuckGoSearchEngine
+from src.search_engines.google import GoogleSearchEngine
 from src.search_engines.serpapi import SerpAPISearchEngine
-from src.config.settings import get_settings
 from src.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -18,16 +18,14 @@ class SearchEngineManager:
     """Manages multiple search engines for comprehensive discovery."""
 
     def __init__(self):
-        self.engines: List[BaseSearchEngine] = []
+        self.engines: list[BaseSearchEngine] = []
         self._initialize_engines()
 
     def _initialize_engines(self) -> None:
         """Initialize all available search engines."""
         # Google CSE
         if settings.google_api_key and settings.google_cse_id:
-            self.engines.append(
-                GoogleSearchEngine(settings.google_api_key, settings.google_cse_id)
-            )
+            self.engines.append(GoogleSearchEngine(settings.google_api_key, settings.google_cse_id))
             logger.info("Google CSE initialized")
 
         # Bing
@@ -48,8 +46,8 @@ class SearchEngineManager:
         self,
         query: str,
         num_results: int = 10,
-        sources: Optional[List[str]] = None,
-    ) -> List[SearchResult]:
+        sources: list[str] | None = None,
+    ) -> list[SearchResult]:
         """Search across all available engines."""
         engines = self.engines
         if sources:
@@ -63,8 +61,8 @@ class SearchEngineManager:
 
         results = await asyncio.gather(*tasks, return_exceptions=True)
 
-        all_results: List[SearchResult] = []
-        seen_urls: Set[str] = set()
+        all_results: list[SearchResult] = []
+        seen_urls: set[str] = set()
 
         for engine_results in results:
             if isinstance(engine_results, Exception):
@@ -83,15 +81,15 @@ class SearchEngineManager:
 
     async def search_multiple(
         self,
-        queries: List[str],
+        queries: list[str],
         num_results: int = 10,
-    ) -> List[SearchResult]:
+    ) -> list[SearchResult]:
         """Execute multiple search queries."""
         tasks = [self.search(q, num_results) for q in queries]
         results = await asyncio.gather(*tasks)
 
-        all_results: List[SearchResult] = []
-        seen_urls: Set[str] = set()
+        all_results: list[SearchResult] = []
+        seen_urls: set[str] = set()
 
         for query_results in results:
             for result in query_results:

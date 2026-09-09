@@ -1,4 +1,5 @@
 """Integration tests for crawler."""
+
 import pytest
 
 from src.crawler.engine import CrawlerEngine

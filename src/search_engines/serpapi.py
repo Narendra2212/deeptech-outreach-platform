@@ -1,9 +1,8 @@
 """SerpAPI integration for multiple search engines."""
-from typing import List
 
 from src.search_engines.base import BaseSearchEngine, SearchResult
-from src.utils.logging import get_logger
 from src.utils.http import AsyncHTTPClient
+from src.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
@@ -25,7 +24,7 @@ class SerpAPISearchEngine(BaseSearchEngine):
         query: str,
         num_results: int = 10,
         **kwargs,
-    ) -> List[SearchResult]:
+    ) -> list[SearchResult]:
         """Search using SerpAPI."""
         if not self.is_available():
             return []
@@ -55,7 +54,7 @@ class SerpAPISearchEngine(BaseSearchEngine):
                         metadata={
                             "displayed_url": item.get("displayed_url", ""),
                             "position": item.get("position", idx + 1),
-                        }
+                        },
                     )
                     results.append(result)
 

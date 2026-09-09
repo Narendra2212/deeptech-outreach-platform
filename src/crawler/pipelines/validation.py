@@ -1,10 +1,11 @@
 """Validation pipeline for scraped items."""
-from typing import Dict, Any
+
+from typing import Any
 
 from scrapy.exceptions import DropItem
 
 from src.utils.logging import get_logger
-from src.utils.validators import validate_url, normalize_email
+from src.utils.validators import normalize_email, validate_url
 
 logger = get_logger(__name__)
 
@@ -12,7 +13,7 @@ logger = get_logger(__name__)
 class ValidationPipeline:
     """Validates scraped items before storage."""
 
-    def process_item(self, item: Dict[str, Any], spider) -> Dict[str, Any]:
+    def process_item(self, item: dict[str, Any], spider) -> dict[str, Any]:
         """Validate and clean item."""
         # Validate required fields
         if not item.get("name"):
@@ -20,10 +21,9 @@ class ValidationPipeline:
             raise DropItem("Missing required field: name")
 
         # Normalize URLs
-        if item.get("website"):
-            if not validate_url(item["website"]):
-                logger.warning("Invalid URL", url=item["website"])
-                item["website"] = None
+        if item.get("website") and not validate_url(item["website"]):
+            logger.warning("Invalid URL", url=item["website"])
+            item["website"] = None
 
         # Normalize emails
         if item.get("email"):

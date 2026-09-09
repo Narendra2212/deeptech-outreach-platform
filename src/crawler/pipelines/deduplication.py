@@ -1,10 +1,11 @@
 """Deduplication pipeline."""
-from typing import Dict, Any
+
+from typing import Any
 
 from scrapy.exceptions import DropItem
 
-from src.utils.logging import get_logger
 from src.utils.cache import CacheManager
+from src.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
@@ -16,7 +17,7 @@ class DeduplicationPipeline:
         self.cache = CacheManager()
         self.seen_urls: set = set()
 
-    def process_item(self, item: Dict[str, Any], spider) -> Dict[str, Any]:
+    def process_item(self, item: dict[str, Any], spider) -> dict[str, Any]:
         """Check for duplicates."""
         url = item.get("website", "")
         name = item.get("name", "").lower().strip()

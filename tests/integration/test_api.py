@@ -1,4 +1,5 @@
 """Integration tests for API."""
+
 import pytest
 from httpx import AsyncClient
 

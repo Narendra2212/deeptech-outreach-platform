@@ -1,8 +1,9 @@
 """Export pipeline for CSV output."""
+
 import csv
 import os
-from typing import Dict, Any
 from datetime import datetime
+from typing import Any
 
 from src.config.settings import get_settings
 from src.utils.logging import get_logger
@@ -24,7 +25,11 @@ class ExportPipeline:
         filename = f"{spider.name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
         filepath = os.path.join(self.output_dir, filename)
 
-        self.files[spider.name] = open(filepath, "w", newline="", encoding="utf-8")
+        self.files[spider.name] = (
+            open(  # noqa: SIM115 -- file handle lifetime spans open_spider/close_spider
+                filepath, "w", newline="", encoding="utf-8"
+            )
+        )
         logger.info("Export file opened", filepath=filepath)
 
     def close_spider(self, spider):
@@ -34,16 +39,15 @@ class ExportPipeline:
             del self.files[spider.name]
             logger.info("Export file closed", spider=spider.name)
 
-    def process_item(self, item: Dict[str, Any], spider) -> Dict[str, Any]:
+    def process_item(self, item: dict[str, Any], spider) -> dict[str, Any]:
         """Write item to CSV."""
-        if spider.name not in self.writers:
-            if spider.name in self.files:
-                fieldnames = list(item.keys())
-                self.writers[spider.name] = csv.DictWriter(
-                    self.files[spider.name],
-                    fieldnames=fieldnames,
-                )
-                self.writers[spider.name].writeheader()
+        if spider.name not in self.writers and spider.name in self.files:
+            fieldnames = list(item.keys())
+            self.writers[spider.name] = csv.DictWriter(
+                self.files[spider.name],
+                fieldnames=fieldnames,
+            )
+            self.writers[spider.name].writeheader()
 
         if spider.name in self.writers:
             self.writers[spider.name].writerow(item)

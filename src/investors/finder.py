@@ -1,10 +1,12 @@
 """Investor discovery and collection."""
-from typing import List, Dict, Any, Optional
+
+from typing import Any
+
+from bs4 import BeautifulSoup
 
 from src.search_engines.manager import SearchEngineManager
-from src.utils.logging import get_logger
 from src.utils.http import AsyncHTTPClient
-from bs4 import BeautifulSoup
+from src.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
@@ -26,7 +28,7 @@ class InvestorFinder:
     def __init__(self):
         self.search_manager = SearchEngineManager()
 
-    async def find_all(self, sectors: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+    async def find_all(self, sectors: list[str] | None = None) -> list[dict[str, Any]]:
         """Find investors across all sources."""
         results = []
 
@@ -46,7 +48,7 @@ class InvestorFinder:
 
         return results
 
-    async def _parse_investor_page(self, url: str, title: str) -> Optional[Dict[str, Any]]:
+    async def _parse_investor_page(self, url: str, title: str) -> dict[str, Any] | None:
         """Parse investor page."""
         try:
             async with AsyncHTTPClient(rate_limit=0.5) as client:
@@ -66,14 +68,14 @@ class InvestorFinder:
             logger.debug("Failed to parse investor", url=url, error=str(e))
             return None
 
-    def _extract_text(self, soup: BeautifulSoup, selectors: List[str]) -> str:
+    def _extract_text(self, soup: BeautifulSoup, selectors: list[str]) -> str:
         for selector in selectors:
             elem = soup.select_one(selector)
             if elem:
                 return elem.get_text(strip=True)[:2000]
         return ""
 
-    def _extract_sectors(self, soup: BeautifulSoup) -> List[str]:
+    def _extract_sectors(self, soup: BeautifulSoup) -> list[str]:
         text = soup.get_text().lower()
         sectors = []
         keywords = {

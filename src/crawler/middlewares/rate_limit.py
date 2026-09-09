@@ -1,9 +1,9 @@
 """Rate limiting middleware."""
+
 import time
-from typing import Optional
 
 from scrapy import signals
-from scrapy.http import Request, Response
+from scrapy.http import Request
 
 from src.config.settings import get_settings
 from src.utils.logging import get_logger
@@ -28,7 +28,7 @@ class RateLimitMiddleware:
     def spider_opened(self, spider):
         logger.info("Rate limit middleware activated", spider=spider.name)
 
-    def process_request(self, request: Request, spider) -> Optional[Request]:
+    def process_request(self, request: Request, spider) -> Request | None:
         """Apply rate limiting."""
         domain = request.meta.get("download_slot", request.url.split("/")[2])
 

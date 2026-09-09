@@ -1,9 +1,11 @@
 """Validation utilities."""
+
 import re
 from urllib.parse import urlparse
 
 import phonenumbers
-from email_validator import validate_email as validate_email_lib, EmailNotValidError
+from email_validator import EmailNotValidError
+from email_validator import validate_email as validate_email_lib
 
 
 def validate_url(url: str) -> bool:
@@ -47,9 +49,7 @@ def normalize_phone(phone: str, country: str = "US") -> str | None:
     try:
         parsed = phonenumbers.parse(phone, country)
         if phonenumbers.is_valid_number(parsed):
-            return phonenumbers.format_number(
-                parsed, phonenumbers.PhoneNumberFormat.E164
-            )
+            return phonenumbers.format_number(parsed, phonenumbers.PhoneNumberFormat.E164)
     except phonenumbers.NumberParseException:
         pass
     return None

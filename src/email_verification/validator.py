@@ -1,12 +1,11 @@
 """Email verification with MX, SMTP, and disposable detection."""
+
 import asyncio
-import socket
 import smtplib
-from typing import Optional, Tuple
 from dataclasses import dataclass
 
 import dns.resolver
-from email_validator import validate_email, EmailNotValidError
+from email_validator import EmailNotValidError, validate_email
 
 from src.config.constants import EmailStatus
 from src.utils.logging import get_logger
@@ -17,11 +16,12 @@ logger = get_logger(__name__)
 @dataclass
 class VerificationResult:
     """Email verification result."""
+
     email: str
     status: EmailStatus
     confidence: float
     mx_records: list
-    smtp_response: Optional[str]
+    smtp_response: str | None
     is_disposable: bool
     is_role_account: bool
     domain: str
@@ -31,16 +31,40 @@ class EmailValidator:
     """Comprehensive email verification."""
 
     ROLE_PREFIXES = {
-        "admin", "support", "info", "sales", "marketing", "contact",
-        "help", "webmaster", "postmaster", "hostmaster", "abuse",
-        "noreply", "no-reply", "donotreply", "team", "hello",
-        "jobs", "careers", "press", "media", "partners", "investors",
+        "admin",
+        "support",
+        "info",
+        "sales",
+        "marketing",
+        "contact",
+        "help",
+        "webmaster",
+        "postmaster",
+        "hostmaster",
+        "abuse",
+        "noreply",
+        "no-reply",
+        "donotreply",
+        "team",
+        "hello",
+        "jobs",
+        "careers",
+        "press",
+        "media",
+        "partners",
+        "investors",
     }
 
     DISPOSABLE_DOMAINS = {
-        "mailinator.com", "tempmail.com", "guerrillamail.com",
-        "10minutemail.com", "throwawaymail.com", "fakeinbox.com",
-        "yopmail.com", "sharklasers.com", "getairmail.com",
+        "mailinator.com",
+        "tempmail.com",
+        "guerrillamail.com",
+        "10minutemail.com",
+        "throwawaymail.com",
+        "fakeinbox.com",
+        "yopmail.com",
+        "sharklasers.com",
+        "getairmail.com",
     }
 
     def __init__(self, verify_smtp: bool = True, timeout: int = 10):
@@ -58,40 +82,54 @@ class EmailValidator:
             domain = validation.domain
         except EmailNotValidError:
             return VerificationResult(
-                email=email, status=EmailStatus.INVALID, confidence=1.0,
-                mx_records=[], smtp_response=None, is_disposable=False,
-                is_role_account=False, domain="",
+                email=email,
+                status=EmailStatus.INVALID,
+                confidence=1.0,
+                mx_records=[],
+                smtp_response=None,
+                is_disposable=False,
+                is_role_account=False,
+                domain="",
             )
 
         # Step 2: Check disposable
         is_disposable = domain in self.DISPOSABLE_DOMAINS
         if is_disposable:
             return VerificationResult(
-                email=normalized_email, status=EmailStatus.DISPOSABLE, confidence=0.95,
-                mx_records=[], smtp_response=None, is_disposable=True,
-                is_role_account=False, domain=domain,
+                email=normalized_email,
+                status=EmailStatus.DISPOSABLE,
+                confidence=0.95,
+                mx_records=[],
+                smtp_response=None,
+                is_disposable=True,
+                is_role_account=False,
+                domain=domain,
             )
 
         # Step 3: Check role account
         local_part = normalized_email.split("@")[0]
-        is_role = any(local_part.startswith(prefix) or local_part == prefix 
-                      for prefix in self.ROLE_PREFIXES)
+        is_role = any(
+            local_part.startswith(prefix) or local_part == prefix for prefix in self.ROLE_PREFIXES
+        )
 
         # Step 4: MX record lookup
         mx_records = await self._check_mx(domain)
         if not mx_records:
             return VerificationResult(
-                email=normalized_email, status=EmailStatus.INVALID, confidence=0.8,
-                mx_records=[], smtp_response=None, is_disposable=False,
-                is_role_account=is_role, domain=domain,
+                email=normalized_email,
+                status=EmailStatus.INVALID,
+                confidence=0.8,
+                mx_records=[],
+                smtp_response=None,
+                is_disposable=False,
+                is_role_account=is_role,
+                domain=domain,
             )
 
         # Step 5: SMTP verification (optional, can be blocked)
         smtp_status, smtp_response = EmailStatus.UNKNOWN, None
         if self.verify_smtp:
-            smtp_status, smtp_response = await self._verify_smtp(
-                normalized_email, mx_records[0]
-            )
+            smtp_status, smtp_response = await self._verify_smtp(normalized_email, mx_records[0])
 
         # Determine final status
         if smtp_status == EmailStatus.VALID:
@@ -105,9 +143,14 @@ class EmailValidator:
             confidence = 0.6
 
         return VerificationResult(
-            email=normalized_email, status=status, confidence=confidence,
-            mx_records=mx_records, smtp_response=smtp_response,
-            is_disposable=False, is_role_account=is_role, domain=domain,
+            email=normalized_email,
+            status=status,
+            confidence=confidence,
+            mx_records=mx_records,
+            smtp_response=smtp_response,
+            is_disposable=False,
+            is_role_account=is_role,
+            domain=domain,
         )
 
     async def _check_mx(self, domain: str) -> list:
@@ -123,7 +166,7 @@ class EmailValidator:
             logger.debug("MX lookup failed", domain=domain, error=str(e))
             return []
 
-    async def _verify_smtp(self, email: str, mx_host: str) -> Tuple[EmailStatus, Optional[str]]:
+    async def _verify_smtp(self, email: str, mx_host: str) -> tuple[EmailStatus, str | None]:
         """Verify email via SMTP."""
         try:
             smtp = smtplib.SMTP(timeout=self.timeout)
@@ -134,21 +177,34 @@ class EmailValidator:
             await asyncio.to_thread(smtp.quit)
 
             if code == 250:
-                return EmailStatus.VALID, f"250 {message.decode() if isinstance(message, bytes) else message}"
+                return (
+                    EmailStatus.VALID,
+                    f"250 {message.decode() if isinstance(message, bytes) else message}",
+                )
             elif code in [550, 551, 552, 553]:
-                return EmailStatus.INVALID, f"{code} {message.decode() if isinstance(message, bytes) else message}"
+                return (
+                    EmailStatus.INVALID,
+                    f"{code} {message.decode() if isinstance(message, bytes) else message}",
+                )
             else:
-                return EmailStatus.UNKNOWN, f"{code} {message.decode() if isinstance(message, bytes) else message}"
+                return (
+                    EmailStatus.UNKNOWN,
+                    f"{code} {message.decode() if isinstance(message, bytes) else message}",
+                )
         except Exception as e:
             logger.debug("SMTP verification failed", email=email, error=str(e))
             return EmailStatus.UNKNOWN, str(e)
 
     def batch_verify(self, emails: list, max_workers: int = 10) -> list:
         """Verify multiple emails concurrently."""
+
         async def _verify_all():
             semaphore = asyncio.Semaphore(max_workers)
+
             async def _verify_with_limit(email):
                 async with semaphore:
                     return await self.verify(email)
+
             return await asyncio.gather(*[_verify_with_limit(e) for e in emails])
+
         return asyncio.run(_verify_all())

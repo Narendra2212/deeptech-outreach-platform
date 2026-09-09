@@ -1,13 +1,14 @@
 """Spider for crawling investor and VC data."""
-from typing import List, Optional, Dict, Any
+
+from typing import Any
 from urllib.parse import urljoin
 
 import scrapy
-from scrapy.http import Response
 from bs4 import BeautifulSoup
+from scrapy.http import Response
 
 from src.utils.logging import get_logger
-from src.utils.validators import normalize_url, generate_slug
+from src.utils.validators import generate_slug
 
 logger = get_logger(__name__)
 
@@ -33,8 +34,8 @@ class InvestorSpider(scrapy.Spider):
 
     def __init__(
         self,
-        sectors: Optional[List[str]] = None,
-        countries: Optional[List[str]] = None,
+        sectors: list[str] | None = None,
+        countries: list[str] | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -147,7 +148,7 @@ class InvestorSpider(scrapy.Spider):
                         },
                     )
 
-    def parse_investor_page(self, response: Response) -> Dict[str, Any]:
+    def parse_investor_page(self, response: Response) -> dict[str, Any]:
         """Parse individual investor page."""
         soup = BeautifulSoup(response.text, "html.parser")
 
@@ -204,7 +205,7 @@ class InvestorSpider(scrapy.Spider):
         else:
             return "vc"
 
-    def _extract_sectors(self, soup: BeautifulSoup) -> List[str]:
+    def _extract_sectors(self, soup: BeautifulSoup) -> list[str]:
         """Extract investment sectors."""
         text = soup.get_text().lower()
         sectors = []
@@ -225,7 +226,7 @@ class InvestorSpider(scrapy.Spider):
 
         return sectors if sectors else ["technology"]
 
-    def _extract_thesis(self, soup: BeautifulSoup) -> Optional[str]:
+    def _extract_thesis(self, soup: BeautifulSoup) -> str | None:
         """Extract investment thesis."""
         text = soup.get_text()
         import re
@@ -259,7 +260,7 @@ class InvestorSpider(scrapy.Spider):
 
         return "unknown"
 
-    def _extract_city(self, soup: BeautifulSoup) -> Optional[str]:
+    def _extract_city(self, soup: BeautifulSoup) -> str | None:
         """Extract city."""
         text = soup.get_text()
         import re
@@ -275,7 +276,7 @@ class InvestorSpider(scrapy.Spider):
                 return matches[0].strip()
         return None
 
-    def _extract_ticket_min(self, soup: BeautifulSoup) -> Optional[float]:
+    def _extract_ticket_min(self, soup: BeautifulSoup) -> float | None:
         """Extract minimum ticket size."""
         text = soup.get_text()
         import re
@@ -298,7 +299,7 @@ class InvestorSpider(scrapy.Spider):
                 return amount
         return None
 
-    def _extract_ticket_max(self, soup: BeautifulSoup) -> Optional[float]:
+    def _extract_ticket_max(self, soup: BeautifulSoup) -> float | None:
         """Extract maximum ticket size."""
         text = soup.get_text()
         import re
@@ -321,7 +322,7 @@ class InvestorSpider(scrapy.Spider):
                 return amount
         return None
 
-    def _extract_stages(self, soup: BeautifulSoup) -> List[str]:
+    def _extract_stages(self, soup: BeautifulSoup) -> list[str]:
         """Extract investment stages."""
         text = soup.get_text().lower()
         stages = []
@@ -341,7 +342,7 @@ class InvestorSpider(scrapy.Spider):
 
         return stages
 
-    def _extract_aum(self, soup: BeautifulSoup) -> Optional[str]:
+    def _extract_aum(self, soup: BeautifulSoup) -> str | None:
         """Extract AUM."""
         text = soup.get_text()
         import re
@@ -356,28 +357,29 @@ class InvestorSpider(scrapy.Spider):
                 return f"{matches[0][0]} {matches[0][1]}".strip()
         return None
 
-    def _extract_email(self, soup: BeautifulSoup) -> Optional[str]:
+    def _extract_email(self, soup: BeautifulSoup) -> str | None:
         """Extract email."""
         import re
+
         text = soup.get_text()
         matches = re.findall(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", text)
         return matches[0] if matches else None
 
-    def _extract_linkedin(self, soup: BeautifulSoup) -> Optional[str]:
+    def _extract_linkedin(self, soup: BeautifulSoup) -> str | None:
         """Extract LinkedIn URL."""
         for link in soup.find_all("a", href=True):
             if "linkedin.com" in link["href"]:
                 return link["href"]
         return None
 
-    def _extract_twitter(self, soup: BeautifulSoup) -> Optional[str]:
+    def _extract_twitter(self, soup: BeautifulSoup) -> str | None:
         """Extract Twitter URL."""
         for link in soup.find_all("a", href=True):
             if any(x in link["href"] for x in ["twitter.com", "x.com"]):
                 return link["href"]
         return None
 
-    def _extract_portfolio(self, soup: BeautifulSoup) -> List[str]:
+    def _extract_portfolio(self, soup: BeautifulSoup) -> list[str]:
         """Extract portfolio companies."""
         portfolio = []
         for link in soup.select('a[href*="portfolio"], a[href*="companies"]'):

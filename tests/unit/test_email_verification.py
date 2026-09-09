@@ -1,8 +1,9 @@
 """Unit tests for email verification."""
+
 import pytest
 
-from src.email_verification.validator import EmailValidator, VerificationResult
 from src.config.constants import EmailStatus
+from src.email_verification.validator import EmailValidator
 
 
 class TestEmailValidator:

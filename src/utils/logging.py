@@ -1,4 +1,5 @@
 """Structured logging configuration."""
+
 import logging
 import sys
 from typing import Any
@@ -21,7 +22,8 @@ def configure_logging() -> None:
 
     if settings.log_format == "json":
         structlog.configure(
-            processors=shared_processors + [
+            processors=shared_processors
+            + [
                 structlog.stdlib.filter_by_level,
                 structlog.stdlib.PositionalArgumentsFormatter(),
                 structlog.processors.StackInfoRenderer(),
@@ -36,7 +38,8 @@ def configure_logging() -> None:
         )
     else:
         structlog.configure(
-            processors=shared_processors + [
+            processors=shared_processors
+            + [
                 structlog.stdlib.filter_by_level,
                 structlog.stdlib.PositionalArgumentsFormatter(),
                 structlog.processors.StackInfoRenderer(),

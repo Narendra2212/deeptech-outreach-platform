@@ -1,4 +1,5 @@
 """Unit tests for AI ranker."""
+
 import pytest
 
 from src.ai_engine.ranker import OpportunityRanker, StartupProfile
@@ -25,16 +26,32 @@ class TestOpportunityRanker:
     def test_rank_opportunities(self, ranker, startup_profile):
         opportunities = [
             {
-                "id": 1, "name": "Drone Accelerator", "opportunity_type": "accelerator",
-                "sectors": ["drone", "ai"], "country": "india", "description": "Top drone accelerator",
-                "funding_amount": "$50K", "funding_max": 50000, "application_closes": None,
-                "is_rolling": True, "investment_stage": "seed", "trl_level": "5",
+                "id": 1,
+                "name": "Drone Accelerator",
+                "opportunity_type": "accelerator",
+                "sectors": ["drone", "ai"],
+                "country": "india",
+                "description": "Top drone accelerator",
+                "funding_amount": "$50K",
+                "funding_max": 50000,
+                "application_closes": None,
+                "is_rolling": True,
+                "investment_stage": "seed",
+                "trl_level": "5",
             },
             {
-                "id": 2, "name": "Generic Grant", "opportunity_type": "grant",
-                "sectors": ["fintech"], "country": "usa", "description": "Fintech grant",
-                "funding_amount": "$100K", "funding_max": 100000, "application_closes": None,
-                "is_rolling": False, "investment_stage": None, "trl_level": None,
+                "id": 2,
+                "name": "Generic Grant",
+                "opportunity_type": "grant",
+                "sectors": ["fintech"],
+                "country": "usa",
+                "description": "Fintech grant",
+                "funding_amount": "$100K",
+                "funding_max": 100000,
+                "application_closes": None,
+                "is_rolling": False,
+                "investment_stage": None,
+                "trl_level": None,
             },
         ]
 

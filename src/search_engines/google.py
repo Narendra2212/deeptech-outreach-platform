@@ -1,12 +1,8 @@
 """Google Custom Search Engine integration."""
-from typing import List, Optional, Dict, Any
-import json
-
-import httpx
 
 from src.search_engines.base import BaseSearchEngine, SearchResult
-from src.utils.logging import get_logger
 from src.utils.http import AsyncHTTPClient
+from src.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
@@ -29,7 +25,7 @@ class GoogleSearchEngine(BaseSearchEngine):
         query: str,
         num_results: int = 10,
         **kwargs,
-    ) -> List[SearchResult]:
+    ) -> list[SearchResult]:
         """Search using Google CSE API."""
         if not self.is_available():
             logger.warning("Google CSE not configured")
@@ -52,7 +48,7 @@ class GoogleSearchEngine(BaseSearchEngine):
                     response = await client.get_json(self.BASE_URL, params=params)
                     items = response.get("items", [])
 
-                    for idx, item in enumerate(items):
+                    for _idx, item in enumerate(items):
                         result = SearchResult(
                             title=item.get("title", ""),
                             url=item.get("link", ""),
@@ -62,7 +58,7 @@ class GoogleSearchEngine(BaseSearchEngine):
                             metadata={
                                 "display_url": item.get("displayLink", ""),
                                 "formatted_url": item.get("formattedUrl", ""),
-                            }
+                            },
                         )
                         results.append(result)
 

@@ -1,13 +1,14 @@
 """Spider for crawling startup data."""
-from typing import List, Optional, Dict, Any
+
+from typing import Any
 from urllib.parse import urljoin
 
 import scrapy
-from scrapy.http import Response
 from bs4 import BeautifulSoup
+from scrapy.http import Response
 
 from src.utils.logging import get_logger
-from src.utils.validators import normalize_url, generate_slug
+from src.utils.validators import generate_slug
 
 logger = get_logger(__name__)
 
@@ -30,8 +31,8 @@ class StartupSpider(scrapy.Spider):
 
     def __init__(
         self,
-        sectors: Optional[List[str]] = None,
-        countries: Optional[List[str]] = None,
+        sectors: list[str] | None = None,
+        countries: list[str] | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -124,7 +125,7 @@ class StartupSpider(scrapy.Spider):
                         },
                     )
 
-    def parse_startup_page(self, response: Response) -> Dict[str, Any]:
+    def parse_startup_page(self, response: Response) -> dict[str, Any]:
         """Parse individual startup page."""
         soup = BeautifulSoup(response.text, "html.parser")
 
@@ -162,7 +163,7 @@ class StartupSpider(scrapy.Spider):
             return h1.get_text(strip=True)[:500]
         return "Unknown Startup"
 
-    def _extract_sectors(self, soup: BeautifulSoup, response: Response) -> List[str]:
+    def _extract_sectors(self, soup: BeautifulSoup, response: Response) -> list[str]:
         text = soup.get_text().lower()
         sector = response.meta.get("sector", "")
         sectors = [sector] if sector else []
@@ -182,9 +183,10 @@ class StartupSpider(scrapy.Spider):
 
         return sectors if sectors else ["technology"]
 
-    def _extract_technology(self, soup: BeautifulSoup) -> Optional[str]:
+    def _extract_technology(self, soup: BeautifulSoup) -> str | None:
         text = soup.get_text()
         import re
+
         patterns = [
             r"(?:technology|tech stack|built with)[:\s]*(.{0,500}?)(?:\n|\.\s)",
         ]
@@ -207,12 +209,13 @@ class StartupSpider(scrapy.Spider):
                 return c
         return "unknown"
 
-    def _extract_city(self, soup: BeautifulSoup) -> Optional[str]:
+    def _extract_city(self, soup: BeautifulSoup) -> str | None:
         return None
 
-    def _extract_funding(self, soup: BeautifulSoup) -> Optional[float]:
+    def _extract_funding(self, soup: BeautifulSoup) -> float | None:
         text = soup.get_text()
         import re
+
         patterns = [
             r"(?:funding|raised)[:\s]*[\$€£]?([\d,]+(?:\.\d+)?)\s*(K|M|B)?",
         ]
@@ -221,13 +224,16 @@ class StartupSpider(scrapy.Spider):
             if matches:
                 amount = float(matches[0][0].replace(",", ""))
                 mult = matches[0][1].upper() if matches[0][1] else ""
-                if mult == "K": amount *= 1000
-                elif mult == "M": amount *= 1000000
-                elif mult == "B": amount *= 1000000000
+                if mult == "K":
+                    amount *= 1000
+                elif mult == "M":
+                    amount *= 1000000
+                elif mult == "B":
+                    amount *= 1000000000
                 return amount
         return None
 
-    def _extract_stage(self, soup: BeautifulSoup) -> Optional[str]:
+    def _extract_stage(self, soup: BeautifulSoup) -> str | None:
         text = soup.get_text().lower()
         stages = {
             "pre_seed": ["pre-seed", "preseed"],
@@ -241,21 +247,23 @@ class StartupSpider(scrapy.Spider):
                 return stage
         return None
 
-    def _extract_founded(self, soup: BeautifulSoup) -> Optional[int]:
+    def _extract_founded(self, soup: BeautifulSoup) -> int | None:
         text = soup.get_text()
         import re
+
         matches = re.findall(r"founded[:\s]*(\d{4})", text, re.IGNORECASE)
         return int(matches[0]) if matches else None
 
-    def _extract_employees(self, soup: BeautifulSoup) -> Optional[str]:
+    def _extract_employees(self, soup: BeautifulSoup) -> str | None:
         text = soup.get_text()
         import re
+
         matches = re.findall(r"(\d+)[-\s]?(\d+)?\s*employees", text, re.IGNORECASE)
         if matches:
             return f"{matches[0][0]}-{matches[0][1]}" if matches[0][1] else matches[0][0]
         return None
 
-    def _extract_founders(self, soup: BeautifulSoup) -> List[str]:
+    def _extract_founders(self, soup: BeautifulSoup) -> list[str]:
         founders = []
         for elem in soup.select('.founder, [class*="founder"]'):
             name = elem.get_text(strip=True)
@@ -263,7 +271,7 @@ class StartupSpider(scrapy.Spider):
                 founders.append(name)
         return founders[:5]
 
-    def _extract_investors(self, soup: BeautifulSoup) -> List[str]:
+    def _extract_investors(self, soup: BeautifulSoup) -> list[str]:
         investors = []
         for link in soup.select('a[href*="investor"], a[href*="vc"]'):
             text = link.get_text(strip=True)
@@ -280,7 +288,7 @@ class StartupSpider(scrapy.Spider):
             return first_p.get_text(strip=True)[:2000]
         return ""
 
-    def _extract_linkedin(self, soup: BeautifulSoup) -> Optional[str]:
+    def _extract_linkedin(self, soup: BeautifulSoup) -> str | None:
         for link in soup.find_all("a", href=True):
             if "linkedin.com" in link["href"]:
                 return link["href"]

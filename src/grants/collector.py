@@ -1,14 +1,13 @@
 """Government grant collector."""
-from typing import List, Dict, Any, Optional
-from datetime import datetime
+
+from typing import Any
 
 from bs4 import BeautifulSoup
 
-from src.utils.logging import get_logger
-from src.utils.http import AsyncHTTPClient
 from src.config.constants import GOVERNMENT_PORTALS
-from src.database.connection import AsyncSessionLocal
-from src.database.models import Opportunity, OpportunityType
+from src.database.models import OpportunityType
+from src.utils.http import AsyncHTTPClient
+from src.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
@@ -20,7 +19,7 @@ class GovernmentGrantCollector:
         self.portals = GOVERNMENT_PORTALS
         self.collected = []
 
-    async def collect_all(self, countries: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+    async def collect_all(self, countries: list[str] | None = None) -> list[dict[str, Any]]:
         """Collect grants from all configured portals."""
         results = []
 
@@ -38,7 +37,7 @@ class GovernmentGrantCollector:
 
         return results
 
-    async def _collect_from_portal(self, url: str, country: str) -> List[Dict[str, Any]]:
+    async def _collect_from_portal(self, url: str, country: str) -> list[dict[str, Any]]:
         """Collect grants from a single portal."""
         async with AsyncHTTPClient(rate_limit=0.5) as client:
             html = await client.get_text(f"https://{url}")
@@ -59,7 +58,7 @@ class GovernmentGrantCollector:
 
             return grants
 
-    async def _parse_grant_page(self, url: str, country: str) -> Optional[Dict[str, Any]]:
+    async def _parse_grant_page(self, url: str, country: str) -> dict[str, Any] | None:
         """Parse individual grant page."""
         try:
             async with AsyncHTTPClient(rate_limit=0.5) as client:
@@ -84,27 +83,38 @@ class GovernmentGrantCollector:
             logger.debug("Failed to parse grant page", url=url, error=str(e))
             return None
 
-    def _extract_text(self, soup: BeautifulSoup, selectors: List[str]) -> str:
+    def _extract_text(self, soup: BeautifulSoup, selectors: list[str]) -> str:
         for selector in selectors:
             elem = soup.select_one(selector)
             if elem:
                 return elem.get_text(strip=True)
         return ""
 
-    def _extract_funding(self, soup: BeautifulSoup) -> Optional[str]:
+    def _extract_funding(self, soup: BeautifulSoup) -> str | None:
         import re
+
         text = soup.get_text()
         matches = re.findall(r"[\$€£]([\d,]+(?:\.\d+)?)\s*(K|M|B)?", text)
         return f"${matches[0][0]} {matches[0][1]}" if matches else None
 
-    def _extract_deadline(self, soup: BeautifulSoup) -> Optional[str]:
+    def _extract_deadline(self, soup: BeautifulSoup) -> str | None:
         import re
+
         text = soup.get_text()
-        matches = re.findall(r"(?:deadline|last date|closing)[:\s]*([\d]{1,2}[/-][\d]{1,2}[/-][\d]{2,4})", text, re.IGNORECASE)
+        matches = re.findall(
+            r"(?:deadline|last date|closing)[:\s]*([\d]{1,2}[/-][\d]{1,2}[/-][\d]{2,4})",
+            text,
+            re.IGNORECASE,
+        )
         return matches[0] if matches else None
 
-    def _extract_eligibility(self, soup: BeautifulSoup) -> Optional[str]:
+    def _extract_eligibility(self, soup: BeautifulSoup) -> str | None:
         import re
+
         text = soup.get_text()
-        matches = re.findall(r"(?:eligibility|who can apply)[:\s]*(.{0,500}?)(?:\n|\.\s)", text, re.IGNORECASE | re.DOTALL)
+        matches = re.findall(
+            r"(?:eligibility|who can apply)[:\s]*(.{0,500}?)(?:\n|\.\s)",
+            text,
+            re.IGNORECASE | re.DOTALL,
+        )
         return matches[0].strip() if matches else None

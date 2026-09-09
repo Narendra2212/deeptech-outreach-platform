@@ -1,9 +1,10 @@
 """Unit tests for validators."""
-import pytest
 
 from src.utils.validators import (
-    validate_url, normalize_url, normalize_email, normalize_domain,
-    generate_slug, extract_domain_from_email
+    extract_domain_from_email,
+    generate_slug,
+    normalize_email,
+    validate_url,
 )
 
 

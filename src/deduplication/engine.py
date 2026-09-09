@@ -1,12 +1,13 @@
 """Deduplication engine for removing duplicate records."""
-from typing import List, Dict, Any, Optional
+
 from difflib import SequenceMatcher
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.database.connection import AsyncSessionLocal
-from src.database.models import Opportunity, Investor, Startup, DuplicateRecord
+from src.database.models import DuplicateRecord, Investor, Opportunity, Startup
 from src.utils.logging import get_logger
 from src.utils.validators import normalize_domain, normalize_email
 
@@ -19,7 +20,7 @@ class DeduplicationEngine:
     def __init__(self, similarity_threshold: float = 0.85):
         self.similarity_threshold = similarity_threshold
 
-    async def deduplicate_all(self) -> Dict[str, Any]:
+    async def deduplicate_all(self) -> dict[str, Any]:
         """Run deduplication on all entity types."""
         return {
             "opportunities": await self.deduplicate_opportunities(),
@@ -27,7 +28,7 @@ class DeduplicationEngine:
             "startups": await self.deduplicate_startups(),
         }
 
-    async def deduplicate_opportunities(self) -> Dict[str, int]:
+    async def deduplicate_opportunities(self) -> dict[str, int]:
         async with AsyncSessionLocal() as db:
             result = await db.execute(select(Opportunity))
             opportunities = result.scalars().all()
@@ -45,7 +46,7 @@ class DeduplicationEngine:
             await db.commit()
             return {"merged": merged, "total": len(opportunities)}
 
-    async def deduplicate_investors(self) -> Dict[str, int]:
+    async def deduplicate_investors(self) -> dict[str, int]:
         async with AsyncSessionLocal() as db:
             result = await db.execute(select(Investor))
             investors = result.scalars().all()
@@ -63,7 +64,7 @@ class DeduplicationEngine:
             await db.commit()
             return {"merged": merged, "total": len(investors)}
 
-    async def deduplicate_startups(self) -> Dict[str, int]:
+    async def deduplicate_startups(self) -> dict[str, int]:
         async with AsyncSessionLocal() as db:
             result = await db.execute(select(Startup))
             startups = result.scalars().all()
@@ -81,7 +82,7 @@ class DeduplicationEngine:
             await db.commit()
             return {"merged": merged, "total": len(startups)}
 
-    def _extract_domain(self, url: Optional[str]) -> str:
+    def _extract_domain(self, url: str | None) -> str:
         if not url:
             return ""
         return normalize_domain(url)
@@ -109,7 +110,9 @@ class DeduplicationEngine:
 
         return sum(scores) / len(scores) if scores else 0.0
 
-    async def _merge_opportunities(self, db: AsyncSession, canonical: Opportunity, duplicate: Opportunity) -> None:
+    async def _merge_opportunities(
+        self, db: AsyncSession, canonical: Opportunity, duplicate: Opportunity
+    ) -> None:
         if not canonical.description and duplicate.description:
             canonical.description = duplicate.description
         if not canonical.funding_amount and duplicate.funding_amount:
@@ -120,11 +123,20 @@ class DeduplicationEngine:
             canonical.application_url = duplicate.application_url
         canonical.sectors = list(set(canonical.sectors + duplicate.sectors))
         duplicate.is_active = False
-        db.add(DuplicateRecord(entity_type="opportunity", canonical_id=canonical.id,
-                               duplicate_id=duplicate.id, similarity_score=self._calculate_similarity(canonical, duplicate), status="merged"))
+        db.add(
+            DuplicateRecord(
+                entity_type="opportunity",
+                canonical_id=canonical.id,
+                duplicate_id=duplicate.id,
+                similarity_score=self._calculate_similarity(canonical, duplicate),
+                status="merged",
+            )
+        )
         logger.info("Merged opportunities", canonical=canonical.id, duplicate=duplicate.id)
 
-    async def _merge_investors(self, db: AsyncSession, canonical: Investor, duplicate: Investor) -> None:
+    async def _merge_investors(
+        self, db: AsyncSession, canonical: Investor, duplicate: Investor
+    ) -> None:
         if not canonical.investment_thesis and duplicate.investment_thesis:
             canonical.investment_thesis = duplicate.investment_thesis
         if not canonical.ticket_size_min and duplicate.ticket_size_min:
@@ -133,10 +145,19 @@ class DeduplicationEngine:
             canonical.ticket_size_max = duplicate.ticket_size_max
         canonical.sectors = list(set(canonical.sectors + duplicate.sectors))
         duplicate.is_active = False
-        db.add(DuplicateRecord(entity_type="investor", canonical_id=canonical.id,
-                               duplicate_id=duplicate.id, similarity_score=self._calculate_similarity(canonical, duplicate), status="merged"))
+        db.add(
+            DuplicateRecord(
+                entity_type="investor",
+                canonical_id=canonical.id,
+                duplicate_id=duplicate.id,
+                similarity_score=self._calculate_similarity(canonical, duplicate),
+                status="merged",
+            )
+        )
 
-    async def _merge_startups(self, db: AsyncSession, canonical: Startup, duplicate: Startup) -> None:
+    async def _merge_startups(
+        self, db: AsyncSession, canonical: Startup, duplicate: Startup
+    ) -> None:
         if not canonical.technology and duplicate.technology:
             canonical.technology = duplicate.technology
         if not canonical.funding_total and duplicate.funding_total:
@@ -144,5 +165,12 @@ class DeduplicationEngine:
         canonical.founders = list(set(canonical.founders + duplicate.founders))
         canonical.investors = list(set(canonical.investors + duplicate.investors))
         duplicate.is_active = False
-        db.add(DuplicateRecord(entity_type="startup", canonical_id=canonical.id,
-                               duplicate_id=duplicate.id, similarity_score=self._calculate_similarity(canonical, duplicate), status="merged"))
+        db.add(
+            DuplicateRecord(
+                entity_type="startup",
+                canonical_id=canonical.id,
+                duplicate_id=duplicate.id,
+                similarity_score=self._calculate_similarity(canonical, duplicate),
+                status="merged",
+            )
+        )
