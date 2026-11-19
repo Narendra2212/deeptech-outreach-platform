@@ -75,3 +75,6 @@ playwright/.auth/
 
 # Redis
 dump.rdb
+
+# Vendored third-party reference projects (not part of this codebase)
+deeptech-outreach-platform-main/
