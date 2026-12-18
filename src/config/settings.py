@@ -3,7 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field, PostgresDsn, RedisDsn, validator
+from pydantic import Field, PostgresDsn, RedisDsn, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -87,8 +87,9 @@ class Settings(BaseSettings):
     # Output
     output_dir: Path = Field(default=Path("./data/output"), alias="OUTPUT_DIR")
 
-    @validator("output_dir", pre=True)
-    def create_output_dir(self, v: str) -> Path:
+    @field_validator("output_dir", mode="before")
+    @classmethod
+    def create_output_dir(cls, v: str | Path) -> Path:
         path = Path(v)
         path.mkdir(parents=True, exist_ok=True)
         return path

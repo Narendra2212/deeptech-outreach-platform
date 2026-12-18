@@ -2,7 +2,14 @@
 
 from dataclasses import dataclass
 
-from sentence_transformers import SentenceTransformer
+# sentence-transformers pulls in PyTorch (~2.5 GB). Importing it eagerly made the
+# whole FastAPI app unimportable wherever it was absent, including CI and any
+# slim container, even though ranking itself is deterministic and does not use
+# the model. Keep it optional so the API starts without the ML stack installed.
+try:
+    from sentence_transformers import SentenceTransformer
+except ImportError:  # pragma: no cover - exercised only where the extra is absent
+    SentenceTransformer = None
 
 from src.config.constants import Priority
 from src.utils.logging import get_logger
@@ -27,6 +34,14 @@ class OpportunityRanker:
     """Ranks opportunities based on startup profile similarity."""
 
     def __init__(self, model_name: str = "all-MiniLM-L6-v2"):
+        if SentenceTransformer is None:
+            logger.warning(
+                "sentence-transformers not installed, using rule-based scoring only",
+                model=model_name,
+            )
+            self.model = None
+            return
+
         try:
             self.model = SentenceTransformer(model_name)
         except Exception as e:
@@ -56,8 +71,8 @@ class OpportunityRanker:
         score = 50.0  # Base score
 
         # Sector match bonus (up to +20)
-        opp_sectors = {s.lower() for s in opp.get("sectors", [])}
-        startup_sectors = {s.lower() for s in startup.sectors}
+        opp_sectors = {s.lower() for s in (opp.get("sectors") or []) if s}
+        startup_sectors = {s.lower() for s in (startup.sectors or []) if s}
         sector_overlap = len(opp_sectors & startup_sectors)
         score += min(sector_overlap * 5, 20)
 
@@ -70,9 +85,10 @@ class OpportunityRanker:
             score += 10
 
         # Location preference (up to +10)
-        if opp.get("country", "").lower() == startup.location.lower():
+        opp_country = (opp.get("country") or "").lower()
+        if opp_country and opp_country == (startup.location or "").lower():
             score += 10
-        elif opp.get("country", "").lower() in ["usa", "uk", "singapore", "israel"]:
+        elif opp_country in ["usa", "uk", "singapore", "israel"]:
             score += 5
 
         # Rolling application bonus (+5)
@@ -91,8 +107,10 @@ class OpportunityRanker:
         return min(score, 100)
 
     def _stage_match(self, opp: dict, startup: StartupProfile) -> bool:
-        opp_stage = opp.get("investment_stage", "").lower()
-        startup_stage = startup.stage.lower()
+        # `.get(key, "")` still returns None when the key is present and null,
+        # which is common for grants with no stated stage. Coerce with `or`.
+        opp_stage = (opp.get("investment_stage") or "").lower()
+        startup_stage = (startup.stage or "").lower()
         return opp_stage == startup_stage or not opp_stage
 
     def _trl_match(self, opp: dict, startup: StartupProfile) -> bool:
