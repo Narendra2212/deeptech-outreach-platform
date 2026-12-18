@@ -13,8 +13,8 @@ upstream repository is not integration and is never reported as such here.
 | 1. Clone, inspect and licence-audit 7 upstream repositories | **Complete** |
 | 2. Integrate Outreachr fundraising workflow logic | Not started |
 | 3. Integrate IR Kit financial implementations | **Partially complete** — calculation engine done |
-| 4. Import Fundraising OS and VC Fundraising skill packs | Not started |
-| 5. Import Crewm8 CFO skills, integrate CFO services | Not started |
+| 4. Import Fundraising OS and VC Fundraising skill packs | **Partially complete** — Fundraising OS imported; VC pack not started |
+| 5. Import Crewm8 CFO skills, integrate CFO services | **Partially complete** — all 36 skills imported and registered; CFO services not wired |
 | 6. Integrate Docling | **Blocked** — disk capacity |
 | 7. Integrate Crawl4AI adapter | **Blocked** — disk capacity |
 | 8. Connect adopted features to CRM, PostgreSQL, API | Not started |
@@ -74,6 +74,54 @@ upstream algorithm.
 python -m pytest tests/unit/test_finance_metrics.py -q -o addopts=""
 41 passed
 ```
+
+### Agent skill packs and registry (steps 4 and 5, partial)
+
+All 51 upstream skills imported verbatim. Commit `595ae98e`.
+
+| Pack | Skills | Upstream | Destination |
+|---|---|---|---|
+| Fundraising OS | 15 | `5a17f8f0`, MIT | `src/ai_engine/skills/fundraising/` |
+| Crewm8 CFO | 36 | `c814ff97`, MIT | `src/ai_engine/skills/cfo/` |
+
+Files are byte-identical to upstream so they can be diffed against future
+releases; adaptation happens in the registry, not by editing skill text.
+Supporting references, `SKILL_GRAPH.md` and `GLOSSARY.md` came across too, and
+the Crewm8 category structure is preserved.
+
+Validated against the brief's checklist:
+
+| Required | Status |
+|---|---|
+| All 15 Fundraising OS skills imported | Done — names asserted in tests |
+| Skill loader works | Done — `SkillRegistry`, 51 skills, 2 packs |
+| Crewm8 skill files imported | Done — 36 files |
+| Skill dependency graph preserved | Done — 51 nodes, 211 edges, every edge resolvable |
+| Controlled CFO skill registry | Done — gating enforced in code |
+| Fundraising skills produce structured outputs | **Not done** — needs DB models |
+| Context consistency maintained | **Not done** — needs DB models |
+| CFO workflows use correct company data | **Not done** — needs DB models |
+
+Safety controls now enforced in code, not just documented:
+
+- `payroll-processing` and `tax-compliance-management` are excluded from
+  `active_skills()` and from `search()`, so an agent cannot select them by
+  accident. Their instruction text carries a leading reference-only notice.
+  They remain readable as knowledge, per the brief.
+- Attribution files in each pack state that authoritative financial figures
+  must come from `src/finance/`, that PostgreSQL holds pipeline state rather
+  than Markdown artifacts, and that outreach requires human approval.
+
+New API surface, read-only, serving the catalogue without executing anything:
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/skills` | List skills; `pack`, `q`, `include_restricted` filters. Excludes restricted by default |
+| `GET /api/skills/{name}` | One skill including the instruction text given to an agent |
+| `GET /api/skills/graph` | Dependency graph as nodes and edges |
+
+Wired in via an `APIRouter`, so existing routes in `main.py` are untouched.
+The app now registers 16 routes.
 
 ## Blockers
 
@@ -141,15 +189,17 @@ plain `pytest` works without the `-o addopts=""` workaround.
 
 | Suite | Before | After |
 |---|---|---|
-| `tests/unit/` | 0 runnable (5 collection errors) | **59 passed** |
-| `tests/unit/test_finance_metrics.py` | — | 41 passed |
+| `tests/unit/` | 0 runnable (5 collection errors) | **97 passed** |
+| `test_finance_metrics.py` | — | 41 passed |
+| `test_skill_registry.py` | — | 27 passed |
+| `test_skills_api.py` | — | 11 passed |
 | Pre-existing unit tests revived | 0 | 18 passed |
-| `src.dashboard.backend.main` import | fails | succeeds, 13 routes |
+| `src.dashboard.backend.main` import | fails | succeeds, 16 routes |
 | `tests/integration/` | collection error | collects; requires live PostgreSQL and network |
 
 ```
 python -m pytest tests/unit
-59 passed
+97 passed
 src/finance/metrics.py   257 statements   93% coverage
 ```
 
@@ -173,22 +223,28 @@ dependency of this project.
 
 ## Not yet delivered
 
-No database migrations, no API endpoints, no skill loader, no CFO registry, no
-document adapter, no crawler adapter. None of the 51 upstream skill files
-(15 + 36) have been imported. No Outreachr code has been ported.
+No database migrations. No document adapter, no crawler adapter. No Outreachr
+code ported. The VC Fundraising Skill pack and its schemas are not imported.
+
+Critically, the skills are registered but **not yet connected to company data**.
+A skill can be discovered, read and routed to, but nothing yet feeds it Aerora's
+actual financial or pipeline records, and nothing turns its output back into
+platform records. That connection is step 8 and needs the database layer first.
 
 ## Recommended next steps
 
 1. ~~Fix `src/config/settings.py` for Pydantic V2 and install `pytest-cov`.~~
    Done in `b27e46dd`.
 2. Resolve the vendored tree, then free disk capacity.
-3. Import the Fundraising OS and Crewm8 skill packs with a loader and registry.
-   These are Markdown and need no heavy dependencies, so they are not blocked by
-   disk and deliver the most capability per unit of risk.
+3. ~~Import the Fundraising OS and Crewm8 skill packs with a loader and
+   registry.~~ Done in `595ae98e`.
 4. Add SQLAlchemy models and Alembic migrations for financial records, then wire
    `src/finance/` to real company data with actuals-vs-forecast separation and
-   audit history.
-5. Once disk allows, add Docling and Crawl4AI as pinned dependencies behind
+   audit history. This is the gating step for everything else: skills are
+   registered but cannot act on company data until it exists.
+5. Import the VC Fundraising Skill pack and adapt its schemas, substituting the
+   existing search integrations for Apify and Exa.
+6. Once disk allows, add Docling and Crawl4AI as pinned dependencies behind
    adapters.
-6. Port Outreachr domain logic last. It is the largest effort and needs the CRM
+7. Port Outreachr domain logic last. It is the largest effort and needs the CRM
    and investor models to exist first.

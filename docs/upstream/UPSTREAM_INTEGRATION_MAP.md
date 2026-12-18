@@ -71,12 +71,14 @@ All 15 skills confirmed present under `skills/`, matching the brief exactly:
 
 | Upstream path | Reuse | Destination | Status |
 |---|---|---|---|
-| `skills/*/SKILL.md` + references | Skill integration (copy verbatim) | `src/ai_engine/skills/fundraising/` | Planned |
-| Skill input/output contracts | Map to platform records | FastAPI responses, DB records | Planned |
+| `skills/*/SKILL.md` + `references/` | Skill integration (copy verbatim) | `src/ai_engine/skills/fundraising/` | **Adopted** (`595ae98e`) |
+| Skill metadata (`name`, `description`) | Parsed into `Skill` objects | `src/ai_engine/skills/registry.py` | **Adopted** |
+| Skill discovery for agents | Registry + catalogue API | `/api/skills` | **Adopted** |
+| Skill input/output contracts | Map to platform records | FastAPI responses, DB records | Planned — needs DB models |
 | File-based pipeline state | **Rejected** | — | PostgreSQL holds authoritative pipeline state; Markdown must not be a second pipeline |
 
-Requires a skill loader exposing skills to agents. Skill *instructions* are
-adopted verbatim; skill *outputs* must become structured records, not files.
+Skill *instructions* are adopted verbatim. Skill *outputs* must become
+structured records, not files; that half is still outstanding.
 
 ---
 
@@ -115,9 +117,12 @@ the dependency graph and must be preserved:
 
 | Upstream path | Reuse | Destination | Status |
 |---|---|---|---|
-| `skills/**/SKILL.md` | Skill integration (verbatim, category structure kept) | `src/ai_engine/skills/cfo/` | Planned |
-| `SKILL_GRAPH.md` | Preserve dependency graph | CFO skill registry | Planned |
-| Any arithmetic described in skill prose | **Must route to `src/finance/`** | — | LLMs must not compute authoritative balances |
+| `skills/**/SKILL.md` | Skill integration (verbatim, category structure kept) | `src/ai_engine/skills/cfo/` | **Adopted** (`595ae98e`) |
+| `SKILL_GRAPH.md`, `GLOSSARY.md` | Retained alongside the pack | `src/ai_engine/skills/cfo/` | **Adopted** |
+| `related_skills` frontmatter | Resolved into a traversable graph | `SkillRegistry.dependency_graph()` | **Adopted** — 51 nodes, 211 edges |
+| `inputs_required`, `deliverables` | Parsed and exposed per skill | `/api/skills/{name}` | **Adopted** |
+| `payroll-processing`, `tax-compliance-management` | **Gated** | Registry restriction list | **Adopted** — imported as reference, excluded from agent selection |
+| Any arithmetic described in skill prose | **Must route to `src/finance/`** | — | LLMs must not compute authoritative balances. Not yet enforced by wiring, since no skill is connected to company data |
 
 **Control requirement:** these skills are knowledge, not calculators. Every
 financial figure a CFO skill reports must come from `src/finance/`. Payroll and
@@ -166,6 +171,6 @@ configured.
 |---|---|
 | A. Direct pinned dependency | Docling, Crawl4AI |
 | B. Selective source adoption | IR Kit `metrics.js` (**done**), Outreachr domain logic |
-| C. Skill integration | Fundraising OS, VC Fundraising Skill, Crewm8 CFO |
+| C. Skill integration | Fundraising OS (**done**), Crewm8 CFO (**done**), VC Fundraising Skill |
 | D. Separate service | None. No upstream licence and deployment shape justified it. |
-| E. Independent implementation | Skill loader and CFO registry — no suitable upstream exists for our Python agent architecture |
+| E. Independent implementation | Skill registry and gating (**done**) — no suitable upstream exists for our Python agent architecture |

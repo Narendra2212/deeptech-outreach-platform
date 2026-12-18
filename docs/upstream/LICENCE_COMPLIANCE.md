@@ -44,6 +44,21 @@ directive's own Section 3 forbids it.
 | Component | Upstream | Licence | Obligations | Status |
 |---|---|---|---|---|
 | `src/finance/metrics.py` | `ir-kit` @ `5f1c0b93`, `public/js/metrics.js` | MIT | Retain copyright and permission notice | **Met** |
+| `src/ai_engine/skills/fundraising/` | `fundraising-os` @ `5a17f8f0`, `skills/` | MIT | Retain copyright and permission notice | **Met** |
+| `src/ai_engine/skills/cfo/` | `crewm8-cfo-skills` @ `c814ff97`, `skills/` | MIT | Retain copyright and permission notice | **Met** |
+
+MIT compliance for the two skill packs:
+
+- Each pack carries an `ATTRIBUTION.md` naming the upstream repository, commit
+  SHA, retrieval date, copyright holder and licence.
+- Full licence texts retained at `licenses/third_party/fundraising-os-LICENSE.txt`
+  and `licenses/third_party/crewm8-cfo-skills-LICENSE.txt`.
+- Crewm8 skills additionally carry `author`, `maintainer` and `license: MIT` in
+  their own frontmatter; that metadata is preserved unmodified.
+- Files are byte-identical to upstream, so there are no modifications to
+  disclose. `tests/unit/test_skill_registry.py::test_attribution_files_shipped`
+  asserts the attribution and licence files remain present, so the notice cannot
+  be dropped silently.
 
 MIT compliance for the IR Kit port:
 
@@ -65,9 +80,7 @@ obligations are currently triggered, because no code from these has shipped.
 |---|---|---|
 | `outreachr` | Apache-2.0 | Retain licence, state modifications, preserve `NOTICE` if present |
 | `crawl4ai` | Apache-2.0 | Same as above |
-| `fundraising-os` | MIT | Retain copyright and permission notice |
-| `vc-fundraising-skill` | MIT | Same as above |
-| `crewm8-cfo-skills` | MIT | Same as above |
+| `vc-fundraising-skill` | MIT | Retain copyright and permission notice |
 | `docling` | MIT | Same as above; intended as a pinned dependency, so attribution flows through dependency metadata |
 
 Verified: no AGPL-licensed or commercially restricted component has been copied

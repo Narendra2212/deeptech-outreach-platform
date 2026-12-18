@@ -13,9 +13,9 @@ Retrieval date for every checkout: **2026-12-17**
 |---|---|---|---|---|
 | [lalalune/outreachr](https://github.com/lalalune/outreachr) | `203b66adbcb1109d2435aea01b2c0695b1e6e4fe` | `main` | Apache-2.0 | Cloned + inspected |
 | [howieyoung/ir-kit](https://github.com/howieyoung/ir-kit) | `5f1c0b93c29c5171be9de9ae6fef97d9ac2edddf` | `main` | MIT | **Partially adopted** |
-| [Kalibrio/fundraising-os](https://github.com/Kalibrio/fundraising-os) | `5a17f8f038fbf69ca24fa88ddcfba48fe03c81b9` | `master` | MIT | Cloned + inspected |
+| [Kalibrio/fundraising-os](https://github.com/Kalibrio/fundraising-os) | `5a17f8f038fbf69ca24fa88ddcfba48fe03c81b9` | `master` | MIT | **Adopted** (skills) |
 | [Overdrive-Consulting/vc-fundraising-skill](https://github.com/Overdrive-Consulting/vc-fundraising-skill) | `04c377235dc3adecaa38d861ec9127854c314602` | `main` | MIT | Cloned + inspected |
-| [gokulsvision/crewm8-cfo-skills](https://github.com/gokulsvision/crewm8-cfo-skills) | `c814ff97743e465d5b8470994d93ada12fc9921c` | `main` | MIT | Cloned + inspected |
+| [gokulsvision/crewm8-cfo-skills](https://github.com/gokulsvision/crewm8-cfo-skills) | `c814ff97743e465d5b8470994d93ada12fc9921c` | `main` | MIT | **Adopted** (skills) |
 | [docling-project/docling](https://github.com/docling-project/docling) | `75bbd034f05c967a1b38e63995f78b447acf34e2` | `main` | MIT | Cloned + inspected |
 | [unclecode/crawl4ai](https://github.com/unclecode/crawl4ai) | `67b33bd827ca110c171d1e28100c26c03de0946f` | `main` | Apache-2.0 | Cloned + inspected |
 
@@ -101,6 +101,59 @@ data in `public/js/seed.js` is **not** Aerora data and has not been imported.
 deserialisation, no eval. Inputs are coerced through a single `_to_decimal`
 guard that rejects non-numeric values rather than raising.
 
+### 2. Fundraising OS — agent skill pack
+
+| Field | Value |
+|---|---|
+| Upstream | `Kalibrio/fundraising-os` @ `5a17f8f0` (branch `master`) |
+| Licence | MIT, Copyright (c) 2026 Ludovic Bodin |
+| Source path | `skills/` |
+| Destination | `src/ai_engine/skills/fundraising/` |
+| Method | Skill integration (verbatim import) |
+| Tests | `tests/unit/test_skill_registry.py` |
+| Commit | `595ae98e` |
+| Runtime dependencies | `pyyaml` (already declared) |
+
+All 15 skills: `raise-decision`, `raise-context`, `fundraising-plan`,
+`investor-list`, `warm-intro-map`, `deck`, `financial-projection`,
+`pitch-rehearsal`, `investor-brief`, `outreach`, `pipeline`, `data-room`,
+`investor-comms`, `pace`, `closing`. Supporting `references/` files included.
+
+**Modifications:** none. Files are byte-identical to upstream. Platform
+adaptation lives in `src/ai_engine/skills/registry.py`, so upstream diffs stay
+clean. Deviations from upstream guidance (PostgreSQL over Markdown artifacts,
+deterministic finance, approval gates) are recorded in the pack's
+`ATTRIBUTION.md` rather than by editing skill text.
+
+### 3. Crewm8 CFO — agent skill pack
+
+| Field | Value |
+|---|---|
+| Upstream | `gokulsvision/crewm8-cfo-skills` @ `c814ff97` |
+| Licence | MIT, Copyright (c) 2026 Gokul |
+| Source paths | `skills/`, `SKILL_GRAPH.md`, `GLOSSARY.md` |
+| Destination | `src/ai_engine/skills/cfo/` |
+| Method | Skill integration (verbatim import) |
+| Tests | `tests/unit/test_skill_registry.py`, `tests/unit/test_skills_api.py` |
+| Commit | `595ae98e` |
+| Runtime dependencies | `pyyaml` (already declared) |
+
+36 skills across 7 directories. 35 sit inside six category directories;
+`cfo-orchestrator` sits at the pack root because it is the router that
+dispatches to the others. The upstream structure is preserved so
+`SKILL_GRAPH.md` remains meaningful. Dependency graph: 51 nodes, 211 edges,
+every edge resolvable.
+
+**Modifications:** none to skill content.
+
+**Security review.** Two skills are gated in code, not merely documented:
+`payroll-processing` and `tax-compliance-management` are excluded from
+`active_skills()` and from `search()`, and their instruction text is prefixed
+with a reference-only notice. Per the brief, they are imported as knowledge but
+not activated until the required legal and accounting configuration and
+professional review process exist. Skill content is inert Markdown; the registry
+performs no execution and the API is read-only.
+
 ---
 
 ## Not yet adopted
@@ -111,14 +164,17 @@ application. Claims of integration would be false.
 | Upstream | Verified contents | Intended destination |
 |---|---|---|
 | `outreachr` | 398 files; TypeScript monorepo (`apps/`, `packages/`) | `src/investors/`, `src/crm/`, `src/outreach/` |
-| `fundraising-os` | **15** `SKILL.md` files under `skills/` | `src/ai_engine/skills/fundraising/` |
 | `vc-fundraising-skill` | 8 skills under `.claude/skills/` (the 6 named in the brief, plus `export-csv` and `reset`) | `src/investors/research/`, `src/ai_engine/skills/investor_research/` |
-| `crewm8-cfo-skills` | **36** `SKILL.md` files | `src/ai_engine/skills/cfo/` |
 | `docling` | 2,141 files; Python package | `src/documents/docling_adapter.py` (pinned dependency, not vendored) |
 | `crawl4ai` | 1,036 files; Python package | `src/crawler/adapters/crawl4ai_adapter.py` (pinned dependency, not vendored) |
 
 Skill counts were verified by counting `SKILL.md` files in each checkout and
 match the figures in the engineering brief.
+
+**Imported but not yet connected to data.** The two skill packs above are
+registered and servable, but no skill is yet fed Aerora's financial or pipeline
+records, and no skill output is yet persisted as a platform record. Until the
+database layer lands, these are available instructions, not working workflows.
 
 ## Notes for future adoption
 
