@@ -103,43 +103,73 @@ Sustainable Use Licence (`n8n`) source. An uncommitted change had removed the
 Nothing in the application references this tree. It should be deleted or moved
 outside the repository. See `docs/upstream/LICENCE_COMPLIANCE.md`.
 
-### 3. Pre-existing test suite does not collect
+### 3. Application was unimportable — RESOLVED in `b27e46dd`
 
-All five pre-existing test modules fail at collection under the installed
-Pydantic 2.13:
+This was more serious than a test problem: the application could not start.
 
-```
-tests/integration/test_api.py
-tests/integration/test_crawler.py
-tests/unit/test_ai_ranker.py
-tests/unit/test_email_verification.py
-tests/unit/test_validators.py
-```
+`src/config/settings.py:90` applied a Pydantic V1 `@validator` to an instance
+method, which Pydantic V2 rejects outright. Every module importing config raised
+`PydanticUserError`, all five test modules failed at collection, and
+`src.dashboard.backend.main` could not be imported at all. Migrated to
+`@field_validator(mode="before")` with `@classmethod`.
 
-Root cause: `src/config/settings.py:90` uses Pydantic V1 `@validator` on an
-instance method, which Pydantic V2 rejects outright
-(`PydanticUserError: @validator cannot be applied to instance methods`).
+`src/ai_engine/ranker.py` imported `sentence_transformers` at module top level,
+so the whole API needed a ~2.5 GB PyTorch stack merely to start — even though
+`self.model` is assigned and never read, and all scoring is deterministic
+rule-based arithmetic. The import is now optional.
 
-This predates the current work — `src/config/settings.py` has not been modified
-on this branch. Consequence: the repository had **no runnable tests** before the
-41 added here. Regression testing is not meaningful until this is fixed, and it
-should be fixed before further integration.
+With the module importable for the first time, its test exposed a real latent
+crash: `dict.get(key, "")` returns `None` when a key is present with a null
+value, which is routine for grants with no stated stage or country, so
+`.lower()` raised `AttributeError`. Fixed for `investment_stage`, `country`
+and `sectors`.
 
-`pytest-cov` is also absent while `pyproject.toml` forces `--cov` flags, so
-plain `pytest` fails with `unrecognized arguments`. Current workaround:
-`-o addopts=""`.
+`tests/unit/test_email_verification.py` called the async `verify()` coroutine
+synchronously, so all four tests asserted against un-awaited coroutine objects.
+Made async; `asyncio_mode` was already `"auto"`.
+
+Verification: `from src.dashboard.backend.main import app` now succeeds with 13
+routes registered.
+
+Remaining gap: `sentence-transformers` and `transformers` are still not
+installed, because PyTorch does not fit in available disk. Ranking therefore
+runs rule-based only, which is its actual behaviour regardless, since the
+embedding model was never used in scoring. `pytest-cov` is now installed, so
+plain `pytest` works without the `-o addopts=""` workaround.
 
 ## Regression results
 
-| Suite | Result |
-|---|---|
-| `tests/unit/test_finance_metrics.py` | 41 passed |
-| All collectible tests | 41 passed |
-| Pre-existing modules | 5 collection errors, pre-existing, unrelated to this branch |
+| Suite | Before | After |
+|---|---|---|
+| `tests/unit/` | 0 runnable (5 collection errors) | **59 passed** |
+| `tests/unit/test_finance_metrics.py` | — | 41 passed |
+| Pre-existing unit tests revived | 0 | 18 passed |
+| `src.dashboard.backend.main` import | fails | succeeds, 13 routes |
+| `tests/integration/` | collection error | collects; requires live PostgreSQL and network |
 
-No existing application code was modified. Changes so far are additive:
-`src/finance/`, `tests/unit/test_finance_metrics.py`, `licenses/`, `docs/`, plus
-one `.gitignore` entry.
+```
+python -m pytest tests/unit
+59 passed
+src/finance/metrics.py   257 statements   93% coverage
+```
+
+Integration tests hang rather than fail cleanly when PostgreSQL and outbound
+network are unavailable. They were not fixed here, and they are unchanged by
+this branch. Running them needs the Docker compose stack up.
+
+Application code modified on this branch is limited to the two files needed to
+make the application import (`src/config/settings.py`, `src/ai_engine/ranker.py`)
+and one broken test module. Everything else is additive: `src/finance/`,
+`tests/unit/test_finance_metrics.py`, `licenses/`, `docs/`, one `.gitignore`
+entry.
+
+## Environment notes
+
+20 of 49 declared dependencies were missing from the environment. Installed all
+except `sentence-transformers` and `transformers` (PyTorch does not fit in
+available disk). A pre-existing, unrelated `protobuf` version conflict with a
+globally installed `tensorflow-intel` is reported by pip; `tensorflow` is not a
+dependency of this project.
 
 ## Not yet delivered
 
@@ -149,8 +179,8 @@ document adapter, no crawler adapter. None of the 51 upstream skill files
 
 ## Recommended next steps
 
-1. Fix `src/config/settings.py` for Pydantic V2 and install `pytest-cov`, so
-   regression testing works before more code lands.
+1. ~~Fix `src/config/settings.py` for Pydantic V2 and install `pytest-cov`.~~
+   Done in `b27e46dd`.
 2. Resolve the vendored tree, then free disk capacity.
 3. Import the Fundraising OS and Crewm8 skill packs with a loader and registry.
    These are Markdown and need no heavy dependencies, so they are not blocked by
