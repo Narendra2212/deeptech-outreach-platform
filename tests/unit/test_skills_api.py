@@ -29,7 +29,7 @@ def test_list_returns_active_skills_only(client):
 
     assert response.status_code == 200
     body = response.json()
-    assert body["total"] == 57
+    assert body["total"] == 68
     assert all(item["restricted"] is False for item in body["items"])
 
 
@@ -38,7 +38,7 @@ def test_list_can_include_restricted(client):
 
     assert response.status_code == 200
     body = response.json()
-    assert body["total"] == 59
+    assert body["total"] == 70
     restricted = [i for i in body["items"] if i["restricted"]]
     assert {i["name"] for i in restricted} == {
         "payroll-processing",
@@ -49,7 +49,12 @@ def test_list_can_include_restricted(client):
 
 @pytest.mark.parametrize(
     ("pack", "expected"),
-    [("fundraising", 15), ("cfo", 34), ("investor_research", 8)],
+    [
+        ("fundraising", 15),
+        ("cfo", 34),
+        ("investor_research", 8),
+        ("investor_relations", 11),
+    ],
 )
 def test_list_filters_by_pack(client, pack, expected):
     """CFO has 36 skills, 2 of which are restricted and withheld by default."""
@@ -115,7 +120,7 @@ def test_graph_endpoint_resolves(client):
 
     assert response.status_code == 200
     body = response.json()
-    assert len(body["nodes"]) == 59
+    assert len(body["nodes"]) == 70
 
     nodes = set(body["nodes"])
     assert body["edges"]

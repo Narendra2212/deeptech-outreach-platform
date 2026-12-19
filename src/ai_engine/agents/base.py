@@ -127,29 +127,88 @@ class SkillAgent:
         """Names of skills this agent may run, excluding restricted ones."""
         return tuple(s.name for s in self.registry.active_skills(self.pack))
 
+    #: Scoring weights for skill selection. A request word appearing in a
+    #: skill's own name is far stronger evidence than the same word appearing
+    #: somewhere in a long description, so the gap between them is wide.
+    _NAME_WEIGHT = 10
+    _TAG_WEIGHT = 3
+    _DESCRIPTION_WEIGHT = 1
+
+    #: Words too generic to discriminate between finance and fundraising skills.
+    #: Without this, "investor" alone would match a dozen skills equally.
+    _STOPWORDS = frozenset(
+        {
+            "about", "and", "are", "can", "could", "does", "for", "from", "give",
+            "have", "help", "how", "into", "need", "our", "please", "right",
+            "should", "show", "tell", "that", "the", "their", "them", "then",
+            "there", "này", "this", "using", "we", "what", "when", "where",
+            "which", "who", "why", "will", "with", "would", "you", "your",
+            "now", "get", "make", "build", "run", "want",
+        }
+    )
+
     def select_skill(self, request: str) -> str | None:
         """Pick the best-matching active skill for a request.
 
-        Matching is deterministic substring routing over name, description and
-        tags, so selection is reproducible and auditable. It returns ``None``
-        rather than guessing when nothing matches.
-        """
-        matches = self.registry.search(request, pack=self.pack)
-        if matches:
-            return matches[0].name
+        Scores every active skill in this agent's pack against the request's
+        words, weighting a hit on the skill's own name far above a hit in its
+        description. Scoring across all words at once, rather than taking the
+        first match for the longest word, is what keeps "model cap table
+        dilution" on ``cap-table-management`` instead of whichever skill happens
+        to mention "model" in its prose.
 
-        # Fall back to individual words, longest first, so a multi-word request
-        # that matches no phrase can still route on its most specific term.
-        words = sorted(
-            {w.strip(" ?.,:;").lower() for w in request.split() if len(w.strip()) > 4},
-            key=len,
-            reverse=True,
-        )
-        for word in words:
-            found = self.registry.search(word, pack=self.pack)
-            if found:
-                return found[0].name
-        return None
+        Deterministic and reproducible: ties break on skill name, and the method
+        returns ``None`` rather than guessing when nothing matches.
+        """
+        text = request.strip().lower()
+        if not text:
+            return None
+
+        # An exact phrase hit on a name beats any amount of word scoring.
+        for skill in self.registry.search(text, pack=self.pack):
+            if text in skill.name.lower().replace("-", " "):
+                return skill.name
+
+        words = {
+            w.strip(" ?.,:;!\"'()")
+            for w in text.split()
+            if len(w.strip(" ?.,:;!\"'()")) > 2
+        }
+        words -= self._STOPWORDS
+        if not words:
+            return None
+
+        best: tuple[int, str] | None = None
+
+        for skill in self.registry.active_skills(self.pack):
+            name = skill.name.lower().replace("-", " ")
+            description = skill.description.lower()
+            tags = " ".join(skill.tags).lower()
+
+            score = 0
+            for word in words:
+                if word == name:
+                    # The word *is* the skill. "build the investor pipeline"
+                    # should reach `pipeline`, not `investor-brief`, which also
+                    # matches one word of the request.
+                    score += self._NAME_WEIGHT * 2
+                elif word in name:
+                    score += self._NAME_WEIGHT
+                elif word in tags:
+                    score += self._TAG_WEIGHT
+                elif word in description:
+                    score += self._DESCRIPTION_WEIGHT
+
+            if score == 0:
+                continue
+            # Tie-break on name so selection is stable across runs.
+            candidate = (score, skill.name)
+            if best is None or candidate[0] > best[0] or (
+                candidate[0] == best[0] and candidate[1] < best[1]
+            ):
+                best = candidate
+
+        return best[1] if best else None
 
     # -- execution -------------------------------------------------------
 

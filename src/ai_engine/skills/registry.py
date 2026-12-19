@@ -291,21 +291,31 @@ class SkillRegistry:
         """Find active skills matching a query across name, description and tags.
 
         Intended for routing an agent to candidate skills, so restricted skills
-        are excluded. Matching is case-insensitive substring matching; this is a
-        router, not a ranked search engine.
+        are excluded. Matching is case-insensitive substring matching, ranked so
+        that a hit on the skill's own name outranks a hit buried in another
+        skill's description. Without that ranking, routing falls back to
+        alphabetical order whenever two descriptions mention the same word, and
+        "close the month" lands on ``draft-update`` instead of
+        ``monthly-close``.
         """
         needle = query.strip().lower()
         if not needle:
             return ()
 
-        matches = []
+        exact: list[Skill] = []
+        by_name: list[Skill] = []
+        by_text: list[Skill] = []
+
         for skill in self.active_skills(pack):
-            haystack = " ".join(
-                (skill.name, skill.description, " ".join(skill.tags))
-            ).lower()
-            if needle in haystack:
-                matches.append(skill)
-        return tuple(matches)
+            name = skill.name.lower()
+            if name == needle:
+                exact.append(skill)
+            elif needle in name or needle in name.replace("-", " "):
+                by_name.append(skill)
+            elif needle in f"{skill.description} {' '.join(skill.tags)}".lower():
+                by_text.append(skill)
+
+        return tuple(exact + by_name + by_text)
 
     def related(self, name: str) -> tuple[Skill, ...]:
         """Resolve a skill's `related_skills` to Skill objects.

@@ -7,6 +7,7 @@ from src.ai_engine.agents.base import (
     SkillRunResult,
 )
 from src.ai_engine.agents.cfo import CFOAgent
+from src.ai_engine.agents.fundraising import FundraisingAgent, InvestorRelationsAgent
 from src.ai_engine.agents.providers import (
     ModelCallError,
     ModelNotConfiguredError,
@@ -18,6 +19,8 @@ from src.ai_engine.agents.providers import (
 __all__ = [
     "AgentRefusal",
     "CFOAgent",
+    "FundraisingAgent",
+    "InvestorRelationsAgent",
     "LanguageModel",
     "ModelCallError",
     "ModelNotConfiguredError",
