@@ -59,15 +59,16 @@ def registry() -> SkillRegistry:
 # --------------------------------------------------------------------------
 
 
-def test_both_packs_load(registry):
-    assert set(registry.packs) == {"cfo", "fundraising"}
+def test_all_packs_load(registry):
+    assert set(registry.packs) == {"cfo", "fundraising", "investor_research"}
 
 
 def test_skill_counts_match_upstream(registry):
     """Counts are asserted so a dropped skill file fails the build."""
     assert len(registry.all_skills("fundraising")) == 15
     assert len(registry.all_skills("cfo")) == 36
-    assert len(registry.all_skills()) == 51
+    assert len(registry.all_skills("investor_research")) == 8
+    assert len(registry.all_skills()) == 59
 
 
 def test_all_fundraising_skills_present(registry):
@@ -130,7 +131,7 @@ def test_restricted_skills_excluded_from_active(registry):
     active = {s.name for s in registry.active_skills()}
     assert "payroll-processing" not in active
     assert "tax-compliance-management" not in active
-    assert len(active) == 49
+    assert len(active) == 57
 
 
 def test_restricted_skills_still_retrievable_as_reference(registry):
@@ -255,7 +256,7 @@ def test_related_skills_resolve_to_objects(registry):
 def test_dependency_graph_covers_all_skills_and_resolves(registry):
     graph = registry.dependency_graph()
 
-    assert len(graph) == 51
+    assert len(graph) == 59
     assert sum(len(v) for v in graph.values()) > 100
 
     known = set(graph)
@@ -267,7 +268,7 @@ def test_dependency_graph_covers_all_skills_and_resolves(registry):
 def test_manifest_is_serialisable_and_flags_restrictions(registry):
     manifest = registry.manifest()
 
-    assert len(manifest) == 51
+    assert len(manifest) == 59
     restricted = [m for m in manifest if m["restricted"]]
     assert len(restricted) == 2
     assert all(m["restriction_reason"] for m in restricted)

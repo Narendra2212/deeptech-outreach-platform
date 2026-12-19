@@ -3,10 +3,11 @@
 Discovers, parses and serves the imported `SKILL.md` packs so agents can select
 skills at runtime instead of having instructions hard-coded.
 
-Two packs ship with the platform:
+Three packs ship with the platform:
 
 * ``fundraising`` — 15 skills from Kalibrio/fundraising-os (MIT)
 * ``cfo`` — 36 skills from gokulsvision/crewm8-cfo-skills (MIT)
+* ``investor_research`` — 8 skills from Overdrive-Consulting/vc-fundraising-skill (MIT)
 
 See the `ATTRIBUTION.md` in each pack directory for provenance.
 
