@@ -17,7 +17,7 @@ upstream repository is not integration and is never reported as such here.
 | 5. Import Crewm8 CFO skills, integrate CFO services | **Partially complete** — all 36 skills imported and registered; CFO services not wired |
 | 6. Integrate Docling | **Blocked** — disk capacity |
 | 7. Integrate Crawl4AI adapter | **Blocked** — disk capacity |
-| 8. Connect adopted features to CRM, PostgreSQL, API | Not started |
+| 8. Connect adopted features to CRM, PostgreSQL, API | **Partially complete** — finance engine wired to PostgreSQL records; skills not yet connected |
 | 9. End-to-end workflow tests | Not started |
 | 10. Production-readiness review | Not started |
 
@@ -56,16 +56,41 @@ Validated against the brief's IR Kit checklist:
 | Dilution | Done — round model and sequential walk |
 | Scenario projections | Done — `model_round`, `dilution_walk`, `waterfall` |
 | Financial KPI computation | Done — ARR, MoM, YoY, SaaS share, revenue per invoice |
-| Monthly financial close | Not started — needs DB models |
+| Monthly financial close | Partial — records and approval exist; close workflow not built |
 | Monthly investor updates | Not started |
 | Board reporting | Not started |
 | Data-room checklists | Not started |
 
-Financial control requirements met so far: all monetary values use `Decimal`;
-the engine is pure and deterministic with no I/O or LLM involvement. Still
-outstanding: actuals-vs-forecast separation, source evidence retention,
-immutable audit history, and review gates for financial adjustments. Those need
-the database layer.
+### Financial records and controls (step 8, partial)
+
+`src/database/models.py` and `src/finance/service.py`, migration
+`20261219_01`. Commit `15ce1d88`.
+
+Five tables: `financial_periods`, `financial_evidence`,
+`financial_audit_entries`, `cap_table_stakeholders`, `safe_instruments`.
+
+Every financial control named in the brief is now enforced in code:
+
+| Control | How |
+|---|---|
+| Decimal money | All monetary columns are `NUMERIC(20,2)`. Generated DDL has 13 NUMERIC and **zero** DOUBLE PRECISION; a test asserts this |
+| Actuals vs forecasts | Every query selects exactly one `FinancialBasis`. There is deliberately no "all periods" read |
+| External figures reviewed | `metrics_for_external_use()` restricts to approved actuals and **raises** rather than falling back to drafts or forecasts |
+| Source evidence | `financial_evidence` holds document URI, SHA-256, page number and extraction metadata per figure |
+| Immutable audit history | `financial_audit_entries` is append-only: no `updated_at`, no update path. Decimals stored as strings so precision survives JSON |
+| Review for adjustments | Approval and rejection are audited; rejection requires a reason; double approval is refused |
+
+Two correctness guards worth noting: converted SAFEs and inactive stakeholders
+are excluded from the cap table, since counting a converted SAFE again would
+double-count dilution.
+
+`opening_cash` is a required explicit argument rather than an inferred value.
+Guessing it silently shifts every subsequent cash balance and the runway derived
+from it.
+
+**Tests:** 42 added. The service tests run against real in-memory SQLite via
+`aiosqlite` rather than mocks, so queries, filters and ordering are genuinely
+exercised. Coverage: `models.py` 100%, `service.py` 90%, `metrics.py` 93%.
 
 **Test results:** 41 tests, all passing, expected values hand-computed from the
 upstream algorithm.
@@ -151,7 +176,49 @@ Sustainable Use Licence (`n8n`) source. An uncommitted change had removed the
 Nothing in the application references this tree. It should be deleted or moved
 outside the repository. See `docs/upstream/LICENCE_COMPLIANCE.md`.
 
-### 3. Application was unimportable — RESOLVED in `b27e46dd`
+### 3. Pre-existing schema is not under Alembic — must fix before deployment
+
+Revision `20261219_01` is the **first migration this repository has ever had**.
+The ten pre-existing tables are still created by `Base.metadata.create_all()` in
+the FastAPI lifespan handler, not by a migration.
+
+Consequences:
+
+- `create_all` must still run before the migration on a fresh database, because
+  `safe_instruments.investor_id` has a foreign key to `investors`.
+- There is no migration path for any future change to the pre-existing tables,
+  and no way to roll one back.
+- Creating schema at application startup is not safe for production: it races
+  across multiple workers and silently diverges from the models when a column
+  changes.
+
+I scoped revision `20261219_01` to the five new financial tables rather than
+authoring a baseline for schema I did not design and could not test here. A
+baseline migration covering the pre-existing tables should be generated with
+`alembic revision --autogenerate` against a real PostgreSQL instance, verified,
+and then `create_all` removed from the lifespan handler.
+
+### 4. Migration could not be executed, only compiled
+
+No PostgreSQL service is running and Docker is not installed, so
+`alembic upgrade head` could not be run against a real database. The migration
+was validated by generating its SQL offline (`alembic upgrade head --sql`),
+which confirms the operations compile to valid PostgreSQL DDL: 5 tables, 4 enum
+types, 23 indexes, 13 NUMERIC columns, zero DOUBLE PRECISION.
+
+That is a real check, but it is not the same as applying the migration. It
+should be run against a live database before deployment.
+
+### 5. `datetime.utcnow()` is deprecated across the schema
+
+`TimestampMixin` in `src/database/models.py` uses `datetime.utcnow()`, which is
+deprecated in Python 3.12 and scheduled for removal; it produces 74 warnings per
+test run. New code in `src/finance/service.py` uses
+`datetime.now(UTC).replace(tzinfo=None)` instead. Fixing `TimestampMixin` would
+change the default for every table, so I left it rather than altering shared
+behaviour unasked. It will break on a future Python.
+
+### 6. Application was unimportable — RESOLVED in `b27e46dd`
 
 This was more serious than a test problem: the application could not start.
 
@@ -189,8 +256,10 @@ plain `pytest` works without the `-o addopts=""` workaround.
 
 | Suite | Before | After |
 |---|---|---|
-| `tests/unit/` | 0 runnable (5 collection errors) | **97 passed** |
+| `tests/unit/` | 0 runnable (5 collection errors) | **139 passed** |
 | `test_finance_metrics.py` | — | 41 passed |
+| `test_finance_models.py` | — | 19 passed |
+| `test_finance_service.py` | — | 23 passed |
 | `test_skill_registry.py` | — | 27 passed |
 | `test_skills_api.py` | — | 11 passed |
 | Pre-existing unit tests revived | 0 | 18 passed |
@@ -199,8 +268,13 @@ plain `pytest` works without the `-o addopts=""` workaround.
 
 ```
 python -m pytest tests/unit
-97 passed
-src/finance/metrics.py   257 statements   93% coverage
+139 passed
+
+src/database/models.py    296 statements   100% coverage
+src/config/constants.py    96 statements   100% coverage
+src/finance/metrics.py    257 statements    93% coverage
+src/finance/service.py     89 statements    90% coverage
+TOTAL                                       36% (was 20%)
 ```
 
 Integration tests hang rather than fail cleanly when PostgreSQL and outbound
@@ -223,13 +297,20 @@ dependency of this project.
 
 ## Not yet delivered
 
-No database migrations. No document adapter, no crawler adapter. No Outreachr
-code ported. The VC Fundraising Skill pack and its schemas are not imported.
+No document adapter, no crawler adapter. No Outreachr code ported. The VC
+Fundraising Skill pack and its schemas are not imported.
 
-Critically, the skills are registered but **not yet connected to company data**.
-A skill can be discovered, read and routed to, but nothing yet feeds it Aerora's
-actual financial or pipeline records, and nothing turns its output back into
-platform records. That connection is step 8 and needs the database layer first.
+No API endpoints over the financial records. The service layer exists and is
+tested, but nothing is exposed over HTTP yet, so figures can be computed in
+process but not retrieved by a caller.
+
+The skills are registered but **not yet connected to company data**. A skill can
+be discovered, read and routed to, and the finance engine can now read approved
+company records, but the two are not joined: no CFO skill yet receives figures
+from `src/finance/`, and no skill output is persisted as a platform record.
+
+No Aerora financial data has been loaded. The tables are empty; there is no
+importer and no opening-cash configuration record.
 
 ## Recommended next steps
 
@@ -238,10 +319,9 @@ platform records. That connection is step 8 and needs the database layer first.
 2. Resolve the vendored tree, then free disk capacity.
 3. ~~Import the Fundraising OS and Crewm8 skill packs with a loader and
    registry.~~ Done in `595ae98e`.
-4. Add SQLAlchemy models and Alembic migrations for financial records, then wire
-   `src/finance/` to real company data with actuals-vs-forecast separation and
-   audit history. This is the gating step for everything else: skills are
-   registered but cannot act on company data until it exists.
+4. ~~Add SQLAlchemy models and Alembic migrations for financial records, then
+   wire `src/finance/` to real company data with actuals-vs-forecast separation
+   and audit history.~~ Done in `15ce1d88`.
 5. Import the VC Fundraising Skill pack and adapt its schemas, substituting the
    existing search integrations for Apify and Exa.
 6. Once disk allows, add Docling and Crawl4AI as pinned dependencies behind
