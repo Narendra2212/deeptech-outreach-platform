@@ -270,7 +270,11 @@ mixin alters the default for every table, so it was left alone.
 
 ```
 python -m pytest tests/unit
-356 passed, 1 skipped
+550 passed, 17 skipped, 2 deselected
+
+The 17 skips are the integration suite without DATABASE_URL set, plus the
+Crawl4AI missing-dependency path. The 2 deselected are the live-internet
+crawler tests, which need -m slow.
 ```
 
 | Suite | Tests |
