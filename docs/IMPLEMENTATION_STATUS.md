@@ -25,7 +25,7 @@ upstream repository is not integration and is never reported as such here.
 
 | | |
 |---|---|
-| Tests | 0 runnable → **470 passing** (454 unit, 16 integration) |
+| Tests | 0 runnable → **550 passing** (534 unit, 16 integration) |
 | API routes | app unimportable → **50** |
 | Database tables | 10 → **32** |
 | Alembic migrations | 0 → **3** (linear, single head `20261219_03`) |
@@ -147,6 +147,39 @@ recorded against the target are folded into the result.
 Round progress names its fields for what they measure: `soft_committed`,
 `hard_committed` and `remaining_against_hard` are distinct, so indicated money
 cannot be read as closed money.
+
+### 9. Grants, scheduler and LinkedIn (`a122ef95`)
+
+Three modules the upstream directive listed as "existing to preserve" were
+hollow scaffolding: 95, 189 and 67 lines. Two carried live defects.
+
+**Grants** (95 → 1,081 lines). Deadline extraction across eight real portal
+formats, taking the **latest** labelled deadline because portals list a
+first-stage and a final one. Rolling deadlines detected explicitly — reading
+"accepted on a rolling basis" as a date marks a permanently open scheme expired.
+
+Funding extraction handles lakh and crore notation, and now **requires a
+currency anchor**: without one, "TRL 4 to 7" parsed as a money range, and a test
+caught a grant recorded with a maximum award of 7.
+
+Eligibility separates hard gates from scoring. A TRL band the company falls
+outside is a rejection, not a low score — applying anyway wastes the two to four
+weeks a real application takes. Unknowns never read as pass.
+
+Discovery replaces unbounded link-following that had no robots check and no page
+limit, which on a government portal means thousands of requests.
+
+**Scheduler** (189 → 337). Fixed a live bug: `verify_emails_batch` called
+`batch_verify()`, which runs `asyncio.run()` internally, from inside an event
+loop. That raises immediately, so the task had never worked. Added the three
+missing tasks, including the dispatch worker with `max_retries=0` — a Celery
+retry would re-enter dispatch for rows whose outcome is unknown.
+
+**LinkedIn** (67 → 77 + 776 in `integrations`). The old module fetched
+`linkedin.com` directly, parsed it with BeautifulSoup and harvested emails from
+the markup, breaching LinkedIn's User Agreement. Policy is now enforced in code,
+the fetching path was removed rather than deprecated, and a test asserts against
+the parsed AST that no HTTP client or HTML parser is imported.
 
 ## Blockers and gaps
 
