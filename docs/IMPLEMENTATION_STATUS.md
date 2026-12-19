@@ -256,7 +256,7 @@ plain `pytest` works without the `-o addopts=""` workaround.
 
 | Suite | Before | After |
 |---|---|---|
-| `tests/unit/` | 0 runnable (5 collection errors) | **195 passed** |
+| `tests/unit/` | 0 runnable (5 collection errors) | **216 passed** |
 | `test_finance_metrics.py` | — | 41 passed |
 | `test_finance_models.py` | — | 19 passed |
 | `test_finance_service.py` | — | 23 passed |
@@ -265,13 +265,14 @@ plain `pytest` works without the `-o addopts=""` workaround.
 | `test_skills_api.py` | — | 11 passed |
 | `test_skill_context.py` | — | 14 passed |
 | `test_cfo_agent.py` | — | 21 passed |
+| `test_agents_api.py` | — | 21 passed |
 | Pre-existing unit tests revived | 0 | 18 passed |
-| `src.dashboard.backend.main` import | fails | succeeds, 25 routes |
+| `src.dashboard.backend.main` import | fails | succeeds, 31 routes |
 | `tests/integration/` | collection error | collects; requires live PostgreSQL and network |
 
 ```
 python -m pytest tests/unit
-195 passed
+216 passed
 
 src/database/models.py               100% coverage
 src/config/constants.py              100% coverage
@@ -280,10 +281,12 @@ src/dashboard/.../routers/skills.py  100% coverage
 src/ai_engine/skills/context.py       98% coverage
 src/ai_engine/skills/registry.py      95% coverage
 src/finance/metrics.py                93% coverage
-src/ai_engine/agents/base.py          93% coverage
+src/ai_engine/agents/base.py          94% coverage
 src/finance/service.py                90% coverage
+src/dashboard/.../routers/agents.py   72% coverage
 src/dashboard/.../routers/finance.py  71% coverage
-TOTAL                                 40% (was 20%)
+src/ai_engine/agents/providers.py     64% coverage  (live API path untested)
+TOTAL                                 41% (was 20%)
 ```
 
 Integration tests hang rather than fail cleanly when PostgreSQL and outbound
@@ -380,6 +383,47 @@ output as a draft pending review.
 the behaviour worth testing is what the platform does around the model, not what
 a model says.
 
+### Model providers and the agent runs API (steps 5 and 9)
+
+Commit `f93df543`. `src/ai_engine/agents/providers.py` and
+`src/dashboard/backend/routers/agents.py`. The app now registers 31 routes.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/agents/runs` | List and filter runs |
+| `GET /api/agents/runs/{id}` | One run |
+| `POST /api/agents/runs/{id}/approve` | Review the write-up |
+| `POST /api/agents/runs/{id}/reject` | Reject, reason required |
+| `GET /api/agents/cfo/skills` | 34 of 36; restricted withheld |
+| `POST /api/agents/cfo/run` | Execute a skill and record it |
+
+Execution is a separate endpoint from reading and reviewing, because it costs
+money and calls an external provider.
+
+**Providers.** `OpenAIModel` defaults to temperature 0, since output describing
+company finances should not vary between runs. It treats an empty completion as
+a failure rather than persisting it as an agent's answer, and wraps provider
+errors so callers need not import the SDK. `RefusingModel` is the default when
+nothing is configured: it **raises** rather than returning text, so a missing API
+key surfaces as an explicit error instead of an agent appearing to answer with
+nothing. `get_default_model()` never raises, so an unconfigured deployment still
+imports and starts.
+
+No mock or canned-response provider ships. A fake returning plausible text would
+make it possible to run a financial workflow against fabricated prose without
+noticing.
+
+**Review semantics.** Approving a run reviews the *write-up*, not the figures it
+quoted. A run citing provisional numbers stays unpublishable however often it is
+approved; `is_publishable` is returned on every response so a caller never has
+to infer it. Review of a run is written to the financial audit trail under
+`entity_type = "agent_run"`, because agent output quoting company finances is a
+financial representation.
+
+Failure modes are distinguished rather than collapsed into 500: `403` refused
+skill, `409` unapproved data or double review, `422` unmatched request or bad
+`opening_cash`, `502` provider failure, `503` no provider configured.
+
 ## Not yet delivered
 
 No document adapter, no crawler adapter. No Outreachr code ported. The VC
@@ -390,15 +434,16 @@ importer, and there is no stored opening-cash configuration — callers must
 supply `opening_cash` on every request, which is correct but means the figure
 currently lives outside the system.
 
-No real language model is wired in. `CFOAgent` takes any `LanguageModel`
-implementation, but no provider adapter exists, so nothing runs it against an
-actual model yet. The `openai` package is installed but unused by this code.
-
 No fundraising agent. Only the CFO pack has an agent; the 15 Fundraising OS
 skills are registered and servable but have no agent driving them.
 
-No API over `agent_runs`, and no review endpoint for them. A run can be recorded
-but not listed or approved over HTTP.
+**The CFO path has never been run against a real model.** `OpenAIModel` is
+written and wired in, but no `OPENAI_API_KEY` is configured here, so every test
+runs against a stub. The adapter's `complete()` method is therefore unexercised
+(providers.py sits at 64% coverage for exactly this reason). Mocking the SDK
+internals would test the mock, not the adapter, so those lines are left
+uncovered deliberately. A single live call against a real key is needed before
+this can be called working.
 
 ## Recommended next steps
 
@@ -415,8 +460,9 @@ but not listed or approved over HTTP.
 6. ~~Build `src/ai_engine/agents/` so something actually drives
    `build_skill_context`, and persist skill outputs as platform records.~~
    Done in `53313c28`.
-7. Add a `LanguageModel` provider adapter so the CFO agent can run against a
-   real model, and an API over `agent_runs` with a review endpoint.
+7. ~~Add a `LanguageModel` provider adapter and an API over `agent_runs` with a
+   review endpoint.~~ Done in `f93df543`. Still needs one live call against a
+   real `OPENAI_API_KEY` to confirm the adapter works.
 8. Import the VC Fundraising Skill pack and adapt its schemas, substituting the
    existing search integrations for Apify and Exa.
 9. Once disk allows, add Docling and Crawl4AI as pinned dependencies behind
