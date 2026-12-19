@@ -61,6 +61,14 @@ class Settings(BaseSettings):
     openai_api_key: str | None = Field(default=None, alias="OPENAI_API_KEY")
     openai_model: str = Field(default="gpt-4-turbo-preview", alias="OPENAI_MODEL")
 
+    # Gmail (outreach dispatch). Send-only scope; see
+    # src/integrations/gmail/client.py. Unset by default so no deployment can
+    # send mail without the credentials being configured deliberately.
+    gmail_client_id: str | None = Field(default=None, alias="GMAIL_CLIENT_ID")
+    gmail_client_secret: str | None = Field(default=None, alias="GMAIL_CLIENT_SECRET")
+    gmail_refresh_token: str | None = Field(default=None, alias="GMAIL_REFRESH_TOKEN")
+    gmail_sender_address: str | None = Field(default=None, alias="GMAIL_SENDER_ADDRESS")
+
     # Email Verification
     verify_emails: bool = Field(default=True, alias="VERIFY_EMAILS")
     smtp_timeout: int = Field(default=10, alias="SMTP_TIMEOUT")
