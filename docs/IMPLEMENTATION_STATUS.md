@@ -256,7 +256,7 @@ plain `pytest` works without the `-o addopts=""` workaround.
 
 | Suite | Before | After |
 |---|---|---|
-| `tests/unit/` | 0 runnable (5 collection errors) | **174 passed** |
+| `tests/unit/` | 0 runnable (5 collection errors) | **195 passed** |
 | `test_finance_metrics.py` | — | 41 passed |
 | `test_finance_models.py` | — | 19 passed |
 | `test_finance_service.py` | — | 23 passed |
@@ -264,23 +264,26 @@ plain `pytest` works without the `-o addopts=""` workaround.
 | `test_skill_registry.py` | — | 27 passed |
 | `test_skills_api.py` | — | 11 passed |
 | `test_skill_context.py` | — | 14 passed |
+| `test_cfo_agent.py` | — | 21 passed |
 | Pre-existing unit tests revived | 0 | 18 passed |
 | `src.dashboard.backend.main` import | fails | succeeds, 25 routes |
 | `tests/integration/` | collection error | collects; requires live PostgreSQL and network |
 
 ```
 python -m pytest tests/unit
-174 passed
+195 passed
 
-src/database/models.py              296 statements   100% coverage
-src/config/constants.py             96 statements   100% coverage
-src/dashboard/.../routers/skills.py 28 statements   100% coverage
-src/ai_engine/skills/context.py     81 statements    98% coverage
-src/ai_engine/skills/registry.py   148 statements    95% coverage
-src/finance/metrics.py             257 statements    93% coverage
-src/finance/service.py              89 statements    90% coverage
-src/dashboard/.../routers/finance.py 129 statements  71% coverage
-TOTAL                                               38% (was 20%)
+src/database/models.py               100% coverage
+src/config/constants.py              100% coverage
+src/ai_engine/agents/cfo.py          100% coverage
+src/dashboard/.../routers/skills.py  100% coverage
+src/ai_engine/skills/context.py       98% coverage
+src/ai_engine/skills/registry.py      95% coverage
+src/finance/metrics.py                93% coverage
+src/ai_engine/agents/base.py          93% coverage
+src/finance/service.py                90% coverage
+src/dashboard/.../routers/finance.py  71% coverage
+TOTAL                                 40% (was 20%)
 ```
 
 Integration tests hang rather than fail cleanly when PostgreSQL and outbound
@@ -343,6 +346,40 @@ The controls are behavioural rather than advisory:
 `finance.py` router 71% (uncovered lines are dependency wiring and
 serialiser branches needing specific data shapes).
 
+### CFO agent (steps 5 and 9)
+
+Commit `53313c28`. `src/ai_engine/agents/`, plus the `agent_runs` table and
+migration `20261219_02`.
+
+**Architecture:** text generation is injected as a `LanguageModel` protocol, and
+every constraint that matters is enforced in Python around it rather than asked
+for in a prompt. A model cannot be relied on to honour an instruction, so the
+guardrails do not depend on it doing so. The model is responsible for prose; the
+platform is responsible for facts.
+
+| Guardrail | How |
+|---|---|
+| Pack scoping | `CFOAgent` draws only from the `cfo` pack; a fundraising skill is refused |
+| Restricted skills | Refused by name, and the registry never offers them (34 of 36 available) |
+| No data, no answer | `requires_financial_data` refuses a run with no verified figures |
+| Refusal precedes generation | The model is never called on refusal; a test asserts call count is zero |
+| Deterministic selection | Substring routing over name, description and tags, then words longest-first. Returns `None` rather than guessing |
+| Draft by construction | Every run is persisted as `DRAFT` |
+| Provisional stays provisional | `is_publishable` requires **both** a reviewed run and approved actual figures, so an approved write-up of draft numbers is still unpublishable |
+
+`agent_runs` records agent, skill, pack, actor, request, output, the exact
+figures supplied, their month and basis, approval state, and warnings. This is
+the structured platform record that replaces the upstream skills' file outputs.
+
+The CFO system prompt overrides anything the skill text implies: figures are
+authoritative, never recompute or extrapolate, name a missing figure and stop,
+distinguish actuals from projections, refuse payroll and tax, and treat all
+output as a draft pending review.
+
+**Tests:** 21 added, using a stub model that records the prompt it was handed —
+the behaviour worth testing is what the platform does around the model, not what
+a model says.
+
 ## Not yet delivered
 
 No document adapter, no crawler adapter. No Outreachr code ported. The VC
@@ -353,9 +390,15 @@ importer, and there is no stored opening-cash configuration — callers must
 supply `opening_cash` on every request, which is correct but means the figure
 currently lives outside the system.
 
-No agent actually calls `build_skill_context` yet. The join is built and tested,
-but `src/ai_engine/agents/` does not exist, so nothing drives it in production.
-Skill outputs are still not persisted as platform records.
+No real language model is wired in. `CFOAgent` takes any `LanguageModel`
+implementation, but no provider adapter exists, so nothing runs it against an
+actual model yet. The `openai` package is installed but unused by this code.
+
+No fundraising agent. Only the CFO pack has an agent; the 15 Fundraising OS
+skills are registered and servable but have no agent driving them.
+
+No API over `agent_runs`, and no review endpoint for them. A run can be recorded
+but not listed or approved over HTTP.
 
 ## Recommended next steps
 
@@ -369,11 +412,14 @@ Skill outputs are still not persisted as platform records.
    and audit history.~~ Done in `15ce1d88`.
 5. ~~Expose the financial records over HTTP and join skills to verified
    figures.~~ Done in `0972405b`.
-6. Build `src/ai_engine/agents/` so something actually drives
-   `build_skill_context`, and persist skill outputs as platform records.
-7. Import the VC Fundraising Skill pack and adapt its schemas, substituting the
+6. ~~Build `src/ai_engine/agents/` so something actually drives
+   `build_skill_context`, and persist skill outputs as platform records.~~
+   Done in `53313c28`.
+7. Add a `LanguageModel` provider adapter so the CFO agent can run against a
+   real model, and an API over `agent_runs` with a review endpoint.
+8. Import the VC Fundraising Skill pack and adapt its schemas, substituting the
    existing search integrations for Apify and Exa.
-8. Once disk allows, add Docling and Crawl4AI as pinned dependencies behind
+9. Once disk allows, add Docling and Crawl4AI as pinned dependencies behind
    adapters.
-9. Port Outreachr domain logic last. It is the largest effort and needs the CRM
-   and investor models to exist first.
+10. Port Outreachr domain logic last. It is the largest effort and needs the CRM
+    and investor models to exist first.
