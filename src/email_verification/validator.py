@@ -195,16 +195,35 @@ class EmailValidator:
             logger.debug("SMTP verification failed", email=email, error=str(e))
             return EmailStatus.UNKNOWN, str(e)
 
+    async def batch_verify_async(self, emails: list, max_workers: int = 10) -> list:
+        """Verify multiple emails concurrently.
+
+        The coroutine form. Use this from anything already running inside an
+        event loop, which includes every Celery task in this codebase.
+        """
+        semaphore = asyncio.Semaphore(max_workers)
+
+        async def _verify_with_limit(email):
+            async with semaphore:
+                return await self.verify(email)
+
+        return await asyncio.gather(*[_verify_with_limit(e) for e in emails])
+
     def batch_verify(self, emails: list, max_workers: int = 10) -> list:
-        """Verify multiple emails concurrently."""
+        """Verify multiple emails from synchronous code.
 
-        async def _verify_all():
-            semaphore = asyncio.Semaphore(max_workers)
+        Raises:
+            RuntimeError: If called while an event loop is already running.
+                ``asyncio.run`` cannot nest, so the previous behaviour here was
+                to fail at runtime inside the Celery task that called it. Use
+                :meth:`batch_verify_async` from async contexts instead.
+        """
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(self.batch_verify_async(emails, max_workers))
 
-            async def _verify_with_limit(email):
-                async with semaphore:
-                    return await self.verify(email)
-
-            return await asyncio.gather(*[_verify_with_limit(e) for e in emails])
-
-        return asyncio.run(_verify_all())
+        raise RuntimeError(
+            "batch_verify() cannot run inside an existing event loop. "
+            "Await batch_verify_async() instead."
+        )
