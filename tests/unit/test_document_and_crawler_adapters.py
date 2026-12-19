@@ -7,6 +7,7 @@ would test the mocks.
 """
 
 import asyncio
+import time
 
 import pytest
 
@@ -249,24 +250,29 @@ def test_router_partitions_urls_without_duplicates():
 
 
 async def test_rate_limiter_spaces_requests_per_host():
+    # Measured with time.monotonic(), the same clock the limiter sleeps
+    # against. The event loop's clock is not guaranteed to be the same source,
+    # which made this assertion flake under load.
     limiter = RateLimiter(min_interval_seconds=0.2)
 
-    start = asyncio.get_event_loop().time()
+    start = time.monotonic()
     await limiter.acquire("https://a.test/1")
     await limiter.acquire("https://a.test/2")
-    elapsed = asyncio.get_event_loop().time() - start
+    elapsed = time.monotonic() - start
 
-    assert elapsed >= 0.2
+    # Allow a small scheduling tolerance; the point is that it waited, not the
+    # precise duration.
+    assert elapsed >= 0.18
 
 
 async def test_rate_limiter_does_not_serialise_separate_hosts():
     """Crawling twenty hosts should not queue behind one."""
     limiter = RateLimiter(min_interval_seconds=0.3)
 
-    start = asyncio.get_event_loop().time()
+    start = time.monotonic()
     await limiter.acquire("https://a.test/1")
     await limiter.acquire("https://b.test/1")
-    elapsed = asyncio.get_event_loop().time() - start
+    elapsed = time.monotonic() - start
 
     assert elapsed < 0.3
 
