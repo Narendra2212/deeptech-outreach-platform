@@ -723,3 +723,76 @@ class SafeInstrument(Base, TimestampMixin):
             "cap": self.valuation_cap,
             "discount": self.discount,
         }
+
+
+class AgentRun(Base):
+    """A record of one skill executed by an agent.
+
+    This is the structured platform record that replaces the upstream skills'
+    file-based outputs. It exists for accountability as much as for retrieval:
+    when an agent states a financial figure, this row shows which skill it ran,
+    which figures it was given, and whether those figures had cleared review.
+
+    Append-only in the same spirit as :class:`FinancialAuditEntry`: a run is
+    what happened, so it is never rewritten. Review decisions are recorded by
+    updating ``review_status`` only, and any such change is additionally logged
+    to the financial audit trail.
+    """
+
+    __tablename__ = "agent_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, nullable=False, index=True
+    )
+
+    agent_name: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    skill_name: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
+    skill_pack: Mapped[str] = mapped_column(String(100), nullable=False)
+
+    #: Who or what initiated the run.
+    actor: Mapped[str] = mapped_column(String(200), nullable=False)
+
+    request: Mapped[str] = mapped_column(Text, nullable=False)
+    output: Mapped[str] = mapped_column(Text, nullable=False)
+
+    #: Figures handed to the agent, as exact decimal strings. Stored verbatim so
+    #: a disputed number can be traced to what the engine actually supplied.
+    figures_used: Mapped[dict | None] = mapped_column(JSON, default=dict)
+
+    #: Provenance of those figures.
+    figures_month: Mapped[str | None] = mapped_column(String(7), nullable=True)
+    figures_basis: Mapped[FinancialBasis | None] = mapped_column(
+        SQLEnum(FinancialBasis), nullable=True
+    )
+    figures_approved: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False
+    )
+
+    #: Output referencing company finances requires review before it may be
+    #: used in an external representation.
+    review_status: Mapped[ReviewStatus] = mapped_column(
+        SQLEnum(ReviewStatus), nullable=False, default=ReviewStatus.DRAFT, index=True
+    )
+
+    warnings: Mapped[dict | None] = mapped_column(JSON, default=dict)
+
+    __table_args__ = (
+        Index("idx_agent_run_agent_skill", "agent_name", "skill_name", "created_at"),
+        Index("idx_agent_run_review", "review_status", "created_at"),
+    )
+
+    @property
+    def is_publishable(self) -> bool:
+        """Whether this output may be used externally.
+
+        Requires both that the run itself was reviewed and that the figures it
+        quoted were approved actuals. An approved write-up of provisional
+        numbers is still provisional.
+        """
+        return (
+            self.review_status == ReviewStatus.APPROVED
+            and self.figures_approved
+            and self.figures_basis in (None, FinancialBasis.ACTUAL)
+        )
