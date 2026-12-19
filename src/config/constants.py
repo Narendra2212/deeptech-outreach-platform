@@ -101,6 +101,56 @@ class Priority(StrEnum):
     LOW = "low"
 
 
+class FinancialBasis(StrEnum):
+    """Whether a financial figure is recorded fact or a projection.
+
+    Mixing these is how a forecast ends up in an investor update presented as
+    an actual, so the distinction is stored per period and never inferred.
+    """
+
+    ACTUAL = "actual"
+    FORECAST = "forecast"
+    ASSUMPTION = "assumption"
+
+
+class ReviewStatus(StrEnum):
+    """Approval state for a financial record.
+
+    Only APPROVED records may be used in an external representation such as an
+    investor update, board report or data-room document.
+    """
+
+    DRAFT = "draft"
+    UNDER_REVIEW = "under_review"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+
+
+class StakeholderType(StrEnum):
+    """Cap-table holder classes.
+
+    ``POOL`` is the unallocated option pool and is treated separately by the
+    round model, so it must not be recorded as common stock.
+    """
+
+    COMMON = "common"
+    PREFERRED = "preferred"
+    POOL = "pool"
+    ADVISOR = "advisor"
+    SAFE = "safe"
+
+
+class FinancialAuditAction(StrEnum):
+    """Mutations recorded in the immutable financial audit trail."""
+
+    CREATED = "created"
+    UPDATED = "updated"
+    SUBMITTED_FOR_REVIEW = "submitted_for_review"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    DELETED = "deleted"
+
+
 # Target countries
 TARGET_COUNTRIES: frozenset[str] = frozenset(
     {

@@ -22,12 +22,15 @@ from src.finance.metrics import (
     safe_implied_pct,
     waterfall,
 )
+from src.finance.service import FinancialService, UnapprovedDataError
 
 __all__ = [
+    "FinancialService",
     "LatestMetrics",
     "MonthDerived",
     "RoundModel",
     "RoundModelRow",
+    "UnapprovedDataError",
     "WaterfallResult",
     "add_months",
     "cap_totals",
