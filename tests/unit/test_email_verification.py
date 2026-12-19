@@ -5,10 +5,11 @@ synchronously, so every assertion ran against an un-awaited coroutine object
 rather than a result. ``asyncio_mode = "auto"`` in ``pyproject.toml`` runs
 ``async def`` tests directly.
 
-Note: ``verify`` performs a real DNS MX lookup for syntactically valid
-addresses, so the cases below that reach that stage depend on network access.
-SMTP probing is disabled via ``verify_smtp=False`` so no mail server is ever
-contacted.
+``verify`` performs a real DNS MX lookup for syntactically valid addresses, so
+the cases that reach that stage stub ``_check_mx``. Relying on live DNS made
+them fail intermittently under load while passing in isolation, which is not a
+useful signal in a unit test. SMTP probing is disabled via ``verify_smtp=False``
+so no mail server is ever contacted.
 """
 
 import pytest
@@ -22,7 +23,14 @@ class TestEmailValidator:
     def validator(self):
         return EmailValidator(verify_smtp=False)
 
-    async def test_valid_email_syntax(self, validator):
+    async def test_valid_email_syntax(self, validator, monkeypatch):
+        # Stub the MX lookup. Depending on live DNS made this test fail
+        # intermittently under load while passing in isolation.
+        async def _mx(_domain):
+            return ["mx.example.com"]
+
+        monkeypatch.setattr(validator, "_check_mx", _mx)
+
         result = await validator.verify("test@example.com")
         assert result.status in [EmailStatus.VALID, EmailStatus.UNKNOWN]
         assert result.email == "test@example.com"
@@ -37,6 +45,11 @@ class TestEmailValidator:
         assert result.status == EmailStatus.DISPOSABLE
         assert result.is_disposable is True
 
-    async def test_role_account(self, validator):
+    async def test_role_account(self, validator, monkeypatch):
+        async def _mx(_domain):
+            return ["mx.example.com"]
+
+        monkeypatch.setattr(validator, "_check_mx", _mx)
+
         result = await validator.verify("admin@example.com")
         assert result.is_role_account is True
