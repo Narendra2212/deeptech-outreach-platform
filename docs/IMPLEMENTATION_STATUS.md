@@ -17,7 +17,7 @@ upstream repository is not integration and is never reported as such here.
 | 5. Import Crewm8 CFO skills, integrate CFO services | **Partially complete** — all 36 skills imported and registered; CFO services not wired |
 | 6. Integrate Docling | **Blocked** — disk capacity |
 | 7. Integrate Crawl4AI adapter | **Blocked** — disk capacity |
-| 8. Connect adopted features to CRM, PostgreSQL, API | **Partially complete** — finance engine wired to PostgreSQL records; skills not yet connected |
+| 8. Connect adopted features to CRM, PostgreSQL, API | **Largely complete for finance** — records, API and skill join done; CRM/investor side not started |
 | 9. End-to-end workflow tests | Not started |
 | 10. Production-readiness review | Not started |
 
@@ -256,25 +256,31 @@ plain `pytest` works without the `-o addopts=""` workaround.
 
 | Suite | Before | After |
 |---|---|---|
-| `tests/unit/` | 0 runnable (5 collection errors) | **139 passed** |
+| `tests/unit/` | 0 runnable (5 collection errors) | **174 passed** |
 | `test_finance_metrics.py` | — | 41 passed |
 | `test_finance_models.py` | — | 19 passed |
 | `test_finance_service.py` | — | 23 passed |
+| `test_finance_api.py` | — | 21 passed |
 | `test_skill_registry.py` | — | 27 passed |
 | `test_skills_api.py` | — | 11 passed |
+| `test_skill_context.py` | — | 14 passed |
 | Pre-existing unit tests revived | 0 | 18 passed |
-| `src.dashboard.backend.main` import | fails | succeeds, 16 routes |
+| `src.dashboard.backend.main` import | fails | succeeds, 25 routes |
 | `tests/integration/` | collection error | collects; requires live PostgreSQL and network |
 
 ```
 python -m pytest tests/unit
-139 passed
+174 passed
 
-src/database/models.py    296 statements   100% coverage
-src/config/constants.py    96 statements   100% coverage
-src/finance/metrics.py    257 statements    93% coverage
-src/finance/service.py     89 statements    90% coverage
-TOTAL                                       36% (was 20%)
+src/database/models.py              296 statements   100% coverage
+src/config/constants.py             96 statements   100% coverage
+src/dashboard/.../routers/skills.py 28 statements   100% coverage
+src/ai_engine/skills/context.py     81 statements    98% coverage
+src/ai_engine/skills/registry.py   148 statements    95% coverage
+src/finance/metrics.py             257 statements    93% coverage
+src/finance/service.py              89 statements    90% coverage
+src/dashboard/.../routers/finance.py 129 statements  71% coverage
+TOTAL                                               38% (was 20%)
 ```
 
 Integration tests hang rather than fail cleanly when PostgreSQL and outbound
@@ -295,22 +301,61 @@ available disk). A pre-existing, unrelated `protobuf` version conflict with a
 globally installed `tensorflow-intel` is reported by pip; `tensorflow` is not a
 dependency of this project.
 
+### Finance API and the skill-to-finance join (step 8)
+
+Commit `0972405b`. The two halves are now joined: skills receive figures the
+deterministic engine computed, and those figures are reachable over HTTP.
+
+Eight finance endpoints, bringing the app to 25 routes:
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/finance/periods` | List periods for one basis |
+| `POST /api/finance/periods` | Record a period (always as DRAFT) |
+| `POST /api/finance/periods/{id}/approve` | Approve for external use |
+| `POST /api/finance/periods/{id}/reject` | Reject, reason required |
+| `GET /api/finance/metrics` | Burn, runway, zero-cash, growth ratios |
+| `GET /api/finance/metrics/external` | Approved actuals only |
+| `GET /api/finance/cap-table` | Active holders, outstanding SAFEs |
+| `POST /api/finance/round-model` | Model a priced round |
+| `GET /api/finance/audit/{type}/{id}` | Immutable audit history |
+
+**Money is serialised as strings, not JSON numbers.** JSON has no decimal type
+and most parsers read numbers as IEEE-754 doubles, so emitting cents as a number
+would hand clients a value that cannot represent them. Scale is preserved rather
+than re-quantised: forcing one would invent precision or discard it, and
+price-per-share can legitimately run below a cent.
+
+`src/ai_engine/skills/context.py` assembles what an agent receives for a skill.
+The controls are behavioural rather than advisory:
+
+| Control | How |
+|---|---|
+| Model never computes figures | Fact blocks are prefixed with an instruction forbidding recalculation, re-derivation, rounding or extrapolation, and telling the agent to stop and ask if a figure is absent |
+| Unknown is not nil | Figures the engine did not produce are omitted, never rendered as zero |
+| Provisional data labelled | Unapproved records and forecast bases attach warnings naming investor updates, board reports and data rooms as off-limits |
+| External use cannot be bypassed | `for_external_use` restricts to approved actuals and **overrides** a conflicting `basis` argument |
+| Restricted skills stay inert | A context built for one is never `executable` |
+| No silent gaps | Cash-flow-positive reports runway as "not applicable" rather than omitting it |
+
+**Tests:** 35 added. Unit suite 174 passing. Coverage: `context.py` 98%,
+`skills.py` router 100%, `service.py` 90%, `metrics.py` 93%,
+`finance.py` router 71% (uncovered lines are dependency wiring and
+serialiser branches needing specific data shapes).
+
 ## Not yet delivered
 
 No document adapter, no crawler adapter. No Outreachr code ported. The VC
 Fundraising Skill pack and its schemas are not imported.
 
-No API endpoints over the financial records. The service layer exists and is
-tested, but nothing is exposed over HTTP yet, so figures can be computed in
-process but not retrieved by a caller.
+No Aerora financial data has been loaded. The tables are empty, there is no
+importer, and there is no stored opening-cash configuration — callers must
+supply `opening_cash` on every request, which is correct but means the figure
+currently lives outside the system.
 
-The skills are registered but **not yet connected to company data**. A skill can
-be discovered, read and routed to, and the finance engine can now read approved
-company records, but the two are not joined: no CFO skill yet receives figures
-from `src/finance/`, and no skill output is persisted as a platform record.
-
-No Aerora financial data has been loaded. The tables are empty; there is no
-importer and no opening-cash configuration record.
+No agent actually calls `build_skill_context` yet. The join is built and tested,
+but `src/ai_engine/agents/` does not exist, so nothing drives it in production.
+Skill outputs are still not persisted as platform records.
 
 ## Recommended next steps
 
@@ -322,9 +367,13 @@ importer and no opening-cash configuration record.
 4. ~~Add SQLAlchemy models and Alembic migrations for financial records, then
    wire `src/finance/` to real company data with actuals-vs-forecast separation
    and audit history.~~ Done in `15ce1d88`.
-5. Import the VC Fundraising Skill pack and adapt its schemas, substituting the
+5. ~~Expose the financial records over HTTP and join skills to verified
+   figures.~~ Done in `0972405b`.
+6. Build `src/ai_engine/agents/` so something actually drives
+   `build_skill_context`, and persist skill outputs as platform records.
+7. Import the VC Fundraising Skill pack and adapt its schemas, substituting the
    existing search integrations for Apify and Exa.
-6. Once disk allows, add Docling and Crawl4AI as pinned dependencies behind
+8. Once disk allows, add Docling and Crawl4AI as pinned dependencies behind
    adapters.
-7. Port Outreachr domain logic last. It is the largest effort and needs the CRM
+9. Port Outreachr domain logic last. It is the largest effort and needs the CRM
    and investor models to exist first.
