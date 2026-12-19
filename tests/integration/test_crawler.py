@@ -1,4 +1,13 @@
-"""Integration tests for crawler."""
+"""Integration tests for the crawler.
+
+These crawl the live internet. They are marked ``slow`` and deselected by
+default (see ``addopts`` in ``pyproject.toml``), because a plain ``pytest`` run
+would otherwise hang on network I/O instead of reporting a result.
+
+Run them deliberately::
+
+    python -m pytest -m slow tests/integration/test_crawler.py
+"""
 
 import pytest
 

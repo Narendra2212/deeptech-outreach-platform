@@ -169,7 +169,10 @@ extend-immutable-calls = [
 
 [tool.pytest.ini_options]
 minversion = "7.0"
-addopts = "-ra -q --strict-markers --cov=src --cov-report=term-missing"
+# `slow` is deselected by default: those tests crawl the live internet, so a
+# plain `pytest` run would hang on network I/O rather than report a result.
+# Run them deliberately with `pytest -m slow`.
+addopts = "-ra -q --strict-markers --cov=src --cov-report=term-missing -m 'not slow'"
 testpaths = ["tests"]
 asyncio_mode = "auto"
 markers = [
