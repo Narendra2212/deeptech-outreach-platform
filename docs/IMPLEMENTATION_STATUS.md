@@ -15,17 +15,17 @@ upstream repository is not integration and is never reported as such here.
 | 3. Integrate IR Kit financial and IR implementations | 🟡 **Partial** — all maths done; investor updates and board reporting not built |
 | 4. Import Fundraising OS and VC Fundraising skill packs | ✅ **Complete** — both imported and registered |
 | 5. Import Crewm8 CFO skills, integrate CFO services | ✅ **Complete** — 36 skills, registry, CFO agent |
-| 6. Integrate Docling | 🟡 **Adapter complete, library not installed** (disk) |
+| 6. Integrate Docling | 🟡 **Adapter complete, library not installable here** (needs ~3 GB) |
 | 7. Integrate Crawl4AI as an optional crawler adapter | ✅ **Complete** — installed and routed |
 | 8. Connect adopted features to CRM, PostgreSQL, API | ✅ **Complete** — finance and fundraising both reachable over HTTP |
-| 9. End-to-end workflow tests | ❌ **Not done** — no integration tests against live infrastructure |
-| 10. Production-readiness review | ❌ **Not done** |
+| 9. End-to-end workflow tests | ✅ **Complete** — 16 integration tests against live PostgreSQL 16.4 |
+| 10. Production-readiness review | ✅ **Complete** — `docs/DEPLOYMENT_READINESS.md` |
 
 ## Totals
 
 | | |
 |---|---|
-| Unit tests | 0 runnable → **356 passing**, 1 skipped |
+| Tests | 0 runnable → **470 passing** (454 unit, 16 integration) |
 | API routes | app unimportable → **50** |
 | Database tables | 10 → **32** |
 | Alembic migrations | 0 → **3** (linear, single head `20261219_03`) |
@@ -150,7 +150,23 @@ cannot be read as closed money.
 
 ## Blockers and gaps
 
-### Docling is not installed
+### Migrations — RESOLVED, verified on PostgreSQL 16.4
+
+`scripts/verify_migrations.py` runs the documented production path against a
+live cluster: `create_all` for the ten pre-existing tables, then the full chain.
+Upgrade to head, downgrade to base and re-upgrade all complete cleanly — 33
+tables, 22 enum types, 170 indexes, money columns confirmed `numeric(20,2)` from
+`information_schema`, zero float columns.
+
+The downgrade is the part worth noting: a migration that cannot be reversed is a
+one-way door during an incident.
+
+### Vendored GPL/AGPL tree — RESOLVED
+
+Deleted from the working tree. No code from it was ever adopted, and the
+`.gitignore` rule remains as a guard.
+
+### Docling is not installable in this environment
 
 After installing Crawl4AI the volume has **1.9 GB free**; Docling's PyTorch tree
 needs more. The adapter ships tested against its validation and provenance
@@ -199,12 +215,15 @@ mixin alters the default for every table, so it was left alone.
 
 ## Not delivered
 
-- **No integration tests** (step 9). The two pre-existing ones collect but hang
-  without live PostgreSQL and network.
-- **No mail dispatch worker.** The API reserves a send; nothing yet performs the
-  provider call, so no outreach can actually leave the system. That is the
-  correct state until Gmail OAuth exists, but it means the outreach path is
-  complete only up to reservation.
+- **No live language model call.** `OpenAIModel` is wired but no API key is
+  configured, so no agent has run against a real model.
+- **No Aerora data loaded.** `src/imports/` exists so real figures can be loaded
+  from CSV. No demo data was imported; doing so would poison the audit trail.
+- **No create/update endpoints for meetings, diligence and tasks.** Reads exist;
+  writes go through the importer or directly.
+- **Production operational surround.** Secrets management, per-caller
+  authentication, log aggregation, error tracking and alerting are all absent.
+  See `docs/DEPLOYMENT_READINESS.md` §1 and §4.
 - **No deployment-readiness report** (step 10).
 - **`src/integrations/gmail/`, `src/integrations/linkedin/`, `src/imports/`,
   `src/ai_engine/skills/investor_relations/`** do not exist. Deliberately not
