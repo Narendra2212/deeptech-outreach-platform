@@ -17,7 +17,7 @@ upstream repository is not integration and is never reported as such here.
 | 5. Import Crewm8 CFO skills, integrate CFO services | ✅ **Complete** — 36 skills, registry, CFO agent |
 | 6. Integrate Docling | 🟡 **Adapter complete, library not installed** (disk) |
 | 7. Integrate Crawl4AI as an optional crawler adapter | ✅ **Complete** — installed and routed |
-| 8. Connect adopted features to CRM, PostgreSQL, API | 🟡 **Partial** — finance fully; fundraising has models and services, no API yet |
+| 8. Connect adopted features to CRM, PostgreSQL, API | ✅ **Complete** — finance and fundraising both reachable over HTTP |
 | 9. End-to-end workflow tests | ❌ **Not done** — no integration tests against live infrastructure |
 | 10. Production-readiness review | ❌ **Not done** |
 
@@ -25,8 +25,8 @@ upstream repository is not integration and is never reported as such here.
 
 | | |
 |---|---|
-| Unit tests | 0 runnable → **330 passing**, 1 skipped |
-| API routes | app unimportable → **31** |
+| Unit tests | 0 runnable → **356 passing**, 1 skipped |
+| API routes | app unimportable → **50** |
 | Database tables | 10 → **32** |
 | Alembic migrations | 0 → **3** (linear, single head `20261219_03`) |
 | Skill packs / skills | 0 → **3 packs, 59 skills** |
@@ -123,6 +123,31 @@ and document SHA-256 so a figure can be cited back to its page. `CrawlRouter`
 makes "never run both crawlers on one page" structural: a URL is decided once
 and remembered.
 
+### 8. Fundraising API (`ac2e1a00`)
+
+19 endpoints covering rounds and progress, targets and transitions, fit
+scoring, outreach drafting/approval/reservation, suppressions, meetings,
+diligence, commitments and tasks. App now registers 50 routes.
+
+**Send safety holds at the boundary, not only in the service:**
+
+- Approval and reservation are separate endpoints. There is no single "send"
+  call that could skip review.
+- **No endpoint dispatches mail.** `/reserve-send` writes the ledger row and
+  stops. Dispatch is a worker concern, so no API call — and no test — can
+  deliver a message.
+- `PATCH` on a message revokes its approval and returns it to draft, so
+  edit-then-send returns 409.
+- Suppressed and already-sent recipients both return 409 with the reason.
+
+Fit scoring stores the rationale with the score, since a stored score with no
+explanation cannot be defended to whoever acts on it. Warm introductions already
+recorded against the target are folded into the result.
+
+Round progress names its fields for what they measure: `soft_committed`,
+`hard_committed` and `remaining_against_hard` are distinct, so indicated money
+cannot be read as closed money.
+
 ## Blockers and gaps
 
 ### Docling is not installed
@@ -174,11 +199,12 @@ mixin alters the default for every table, so it was left alone.
 
 ## Not delivered
 
-- **No API over the fundraising pipeline.** Models and services exist and are
-  tested, but no HTTP surface: rounds, targets, messages, approvals, meetings,
-  diligence and commitments cannot be reached by a caller.
 - **No integration tests** (step 9). The two pre-existing ones collect but hang
   without live PostgreSQL and network.
+- **No mail dispatch worker.** The API reserves a send; nothing yet performs the
+  provider call, so no outreach can actually leave the system. That is the
+  correct state until Gmail OAuth exists, but it means the outreach path is
+  complete only up to reservation.
 - **No deployment-readiness report** (step 10).
 - **`src/integrations/gmail/`, `src/integrations/linkedin/`, `src/imports/`,
   `src/ai_engine/skills/investor_relations/`** do not exist. Deliberately not
@@ -192,7 +218,7 @@ mixin alters the default for every table, so it was left alone.
 
 ```
 python -m pytest tests/unit
-330 passed, 1 skipped
+356 passed, 1 skipped
 ```
 
 | Suite | Tests |
@@ -210,6 +236,7 @@ python -m pytest tests/unit
 | `test_investor_pipeline.py` | 20 |
 | `test_investor_research.py` | 29 |
 | `test_document_and_crawler_adapters.py` | 40 (1 skipped) |
+| `test_fundraising_api.py` | 26 |
 | Pre-existing, revived | 18 |
 
 One pre-existing test was made deterministic: `test_valid_email_syntax` depended
@@ -220,8 +247,9 @@ isolation. It now stubs `_check_mx`.
 
 1. Run all three migrations against real PostgreSQL, then generate a baseline
    for the pre-existing tables and remove `create_all` from startup.
-2. Build the fundraising API so the pipeline is reachable.
-3. Resolve the vendored tree and free disk, then install Docling.
-4. One live `OPENAI_API_KEY` call to confirm the provider adapter.
-5. Load Aerora's financial and investor data through a real importer.
+2. Resolve the vendored tree and free disk, then install Docling.
+3. One live `OPENAI_API_KEY` call to confirm the provider adapter.
+4. Load Aerora's financial and investor data through a real importer.
+5. Gmail OAuth plus a dispatch worker, so a reserved send can actually be
+   delivered under the existing approval and suppression guards.
 6. Integration tests against the Docker compose stack, then the readiness review.
