@@ -17,8 +17,9 @@ always be traced back to a page a person can open.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Protocol, Sequence
+from typing import Protocol
 from urllib.parse import urlparse
 
 from src.investors.research.profiles import CompanyProfile, FundCandidate
@@ -65,9 +66,7 @@ class SearchProvider(Protocol):
     adapter can be substituted without touching this module.
     """
 
-    async def search_multiple(
-        self, queries: list[str], num_results: int = 10
-    ): ...
+    async def search_multiple(self, queries: list[str], num_results: int = 10): ...
 
 
 def _host(url: str) -> str:
@@ -139,9 +138,7 @@ class InvestorDiscoveryService:
             logger.warning("Profile produced no search queries", company=profile.company_name)
             return DiscoveryResult()
 
-        results = await self.provider.search_multiple(
-            queries, num_results=results_per_query
-        )
+        results = await self.provider.search_multiple(queries, num_results=results_per_query)
 
         by_key: dict[str, dict] = {}
         skipped = 0

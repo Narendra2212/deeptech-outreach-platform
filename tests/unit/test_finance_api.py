@@ -88,9 +88,7 @@ def _seed(client, objects):
 
 
 def _period(month, *, payroll="10000", basis=FinancialBasis.ACTUAL, status=ReviewStatus.APPROVED):
-    return FinancialPeriod(
-        month=month, basis=basis, review_status=status, payroll=D(payroll)
-    )
+    return FinancialPeriod(month=month, basis=basis, review_status=status, payroll=D(payroll))
 
 
 # --------------------------------------------------------------------------
@@ -193,7 +191,10 @@ def test_approve_then_reject_is_audited_in_order(client):
     assert rejected.status_code == 200
     assert rejected.json()["approved_by"] is None
 
-    actions = [i["action"] for i in client.get(f"/api/finance/audit/financial_period/{pid}").json()["items"]]
+    actions = [
+        i["action"]
+        for i in client.get(f"/api/finance/audit/financial_period/{pid}").json()["items"]
+    ]
     assert actions == ["created", "approved", "rejected"]
 
 
@@ -203,13 +204,9 @@ def test_double_approval_conflicts(client):
         params={"actor": "a"},
         json={"month": "2026-01", "payroll": "100"},
     ).json()
-    client.post(
-        f"/api/finance/periods/{created['id']}/approve", json={"actor": "cfo"}
-    )
+    client.post(f"/api/finance/periods/{created['id']}/approve", json={"actor": "cfo"})
 
-    again = client.post(
-        f"/api/finance/periods/{created['id']}/approve", json={"actor": "cfo"}
-    )
+    again = client.post(f"/api/finance/periods/{created['id']}/approve", json={"actor": "cfo"})
 
     assert again.status_code == 409
 
@@ -221,9 +218,7 @@ def test_rejection_requires_a_reason(client):
         json={"month": "2026-01", "payroll": "100"},
     ).json()
 
-    response = client.post(
-        f"/api/finance/periods/{created['id']}/reject", json={"actor": "cfo"}
-    )
+    response = client.post(f"/api/finance/periods/{created['id']}/reject", json={"actor": "cfo"})
 
     assert response.status_code == 422
 
@@ -288,9 +283,7 @@ def test_metrics_excludes_forecasts_from_actuals(client):
 def test_external_metrics_blocked_without_approval(client):
     _seed(client, [_period("2026-01", status=ReviewStatus.DRAFT)])
 
-    response = client.get(
-        "/api/finance/metrics/external", params={"opening_cash": "100000"}
-    )
+    response = client.get("/api/finance/metrics/external", params={"opening_cash": "100000"})
 
     assert response.status_code == 409
     assert "approved" in response.json()["detail"].lower()
@@ -299,9 +292,7 @@ def test_external_metrics_blocked_without_approval(client):
 def test_external_metrics_returns_approved_actuals(client):
     _seed(client, [_period("2026-01", payroll="10000")])
 
-    response = client.get(
-        "/api/finance/metrics/external", params={"opening_cash": "100000"}
-    )
+    response = client.get("/api/finance/metrics/external", params={"opening_cash": "100000"})
 
     assert response.status_code == 200
     body = response.json()

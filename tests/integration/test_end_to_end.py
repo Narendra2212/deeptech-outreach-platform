@@ -185,16 +185,16 @@ async def test_evidence_cascades_with_its_period(session):
 async def test_audit_trail_preserves_decimal_strings(session):
     service = FinancialService(session)
     period = FinancialPeriod(
-        month="2027-08", basis=FinancialBasis.ACTUAL, payroll=D("1.01"),
+        month="2027-08",
+        basis=FinancialBasis.ACTUAL,
+        payroll=D("1.01"),
         review_status=ReviewStatus.DRAFT,
     )
     session.add(period)
     await session.flush()
 
     await service.approve_period(period, actor="cfo@aerora.test", reason="Closed")
-    history = await service.audit_history(
-        entity_type="financial_period", entity_id=period.id
-    )
+    history = await service.audit_history(entity_type="financial_period", entity_id=period.id)
 
     assert len(history) == 1
     assert history[0].changes["review_status"]["to"] == "approved"

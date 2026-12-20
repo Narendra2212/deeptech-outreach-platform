@@ -332,7 +332,9 @@ def test_trl_above_the_band_is_also_a_blocker():
 def test_award_below_the_useful_threshold_is_a_blocker():
     """Application effort would exceed the benefit."""
     grant = _grant(
-        country="india", funding_max=D("50000"), currency="INR",
+        country="india",
+        funding_max=D("50000"),
+        currency="INR",
         deadline=date(2099, 1, 1),
     )
 
@@ -364,7 +366,9 @@ def test_missing_trl_band_is_a_warning_not_a_pass():
 def test_foreign_currency_is_flagged_rather_than_converted():
     """A stale exchange rate is worse than an explicit unknown."""
     grant = _grant(
-        country="india", funding_max=D("100000"), currency="USD",
+        country="india",
+        funding_max=D("100000"),
+        currency="USD",
         deadline=date(2099, 1, 1),
     )
 
@@ -416,9 +420,7 @@ def test_result_renders_blockers_and_checks():
 def test_ranking_puts_closing_soon_ahead_of_higher_scoring():
     """A perfect match closing yesterday is worth nothing."""
     today = date(2027, 1, 1)
-    closing_soon = _grant(
-        name="Closing Soon", country="india", deadline=today + timedelta(days=5)
-    )
+    closing_soon = _grant(name="Closing Soon", country="india", deadline=today + timedelta(days=5))
     comfortable = _grant(
         name="Comfortable",
         country="india",
@@ -527,9 +529,7 @@ async def test_discovery_deduplicates_across_portals():
     service = GrantDiscoveryService(
         fetcher, budget=CrawlBudget(min_interval_seconds=0), respect_robots=False
     )
-    result = await service.discover(
-        portals={"india": ["dst.gov.in", "dst.gov.in"]}
-    )
+    result = await service.discover(portals={"india": ["dst.gov.in", "dst.gov.in"]})
 
     assert len(result.grants) == 1
     assert result.duplicates_skipped >= 1
@@ -537,9 +537,7 @@ async def test_discovery_deduplicates_across_portals():
 
 async def test_discovery_respects_the_page_budget():
     """An unbounded crawl of a funding portal looks like an attack."""
-    links = "".join(
-        f'<a href="/g{i}">Grant {i}</a>' for i in range(50)
-    )
+    links = "".join(f'<a href="/g{i}">Grant {i}</a>' for i in range(50))
     pages = {"https://x.gov": (links, "listing")}
     for i in range(50):
         pages[f"https://x.gov/g{i}"] = ("", "Deadline: 01 May 2027")
@@ -579,6 +577,7 @@ async def test_discovery_honours_robots_disallow():
 
 async def test_unreachable_robots_allows_the_crawl():
     """An unreachable robots.txt is not a prohibition."""
+
     async def fetch_robots(url):
         raise OSError("connection refused")
 

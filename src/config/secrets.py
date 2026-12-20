@@ -30,9 +30,10 @@ from __future__ import annotations
 import base64
 import hashlib
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Mapping
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -49,6 +50,7 @@ __all__ = [
     "UnknownSecretError",
     "apply_stored_credentials",
     "generate_master_key",
+    "load_stored_credentials_sync",
 ]
 
 
@@ -221,8 +223,8 @@ class SecretStore:
         if not self._raw_key:
             raise SecretEncryptionError(
                 "SECRET_ENCRYPTION_KEY is not set. Generate one with "
-                "`python -c \"from src.config.secrets import generate_master_key; "
-                "print(generate_master_key())\"` and set it in the environment "
+                '`python -c "from src.config.secrets import generate_master_key; '
+                'print(generate_master_key())"` and set it in the environment '
                 "before configuring credentials."
             )
         return _derive_fernet(self._raw_key)
@@ -252,18 +254,14 @@ class SecretStore:
         self.descriptor(name)
 
         if not value or not value.strip():
-            raise ValueError(
-                f"{name} cannot be set to an empty value. Use delete to clear it."
-            )
+            raise ValueError(f"{name} cannot be set to an empty value. Use delete to clear it.")
 
         from src.database.models import AppSecret
 
         token = self._fernet().encrypt(value.strip().encode("utf-8")).decode("ascii")
         hint = mask(value.strip())
 
-        existing = await self.session.execute(
-            select(AppSecret).where(AppSecret.name == name)
-        )
+        existing = await self.session.execute(select(AppSecret).where(AppSecret.name == name))
         secret = existing.scalar_one_or_none()
 
         if secret is None:
@@ -289,9 +287,7 @@ class SecretStore:
 
         from src.database.models import AppSecret
 
-        result = await self.session.execute(
-            select(AppSecret).where(AppSecret.name == name)
-        )
+        result = await self.session.execute(select(AppSecret).where(AppSecret.name == name))
         secret = result.scalar_one_or_none()
         if secret is None or not secret.ciphertext:
             return None
@@ -312,9 +308,7 @@ class SecretStore:
 
         from src.database.models import AppSecret
 
-        result = await self.session.execute(
-            select(AppSecret).where(AppSecret.name == name)
-        )
+        result = await self.session.execute(select(AppSecret).where(AppSecret.name == name))
         secret = result.scalar_one_or_none()
 
         return {
@@ -327,9 +321,7 @@ class SecretStore:
             "is_set": secret is not None and bool(secret.ciphertext),
             "hint": secret.hint if secret else None,
             "updated_by": secret.updated_by if secret else None,
-            "updated_at": (
-                secret.updated_at.isoformat() if secret and secret.updated_at else None
-            ),
+            "updated_at": (secret.updated_at.isoformat() if secret and secret.updated_at else None),
         }
 
     async def describe_all(self) -> list[dict[str, Any]]:
@@ -342,9 +334,7 @@ class SecretStore:
 
         from src.database.models import AppSecret
 
-        result = await self.session.execute(
-            select(AppSecret).where(AppSecret.name == name)
-        )
+        result = await self.session.execute(select(AppSecret).where(AppSecret.name == name))
         secret = result.scalar_one_or_none()
         if secret is None:
             return False
@@ -392,10 +382,7 @@ def _alias_to_field() -> dict[str, str]:
     """Map each ``Settings`` env alias to its attribute name."""
     from src.config.settings import Settings
 
-    return {
-        (field.alias or name.upper()): name
-        for name, field in Settings.model_fields.items()
-    }
+    return {(field.alias or name.upper()): name for name, field in Settings.model_fields.items()}
 
 
 async def apply_stored_credentials(session: AsyncSession) -> list[str]:
@@ -457,3 +444,43 @@ async def apply_stored_credentials(session: AsyncSession) -> list[str]:
     # Names only; not logging the values is the whole point.
     logger.info("Applied stored credentials", names=sorted(applied))
     return sorted(applied)
+
+
+def load_stored_credentials_sync() -> list[str]:
+    """Apply stored credentials from a synchronous context.
+
+    For the Celery worker, which starts outside any event loop and would
+    otherwise never see a credential entered in the interface -- it is the
+    process that dispatches outreach and runs discovery, so that gap would mean
+    Gmail keys saved in Settings silently had no effect on sending.
+
+    Builds and disposes its own engine rather than using the shared one. The
+    shared pool's connections are bound to whichever loop created them, and
+    ``asyncio.run`` closes its loop on return, which would leave pooled asyncpg
+    connections unusable for the tasks that follow.
+
+    Returns:
+        The names now in effect, or an empty list if anything went wrong. This
+        never raises: a worker that cannot read the credential table should
+        start and fail loudly on the task that needs one, not refuse to boot.
+    """
+    import asyncio
+
+    async def _load() -> list[str]:
+        from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+        from src.database.connection import DATABASE_URL
+
+        engine = create_async_engine(DATABASE_URL, pool_pre_ping=True)
+        try:
+            maker = async_sessionmaker(engine, expire_on_commit=False)
+            async with maker() as session:
+                return await apply_stored_credentials(session)
+        finally:
+            await engine.dispose()
+
+    try:
+        return asyncio.run(_load())
+    except Exception as exc:  # noqa: BLE001 - startup must not be blocked
+        logger.warning("Could not load stored credentials", error=str(exc))
+        return []

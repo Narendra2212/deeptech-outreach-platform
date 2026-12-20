@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from src.config.constants import MessageState, RoundStatus, TargetStage
 from src.dashboard.backend.routers.fundraising import get_session, router
 from src.database.connection import Base
-from src.database.models import InvestorFirm, InvestorPerson
+from src.database.models import InvestorFirm
 
 D = Decimal
 
@@ -124,8 +124,10 @@ def test_create_round_rejects_reversed_cheque_bounds(client):
     response = client.post(
         "/api/fundraising/rounds",
         json={
-            "name": "Bad", "stage": "seed",
-            "minimum_check": "2000000", "maximum_check": "100000",
+            "name": "Bad",
+            "stage": "seed",
+            "minimum_check": "2000000",
+            "maximum_check": "100000",
         },
     )
     assert response.status_code == 422
@@ -138,10 +140,7 @@ def test_unknown_round_is_404(client):
 def test_list_rounds_filters_by_status(client):
     _make_round(client)
     assert client.get("/api/fundraising/rounds").json()["total"] == 1
-    assert (
-        client.get("/api/fundraising/rounds", params={"status": "active"}).json()["total"]
-        == 0
-    )
+    assert client.get("/api/fundraising/rounds", params={"status": "active"}).json()["total"] == 0
 
 
 # --------------------------------------------------------------------------
@@ -153,9 +152,7 @@ def test_create_target_starts_at_research(client):
     r = _make_round(client)
     firm_id = _make_firm(client)
 
-    response = client.post(
-        f"/api/fundraising/rounds/{r['id']}/targets", json={"firm_id": firm_id}
-    )
+    response = client.post(f"/api/fundraising/rounds/{r['id']}/targets", json={"firm_id": firm_id})
 
     assert response.status_code == 201
     assert response.json()["stage"] == TargetStage.RESEARCH
@@ -175,27 +172,21 @@ def test_duplicate_target_is_rejected(client):
     firm_id = _make_firm(client)
     client.post(f"/api/fundraising/rounds/{r['id']}/targets", json={"firm_id": firm_id})
 
-    again = client.post(
-        f"/api/fundraising/rounds/{r['id']}/targets", json={"firm_id": firm_id}
-    )
+    again = client.post(f"/api/fundraising/rounds/{r['id']}/targets", json={"firm_id": firm_id})
 
     assert again.status_code == 409
 
 
 def test_target_with_unknown_firm_is_404(client):
     r = _make_round(client)
-    response = client.post(
-        f"/api/fundraising/rounds/{r['id']}/targets", json={"firm_id": 999}
-    )
+    response = client.post(f"/api/fundraising/rounds/{r['id']}/targets", json={"firm_id": 999})
     assert response.status_code == 404
 
 
 def test_transition_records_history(client):
     r = _make_round(client)
     firm_id = _make_firm(client)
-    t = client.post(
-        f"/api/fundraising/rounds/{r['id']}/targets", json={"firm_id": firm_id}
-    ).json()
+    t = client.post(f"/api/fundraising/rounds/{r['id']}/targets", json={"firm_id": firm_id}).json()
 
     response = client.post(
         f"/api/fundraising/targets/{t['id']}/transition",
@@ -213,9 +204,7 @@ def test_transition_records_history(client):
 def test_terminal_transition_without_reason_conflicts(client):
     r = _make_round(client)
     firm_id = _make_firm(client)
-    t = client.post(
-        f"/api/fundraising/rounds/{r['id']}/targets", json={"firm_id": firm_id}
-    ).json()
+    t = client.post(f"/api/fundraising/rounds/{r['id']}/targets", json={"firm_id": firm_id}).json()
 
     response = client.post(
         f"/api/fundraising/targets/{t['id']}/transition",
@@ -229,9 +218,7 @@ def test_terminal_transition_without_reason_conflicts(client):
 def test_regression_requires_explicit_permission(client):
     r = _make_round(client)
     firm_id = _make_firm(client)
-    t = client.post(
-        f"/api/fundraising/rounds/{r['id']}/targets", json={"firm_id": firm_id}
-    ).json()
+    t = client.post(f"/api/fundraising/rounds/{r['id']}/targets", json={"firm_id": firm_id}).json()
     client.post(
         f"/api/fundraising/targets/{t['id']}/transition",
         json={"to_stage": "diligence", "actor": "a"},
@@ -254,17 +241,19 @@ def test_scoring_stores_an_explanation(client):
     """A stored score without a rationale cannot be defended."""
     r = _make_round(client)
     firm_id = _make_firm(client)
-    t = client.post(
-        f"/api/fundraising/rounds/{r['id']}/targets", json={"firm_id": firm_id}
-    ).json()
+    t = client.post(f"/api/fundraising/rounds/{r['id']}/targets", json={"firm_id": firm_id}).json()
 
     response = client.post(
         f"/api/fundraising/targets/{t['id']}/score",
         json={
-            "sectors": ["drone"], "investment_stages": ["seed"],
-            "geographies": ["india"], "ticket_size_min": "250000",
-            "ticket_size_max": "1000000", "company_sectors": ["drone"],
-            "company_country": "india", "claim_count": 2,
+            "sectors": ["drone"],
+            "investment_stages": ["seed"],
+            "geographies": ["india"],
+            "ticket_size_min": "250000",
+            "ticket_size_max": "1000000",
+            "company_sectors": ["drone"],
+            "company_country": "india",
+            "claim_count": 2,
             "evidenced_claim_count": 2,
         },
     )
@@ -354,7 +343,8 @@ def test_suppressed_recipient_blocks_the_send(client):
     client.post(
         "/api/fundraising/suppressions",
         json={
-            "scope": "email", "value": "partner@fund.test",
+            "scope": "email",
+            "value": "partner@fund.test",
             "reason": "Asked not to be contacted",
         },
     )
@@ -376,9 +366,7 @@ def test_domain_suppression_blocks_the_send(client):
         json={"scope": "domain", "value": "fund.test", "reason": "Conflict"},
     )
 
-    assert client.post(
-        f"/api/fundraising/messages/{m['id']}/reserve-send"
-    ).status_code == 409
+    assert client.post(f"/api/fundraising/messages/{m['id']}/reserve-send").status_code == 409
 
 
 def test_second_send_to_the_same_recipient_conflicts(client):
@@ -409,15 +397,16 @@ def test_reserved_message_cannot_be_edited(client):
     )
     client.post(f"/api/fundraising/messages/{m['id']}/reserve-send")
 
-    response = client.patch(
-        f"/api/fundraising/messages/{m['id']}", json={"body_text": "too late"}
-    )
+    response = client.patch(f"/api/fundraising/messages/{m['id']}", json={"body_text": "too late"})
 
     assert response.status_code == 409
 
 
 def test_unknown_message_is_404(client):
-    assert client.post("/api/fundraising/messages/999/approve", json={"approved_by": "x"}).status_code == 404
+    assert (
+        client.post("/api/fundraising/messages/999/approve", json={"approved_by": "x"}).status_code
+        == 404
+    )
 
 
 # --------------------------------------------------------------------------
@@ -471,9 +460,7 @@ def test_commitment_rejects_non_positive_amount(client):
 def test_progress_counts_pipeline_stages(client):
     r = _make_round(client)
     firm_id = _make_firm(client)
-    t = client.post(
-        f"/api/fundraising/rounds/{r['id']}/targets", json={"firm_id": firm_id}
-    ).json()
+    t = client.post(f"/api/fundraising/rounds/{r['id']}/targets", json={"firm_id": firm_id}).json()
     client.post(
         f"/api/fundraising/targets/{t['id']}/transition",
         json={"to_stage": "passed", "actor": "a", "reason": "Out of thesis"},
@@ -489,9 +476,7 @@ def test_progress_counts_pipeline_stages(client):
 def test_empty_collections_return_cleanly(client):
     r = _make_round(client)
     firm_id = _make_firm(client)
-    t = client.post(
-        f"/api/fundraising/rounds/{r['id']}/targets", json={"firm_id": firm_id}
-    ).json()
+    t = client.post(f"/api/fundraising/rounds/{r['id']}/targets", json={"firm_id": firm_id}).json()
 
     assert client.get(f"/api/fundraising/targets/{t['id']}/meetings").json()["total"] == 0
     assert client.get(f"/api/fundraising/targets/{t['id']}/diligence").json()["overdue"] == 0

@@ -137,7 +137,7 @@ class OpenAIModel:
         return content.strip()
 
 
-def get_default_model() -> "OpenAIModel | RefusingModel":
+def get_default_model() -> OpenAIModel | RefusingModel:
     """Return the configured provider, or one that refuses.
 
     Never raises: callers get a provider object either way, and an unconfigured

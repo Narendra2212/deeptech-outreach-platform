@@ -5,7 +5,7 @@ Imports create DRAFT records only. An import is data entry, not review.
 
 from src.imports.financials import (
     FinancialImporter,
-    ImportError_,
+    FinancialImportError,
     ImportReport,
     RowError,
     parse_decimal_cell,
@@ -13,7 +13,7 @@ from src.imports.financials import (
 
 __all__ = [
     "FinancialImporter",
-    "ImportError_",
+    "FinancialImportError",
     "ImportReport",
     "RowError",
     "parse_decimal_cell",

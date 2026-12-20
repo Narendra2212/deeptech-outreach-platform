@@ -23,9 +23,10 @@ text.
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import Any
 
 from src.utils.logging import get_logger
 
@@ -131,9 +132,7 @@ class DocumentExtraction:
         A scanned PDF without OCR yields pages but no text, which is a different
         problem from a corrupt file and must not be reported as success.
         """
-        return not self.markdown.strip() and not any(
-            t.strip() for t in self.page_texts
-        )
+        return not self.markdown.strip() and not any(t.strip() for t in self.page_texts)
 
     def text_for_page(self, page_number: int) -> str:
         """Text of a 1-based page, or an empty string if absent."""
@@ -247,16 +246,16 @@ class DoclingAdapter:
 
     # -- extraction ------------------------------------------------------
 
-    def extract_path(self, path: str | Path, *, source_uri: str | None = None) -> DocumentExtraction:
+    def extract_path(
+        self, path: str | Path, *, source_uri: str | None = None
+    ) -> DocumentExtraction:
         """Extract a document from the local filesystem."""
         path = Path(path)
         if not path.is_file():
             raise DocumentParseError(f"{path} does not exist")
 
         payload = path.read_bytes()
-        return self.extract_bytes(
-            payload, filename=path.name, source_uri=source_uri or str(path)
-        )
+        return self.extract_bytes(payload, filename=path.name, source_uri=source_uri or str(path))
 
     def extract_bytes(
         self, payload: bytes, *, filename: str, source_uri: str | None = None
@@ -294,13 +293,9 @@ class DoclingAdapter:
                     sha256=digest[:12],
                     error=str(exc),
                 )
-                raise DocumentParseError(
-                    f"Docling could not parse {filename}: {exc}"
-                ) from exc
+                raise DocumentParseError(f"Docling could not parse {filename}: {exc}") from exc
 
-            extraction = self._from_result(
-                result, source_uri=uri, digest=digest, suffix=suffix
-            )
+            extraction = self._from_result(result, source_uri=uri, digest=digest, suffix=suffix)
 
         logger.info(
             "Document extracted",
@@ -379,9 +374,7 @@ class DoclingAdapter:
 
             if grid:
                 for row in grid:
-                    rows.append(
-                        tuple(str(getattr(c, "text", c) or "") for c in row)
-                    )
+                    rows.append(tuple(str(getattr(c, "text", c) or "") for c in row))
 
             out.append(
                 ExtractedTable(

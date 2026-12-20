@@ -79,7 +79,7 @@ class GmailCredentials:
     sender_address: str
 
     @classmethod
-    def from_settings(cls) -> "GmailCredentials":
+    def from_settings(cls) -> GmailCredentials:
         """Build from application settings.
 
         Raises:
@@ -100,9 +100,7 @@ class GmailCredentials:
             if not getattr(settings, name, None)
         ]
         if missing:
-            raise GmailAuthError(
-                f"Gmail is not configured. Missing: {', '.join(missing)}."
-            )
+            raise GmailAuthError(f"Gmail is not configured. Missing: {', '.join(missing)}.")
 
         return cls(
             client_id=settings.gmail_client_id,
@@ -189,9 +187,7 @@ class GmailClient:
 
         granted = data.get("scope", "")
         if granted and REQUIRED_SCOPE not in granted:
-            raise GmailAuthError(
-                f"Token lacks {REQUIRED_SCOPE}. Granted scopes: {granted}"
-            )
+            raise GmailAuthError(f"Token lacks {REQUIRED_SCOPE}. Granted scopes: {granted}")
 
         self._access_token = token
         return token
@@ -238,8 +234,7 @@ class GmailClient:
                 response = await _post(token)
         except httpx.TimeoutException as exc:
             raise GmailTransientError(
-                f"Gmail send timed out; the outcome is unknown and must not be "
-                f"retried: {exc}"
+                f"Gmail send timed out; the outcome is unknown and must not be " f"retried: {exc}"
             ) from exc
         except httpx.HTTPError as exc:
             raise GmailTransientError(
@@ -247,9 +242,7 @@ class GmailClient:
             ) from exc
 
         if response.status_code >= 500:
-            raise GmailTransientError(
-                f"Gmail returned {response.status_code}; outcome unknown"
-            )
+            raise GmailTransientError(f"Gmail returned {response.status_code}; outcome unknown")
         if response.status_code == 403:
             raise GmailAuthError(
                 "Gmail returned 403. The account may lack send permission or "
@@ -257,8 +250,7 @@ class GmailClient:
             )
         if response.status_code >= 400:
             raise GmailSendError(
-                f"Gmail rejected the message ({response.status_code}): "
-                f"{response.text[:300]}"
+                f"Gmail rejected the message ({response.status_code}): " f"{response.text[:300]}"
             )
 
         data: dict[str, Any] = response.json()
@@ -272,6 +264,4 @@ class GmailClient:
             provider_message_id=message_id,
             recipient_domain=recipient.partition("@")[2],
         )
-        return SendReceipt(
-            provider_message_id=message_id, thread_id=data.get("threadId")
-        )
+        return SendReceipt(provider_message_id=message_id, thread_id=data.get("threadId"))

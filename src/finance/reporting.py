@@ -22,11 +22,12 @@ Composition here is deterministic. Figures come from
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any
 
 from src.finance.metrics import LatestMetrics, MonthDerived
 
@@ -184,11 +185,7 @@ def _metric_rows(
     add("Net burn (3-mo avg)", burn, "burn")
 
     if audience.includes_balance_sheet:
-        runway = (
-            "cash-flow positive"
-            if metrics.runway is None
-            else f"{metrics.runway:.1f} mo"
-        )
+        runway = "cash-flow positive" if metrics.runway is None else f"{metrics.runway:.1f} mo"
         add(
             "Cash / runway",
             f"{_money(metrics.cash, currency)} / {runway}",
@@ -234,9 +231,7 @@ def compose_investor_update(
         figures_approved: Whether the underlying period cleared review. Drives
             :attr:`InvestorUpdate.is_sendable`.
     """
-    rows, included, withheld = _metric_rows(
-        metrics, audience=audience, currency=currency
-    )
+    rows, included, withheld = _metric_rows(metrics, audience=audience, currency=currency)
 
     headline = ""
     if metrics.mom is not None:
@@ -248,10 +243,7 @@ def compose_investor_update(
             tldr = f"{metrics.month} close. See metrics below."
         else:
             direction = "up" if metrics.mom >= ZERO else "down"
-            tldr = (
-                f"Revenue {direction} {_pct(metrics.mom)} month on month "
-                f"in {metrics.month}."
-            )
+            tldr = f"Revenue {direction} {_pct(metrics.mom)} month on month " f"in {metrics.month}."
 
     def section(title: str, items: Sequence[str], empty: str) -> str:
         if not items:
@@ -264,7 +256,9 @@ def compose_investor_update(
         f"**TL;DR** {tldr}",
         "## Metrics\n\n| Metric | Value |\n| --- | --- |\n" + "\n".join(rows),
         section("Highlights", highlights, "No highlights recorded for this month."),
-        section("Lowlights", lowlights, "No lowlights recorded. State them plainly if there were any."),
+        section(
+            "Lowlights", lowlights, "No lowlights recorded. State them plainly if there were any."
+        ),
         section("Asks", asks, "No asks this month."),
     ]
 
@@ -276,9 +270,7 @@ def compose_investor_update(
         )
 
     if audience is Audience.PROSPECT:
-        blocks.append(
-            "_Cash and runway are withheld from this version._"
-        )
+        blocks.append("_Cash and runway are withheld from this version._")
 
     return InvestorUpdate(
         subject=subject,
@@ -342,8 +334,7 @@ class CloseResult:
         lines = [f"Close {self.month}"]
         if self.missing_fields:
             lines.append(
-                "  Unset fields (left unset, not inferred): "
-                + ", ".join(self.missing_fields)
+                "  Unset fields (left unset, not inferred): " + ", ".join(self.missing_fields)
             )
         if self.flags:
             lines.append("  Variance flags needing a one-line why:")
@@ -386,9 +377,7 @@ def close_month(
     index = ordered.index(month)
     previous = by_month[ordered[index - 1]] if index > 0 else None
 
-    missing = tuple(
-        field for field in _CLOSE_FIELDS if current.get(field) is None
-    )
+    missing = tuple(field for field in _CLOSE_FIELDS if current.get(field) is None)
 
     flags: list[VarianceFlag] = []
     if previous is not None:
@@ -504,11 +493,7 @@ class DataRoomAudit:
     @property
     def blockers(self) -> tuple[ChecklistItem, ...]:
         """Unresolved hard blockers, which stall wires."""
-        return tuple(
-            i
-            for i in self.items
-            if i.is_blocker and i.state != ChecklistState.PRESENT
-        )
+        return tuple(i for i in self.items if i.is_blocker and i.state != ChecklistState.PRESENT)
 
     @property
     def missing(self) -> tuple[ChecklistItem, ...]:
@@ -520,9 +505,7 @@ class DataRoomAudit:
 
     @property
     def tier_1_complete(self) -> bool:
-        return not any(
-            i.tier == 1 and i.state != ChecklistState.PRESENT for i in self.items
-        )
+        return not any(i.tier == 1 and i.state != ChecklistState.PRESENT for i in self.items)
 
     @property
     def is_wire_ready(self) -> bool:
@@ -556,8 +539,7 @@ class DataRoomAudit:
         if self.stale:
             lines.append("## Stale — present but out of date")
             lines.extend(
-                f"- {i.name}" + (f" (dated {i.dated})" if i.dated else "")
-                for i in self.stale
+                f"- {i.name}" + (f" (dated {i.dated})" if i.dated else "") for i in self.stale
             )
             lines.append("")
 

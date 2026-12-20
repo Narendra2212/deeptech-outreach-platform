@@ -48,7 +48,9 @@ async def _seed(service, periods):
     await service.session.flush()
 
 
-def _period(month, *, payroll="10000", saas=None, basis=FinancialBasis.ACTUAL, status=ReviewStatus.APPROVED):
+def _period(
+    month, *, payroll="10000", saas=None, basis=FinancialBasis.ACTUAL, status=ReviewStatus.APPROVED
+):
     return FinancialPeriod(
         month=month,
         basis=basis,
@@ -137,7 +139,7 @@ async def test_absent_figures_are_omitted_not_zeroed(service):
 
     # No invoices recorded, so no revenue-per-invoice figure should appear.
     assert "rev_per_invoice" not in context.facts.figures
-    assert "0" != context.facts.figures.get("rev_per_invoice", None)
+    assert context.facts.figures.get("rev_per_invoice", None) != "0"
 
 
 async def test_cash_flow_positive_states_runway_is_not_applicable(service):

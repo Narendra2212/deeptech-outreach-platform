@@ -5,7 +5,6 @@ module exists, so each has a test named after the failure it prevents.
 """
 
 from datetime import datetime, timedelta
-from decimal import Decimal
 
 import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -84,9 +83,12 @@ def test_address_normalisation_is_case_insensitive():
 
 
 def test_hash_changes_with_every_content_field():
-    base = dict(
-        recipient_normalized="a@b.test", subject="s", body_text="b", attachments={}
-    )
+    base = {
+        "recipient_normalized": "a@b.test",
+        "subject": "s",
+        "body_text": "b",
+        "attachments": {},
+    }
     original = content_hash(**base)
 
     assert content_hash(**{**base, "subject": "s2"}) != original
@@ -96,8 +98,12 @@ def test_hash_changes_with_every_content_field():
 
 
 def test_hash_is_stable_for_equivalent_attachments():
-    a = content_hash(recipient_normalized="a@b.test", subject="s", body_text="b", attachments={"x": 1, "y": 2})
-    b = content_hash(recipient_normalized="a@b.test", subject="s", body_text="b", attachments={"y": 2, "x": 1})
+    a = content_hash(
+        recipient_normalized="a@b.test", subject="s", body_text="b", attachments={"x": 1, "y": 2}
+    )
+    b = content_hash(
+        recipient_normalized="a@b.test", subject="s", body_text="b", attachments={"y": 2, "x": 1}
+    )
     assert a == b
 
 
@@ -224,7 +230,9 @@ async def test_suppression_blocks_the_send(session, controls, scope, value):
     msg = await _message(session)
     await controls.approve(msg, approved_by="founder@aerora.test")
     await controls.add_suppression(
-        scope=scope, value=value, reason="Asked not to be contacted",
+        scope=scope,
+        value=value,
+        reason="Asked not to be contacted",
         source=SuppressionSource.FOUNDER,
     )
 
@@ -233,21 +241,19 @@ async def test_suppression_blocks_the_send(session, controls, scope, value):
 
 
 async def test_firm_suppression_blocks_every_person_at_the_firm(session, controls):
-    firm = InvestorFirm(
-        name="Fund", normalized_name="fund", investor_type="vc"
-    )
+    firm = InvestorFirm(name="Fund", normalized_name="fund", investor_type="vc")
     session.add(firm)
     await session.flush()
-    person = InvestorPerson(
-        firm_id=firm.id, full_name="A Partner", normalized_name="a partner"
-    )
+    person = InvestorPerson(firm_id=firm.id, full_name="A Partner", normalized_name="a partner")
     session.add(person)
     await session.flush()
 
     msg = await _message(session, recipient_person_id=person.id)
     await controls.approve(msg, approved_by="founder@aerora.test")
     await controls.add_suppression(
-        scope=SuppressionScope.FIRM, value=str(firm.id), reason="Conflict",
+        scope=SuppressionScope.FIRM,
+        value=str(firm.id),
+        reason="Conflict",
         source=SuppressionSource.POLICY,
     )
 
@@ -259,7 +265,9 @@ async def test_inactive_suppression_does_not_block(session, controls):
     msg = await _message(session)
     await controls.approve(msg, approved_by="founder@aerora.test")
     suppression = await controls.add_suppression(
-        scope=SuppressionScope.EMAIL, value="partner@fund.test", reason="Bounced",
+        scope=SuppressionScope.EMAIL,
+        value="partner@fund.test",
+        reason="Bounced",
         source=SuppressionSource.BOUNCE,
     )
     suppression.active = False

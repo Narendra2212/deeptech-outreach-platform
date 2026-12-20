@@ -24,7 +24,6 @@ import io
 import re
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
-from typing import Any, Iterable, Sequence
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -43,7 +42,7 @@ logger = get_logger(__name__)
 
 __all__ = [
     "FinancialImporter",
-    "ImportError_",
+    "FinancialImportError",
     "ImportReport",
     "RowError",
     "parse_decimal_cell",
@@ -74,7 +73,7 @@ INTEGER_COLUMNS = (
 )
 
 
-class ImportError_(RuntimeError):
+class FinancialImportError(RuntimeError):
     """Raised when a file cannot be imported at all."""
 
 
@@ -109,8 +108,7 @@ class ImportReport:
     def render(self) -> str:
         mode = "DRY RUN" if self.dry_run else "IMPORT"
         lines = [
-            f"{mode}: {self.created} created, {self.skipped} skipped, "
-            f"{len(self.errors)} errors"
+            f"{mode}: {self.created} created, {self.skipped} skipped, " f"{len(self.errors)} errors"
         ]
         lines.extend(f"  {e.render()}" for e in self.errors)
         return "\n".join(lines)
@@ -200,25 +198,21 @@ class FinancialImporter:
             reader = csv.DictReader(io.StringIO(content))
             rows = list(reader)
         except csv.Error as exc:
-            raise ImportError_(f"Could not parse CSV: {exc}") from exc
+            raise FinancialImportError(f"Could not parse CSV: {exc}") from exc
 
         if not reader.fieldnames:
-            raise ImportError_("CSV has no header row")
+            raise FinancialImportError("CSV has no header row")
         if "month" not in {f.strip().lower() for f in reader.fieldnames}:
-            raise ImportError_("CSV must have a 'month' column")
+            raise FinancialImportError("CSV must have a 'month' column")
 
-        existing = {
-            p.month
-            for p in await self.service.list_periods(basis=basis)
-        }
+        existing = {p.month for p in await self.service.list_periods(basis=basis)}
 
         staged: list[FinancialPeriod] = []
         seen: set[str] = set()
 
         for index, row in enumerate(rows, start=2):  # line 1 is the header
             normalized = {
-                (k or "").strip().lower(): (v if v is None else str(v))
-                for k, v in row.items()
+                (k or "").strip().lower(): (v if v is None else str(v)) for k, v in row.items()
             }
             month = (normalized.get("month") or "").strip()
 
@@ -226,14 +220,10 @@ class FinancialImporter:
                 report.errors.append(RowError(index, "month", "is required"))
                 continue
             if not MONTH_RE.match(month):
-                report.errors.append(
-                    RowError(index, "month", f"{month!r} is not YYYY-MM")
-                )
+                report.errors.append(RowError(index, "month", f"{month!r} is not YYYY-MM"))
                 continue
             if month in seen:
-                report.errors.append(
-                    RowError(index, "month", f"{month} appears more than once")
-                )
+                report.errors.append(RowError(index, "month", f"{month} appears more than once"))
                 continue
             seen.add(month)
 
@@ -252,9 +242,7 @@ class FinancialImporter:
 
             row_failed = False
             for column, attribute in PERIOD_COLUMNS.items():
-                value, error = parse_decimal_cell(
-                    normalized.get(column), column=column, line=index
-                )
+                value, error = parse_decimal_cell(normalized.get(column), column=column, line=index)
                 if error:
                     report.errors.append(error)
                     row_failed = True
@@ -262,9 +250,7 @@ class FinancialImporter:
                 setattr(period, attribute, value)
 
             for column in INTEGER_COLUMNS:
-                value, error = _parse_int_cell(
-                    normalized.get(column), column=column, line=index
-                )
+                value, error = _parse_int_cell(normalized.get(column), column=column, line=index)
                 if error:
                     report.errors.append(error)
                     row_failed = True
@@ -279,9 +265,7 @@ class FinancialImporter:
                 staged.append(period)
 
         if report.errors:
-            logger.warning(
-                "Financial import rejected", errors=len(report.errors), actor=actor
-            )
+            logger.warning("Financial import rejected", errors=len(report.errors), actor=actor)
             return report
 
         report.created = len(staged)
@@ -332,15 +316,13 @@ class FinancialImporter:
         rows = list(reader)
 
         if not reader.fieldnames:
-            raise ImportError_("CSV has no header row")
+            raise FinancialImportError("CSV has no header row")
         headers = {f.strip().lower() for f in reader.fieldnames}
         for required in ("name", "shares"):
             if required not in headers:
-                raise ImportError_(f"CSV must have a '{required}' column")
+                raise FinancialImportError(f"CSV must have a '{required}' column")
 
-        existing_result = await self.session.execute(
-            select(CapTableStakeholder.name)
-        )
+        existing_result = await self.session.execute(select(CapTableStakeholder.name))
         existing = {n for (n,) in existing_result.all()}
 
         staged: list[CapTableStakeholder] = []
@@ -348,8 +330,7 @@ class FinancialImporter:
 
         for index, row in enumerate(rows, start=2):
             normalized = {
-                (k or "").strip().lower(): (v if v is None else str(v))
-                for k, v in row.items()
+                (k or "").strip().lower(): (v if v is None else str(v)) for k, v in row.items()
             }
             name = (normalized.get("name") or "").strip()
 
@@ -405,7 +386,5 @@ class FinancialImporter:
             self.session.add(stakeholder)
         await self.session.flush()
 
-        logger.info(
-            "Cap table imported", created=report.created, skipped=report.skipped
-        )
+        logger.info("Cap table imported", created=report.created, skipped=report.skipped)
         return report

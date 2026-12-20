@@ -30,9 +30,10 @@ exactly; see ``tests/unit/test_finance_metrics.py`` for the equivalence cases.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 __all__ = [
     "LatestMetrics",
@@ -312,9 +313,7 @@ def cap_totals(cap: Mapping[str, Any]) -> tuple[Decimal, Decimal]:
     """Return ``(total_shares, unallocated_pool_shares)`` from a cap table."""
     stakeholders: Sequence[Mapping[str, Any]] = cap.get("stakeholders") or []
     shares = sum((_n(r.get("shares")) for r in stakeholders), ZERO)
-    pool_shares = sum(
-        (_n(r.get("shares")) for r in stakeholders if r.get("type") == "Pool"), ZERO
-    )
+    pool_shares = sum((_n(r.get("shares")) for r in stakeholders if r.get("type") == "Pool"), ZERO)
     return shares, pool_shares
 
 
@@ -425,9 +424,7 @@ def model_round(
     denominator = ONE - existing_pool_pct
     if denominator == ZERO:
         denominator = ONE
-    pool_top_up_pct = max(
-        ZERO, (target - existing_pool_pct * (ONE - new_pct)) / denominator
-    )
+    pool_top_up_pct = max(ZERO, (target - existing_pool_pct * (ONE - new_pct)) / denominator)
 
     # Dilution applied to every pre-round holder.
     dilution_factor = ONE - new_pct - pool_top_up_pct

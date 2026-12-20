@@ -6,7 +6,6 @@ skip the paths that genuinely need the library. Mocking the libraries' internals
 would test the mocks.
 """
 
-import asyncio
 import time
 
 import pytest
@@ -20,7 +19,6 @@ from src.crawler.adapters import (
 )
 from src.crawler.adapters.crawl4ai_adapter import CrawlPolicyError, host_of
 from src.documents import (
-    SUPPORTED_SUFFIXES,
     DoclingAdapter,
     DocumentExtraction,
     DocumentParseError,
@@ -68,7 +66,7 @@ def test_missing_file_is_reported_clearly(tmp_path):
         adapter.extract_path(tmp_path / "nope.pdf")
 
 
-def test_availability_is_reported_not_raised():
+def test_docling_availability_is_reported_not_raised():
     """Importing the module must never require Docling."""
     assert isinstance(DoclingAdapter.is_available(), bool)
 
@@ -187,17 +185,13 @@ def test_host_extraction():
 
 
 def test_static_pages_route_to_scrapy():
-    decision = Crawl4AIAdapter.should_use(
-        "https://example.com", scrapy_text_length=5000
-    )
+    decision = Crawl4AIAdapter.should_use("https://example.com", scrapy_text_length=5000)
     assert decision.engine == "scrapy"
 
 
 def test_thin_scrapy_result_routes_to_crawl4ai():
     """A near-empty 200 is the clearest sign of client-side rendering."""
-    decision = Crawl4AIAdapter.should_use(
-        "https://example.com", scrapy_text_length=20
-    )
+    decision = Crawl4AIAdapter.should_use("https://example.com", scrapy_text_length=20)
     assert decision.engine == "crawl4ai"
     assert "20 characters" in decision.reason
 
@@ -310,5 +304,5 @@ def test_retries_are_bounded_and_at_least_one():
     assert Crawl4AIAdapter(max_retries=5).max_retries == 5
 
 
-def test_availability_is_reported_not_raised():
+def test_crawl4ai_availability_is_reported_not_raised():
     assert isinstance(Crawl4AIAdapter.is_available(), bool)

@@ -20,8 +20,9 @@ What changed and why
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Protocol, Sequence
+from typing import Protocol
 from urllib.parse import urljoin, urlparse
 from urllib.robotparser import RobotFileParser
 
@@ -42,20 +43,59 @@ __all__ = [
 
 #: Link text that suggests a funding opportunity rather than site furniture.
 _GRANT_KEYWORDS = (
-    "grant", "funding", "scheme", "call for proposal", "call for application",
-    "fellowship", "subsidy", "incentive", "challenge", "tender", "rfp",
-    "solicitation", "programme", "program", "award",
+    "grant",
+    "funding",
+    "scheme",
+    "call for proposal",
+    "call for application",
+    "fellowship",
+    "subsidy",
+    "incentive",
+    "challenge",
+    "tender",
+    "rfp",
+    "solicitation",
+    "programme",
+    "program",
+    "award",
 )
 
 #: Link text that looks relevant but never is.
 _EXCLUDED_KEYWORDS = (
-    "login", "sign in", "register", "contact", "privacy", "disclaimer",
-    "sitemap", "accessibility", "feedback", "faq", "help", "archive",
-    "terms", "cookie", "newsletter", "subscribe", "rss",
+    "login",
+    "sign in",
+    "register",
+    "contact",
+    "privacy",
+    "disclaimer",
+    "sitemap",
+    "accessibility",
+    "feedback",
+    "faq",
+    "help",
+    "archive",
+    "terms",
+    "cookie",
+    "newsletter",
+    "subscribe",
+    "rss",
 )
 
-_BINARY_SUFFIXES = (".zip", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
-                    ".jpg", ".jpeg", ".png", ".gif", ".mp4", ".exe")
+_BINARY_SUFFIXES = (
+    ".zip",
+    ".doc",
+    ".docx",
+    ".xls",
+    ".xlsx",
+    ".ppt",
+    ".pptx",
+    ".jpg",
+    ".jpeg",
+    ".png",
+    ".gif",
+    ".mp4",
+    ".exe",
+)
 
 
 def looks_like_grant_link(text: str, href: str) -> bool:
@@ -346,9 +386,7 @@ class GrantDiscoveryService:
         if delay > 0:
             await asyncio.sleep(delay)
 
-    async def _fetch(
-        self, url: str, result: DiscoveryResult
-    ) -> tuple[str, str] | None:
+    async def _fetch(self, url: str, result: DiscoveryResult) -> tuple[str, str] | None:
         try:
             page = await self.fetcher.fetch(url)
         except Exception as exc:

@@ -61,9 +61,7 @@ def test_subject_carries_the_headline_metric():
 
 def test_prospects_do_not_see_cash_or_runway():
     """Runway tells a prospect exactly when to time their offer."""
-    update = compose_investor_update(
-        _metrics(), company_name="Aerora", audience=Audience.PROSPECT
-    )
+    update = compose_investor_update(_metrics(), company_name="Aerora", audience=Audience.PROSPECT)
 
     assert "Cash / runway" not in update.body_markdown
     assert "cash_runway" in update.withheld_metrics
@@ -73,9 +71,7 @@ def test_prospects_do_not_see_cash_or_runway():
 
 def test_prospects_still_see_burn():
     """Burn stays; the balance sheet is what is withheld."""
-    update = compose_investor_update(
-        _metrics(), company_name="Aerora", audience=Audience.PROSPECT
-    )
+    update = compose_investor_update(_metrics(), company_name="Aerora", audience=Audience.PROSPECT)
 
     assert "Net burn" in update.body_markdown
     assert "burn" in update.included_metrics
@@ -83,9 +79,7 @@ def test_prospects_still_see_burn():
 
 @pytest.mark.parametrize("audience", [Audience.INVESTOR, Audience.BOARD])
 def test_investors_and_board_see_the_balance_sheet(audience):
-    update = compose_investor_update(
-        _metrics(), company_name="Aerora", audience=audience
-    )
+    update = compose_investor_update(_metrics(), company_name="Aerora", audience=audience)
 
     assert "Cash / runway" in update.body_markdown
     assert update.withheld_metrics == ()
@@ -111,18 +105,14 @@ def test_optional_rows_appear_only_with_real_data():
 
 
 def test_unapproved_figures_mark_the_update_as_draft():
-    update = compose_investor_update(
-        _metrics(), company_name="Aerora", figures_approved=False
-    )
+    update = compose_investor_update(_metrics(), company_name="Aerora", figures_approved=False)
 
     assert update.is_sendable is False
     assert "DRAFT — figures not yet reviewed" in update.body_markdown
 
 
 def test_approved_figures_make_it_sendable():
-    update = compose_investor_update(
-        _metrics(), company_name="Aerora", figures_approved=True
-    )
+    update = compose_investor_update(_metrics(), company_name="Aerora", figures_approved=True)
 
     assert update.is_sendable is True
     assert "DRAFT" not in update.body_markdown
@@ -154,9 +144,7 @@ def test_founder_narrative_is_used_verbatim():
 
 def test_cash_flow_positive_is_phrased_not_numeric():
     update = compose_investor_update(
-        _metrics(
-            months=[{"month": "2026-01", "saas": 50_000, "payroll": 1_000}]
-        ),
+        _metrics(months=[{"month": "2026-01", "saas": 50_000, "payroll": 1_000}]),
         company_name="Aerora",
     )
 
@@ -269,22 +257,16 @@ def test_hard_blockers_are_surfaced_first():
 
 def test_undated_document_is_stale_not_present():
     """Diligence cannot tell a current statement from a two-year-old one."""
-    audit = audit_data_room(
-        {"Bank statement supporting stated cash": "s3://docs/bank.pdf"}
-    )
+    audit = audit_data_room({"Bank statement supporting stated cash": "s3://docs/bank.pdf"})
 
-    item = next(
-        i for i in audit.items if i.name == "Bank statement supporting stated cash"
-    )
+    item = next(i for i in audit.items if i.name == "Bank statement supporting stated cash")
     assert item.state == ChecklistState.STALE
     assert item.note == "undated"
 
 
 def test_old_document_is_stale():
     old = date.today() - timedelta(days=200)
-    audit = audit_data_room(
-        {"Current cap table export": {"uri": "s3://cap.csv", "dated": old}}
-    )
+    audit = audit_data_room({"Current cap table export": {"uri": "s3://cap.csv", "dated": old}})
 
     item = next(i for i in audit.items if i.name == "Current cap table export")
     assert item.state == ChecklistState.STALE
@@ -292,9 +274,7 @@ def test_old_document_is_stale():
 
 def test_recent_dated_document_is_present():
     recent = date.today() - timedelta(days=10)
-    audit = audit_data_room(
-        {"Current cap table export": {"uri": "s3://cap.csv", "dated": recent}}
-    )
+    audit = audit_data_room({"Current cap table export": {"uri": "s3://cap.csv", "dated": recent}})
 
     item = next(i for i in audit.items if i.name == "Current cap table export")
     assert item.state == ChecklistState.PRESENT
@@ -315,9 +295,7 @@ def test_cap_table_mismatch_is_reported_as_an_inconsistency():
 
 
 def test_revenue_mismatch_is_reported():
-    audit = audit_data_room(
-        {}, metrics_revenue=D("20000"), data_room_revenue=D("25000")
-    )
+    audit = audit_data_room({}, metrics_revenue=D("20000"), data_room_revenue=D("25000"))
 
     assert any("one-pager" in i for i in audit.inconsistencies)
 
@@ -336,7 +314,9 @@ def test_matching_figures_produce_no_inconsistency():
 
 def test_complete_tier_1_is_recognised():
     recent = date.today() - timedelta(days=5)
-    present = {name: {"uri": f"s3://{i}", "dated": recent} for i, name in enumerate(DATA_ROOM_TIER_1)}
+    present = {
+        name: {"uri": f"s3://{i}", "dated": recent} for i, name in enumerate(DATA_ROOM_TIER_1)
+    }
 
     audit = audit_data_room(present)
 

@@ -142,9 +142,7 @@ def test_period_row_feeds_the_engine_unchanged():
         FinancialPeriod(month="2026-01", saas=Decimal("10000"), payroll=Decimal("30000")),
         FinancialPeriod(month="2026-02", saas=Decimal("15000"), payroll=Decimal("30000")),
     ]
-    rows = derive(
-        {"openingCash": Decimal("100000"), "months": [p.to_month_row() for p in periods]}
-    )
+    rows = derive({"openingCash": Decimal("100000"), "months": [p.to_month_row() for p in periods]})
 
     assert rows[0].pnl == Decimal("-20000")
     assert rows[0].cash == Decimal("80000")

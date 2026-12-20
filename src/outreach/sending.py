@@ -28,8 +28,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import Any, Sequence
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -185,9 +186,7 @@ class SendControls:
         )
         return message
 
-    async def _revoke_active_approvals(
-        self, message: OutreachMessage, *, reason: str
-    ) -> int:
+    async def _revoke_active_approvals(self, message: OutreachMessage, *, reason: str) -> int:
         result = await self.session.execute(
             select(OutreachApproval).where(
                 OutreachApproval.message_id == message.id,
@@ -219,9 +218,7 @@ class SendControls:
         than one live approval per message.
         """
         if message.state in (MessageState.RESERVED, MessageState.SENT):
-            raise OutreachGuardError(
-                f"Message {message.id} is already {message.state}"
-            )
+            raise OutreachGuardError(f"Message {message.id} is already {message.state}")
         if message.state == MessageState.CANCELLED:
             raise OutreachGuardError(f"Message {message.id} is cancelled")
 
@@ -278,9 +275,7 @@ class SendControls:
         """
         domain = recipient_normalized.partition("@")[2]
 
-        result = await self.session.execute(
-            select(Suppression).where(Suppression.active.is_(True))
-        )
+        result = await self.session.execute(select(Suppression).where(Suppression.active.is_(True)))
         for suppression in result.scalars().all():
             scope = suppression.scope
             value = suppression.normalized_value
@@ -291,11 +286,7 @@ class SendControls:
                 return suppression
             if scope == SuppressionScope.DOMAIN and domain and value == domain:
                 return suppression
-            if (
-                scope == SuppressionScope.PERSON
-                and person is not None
-                and value == str(person.id)
-            ):
+            if scope == SuppressionScope.PERSON and person is not None and value == str(person.id):
                 return suppression
             if (
                 scope == SuppressionScope.FIRM
@@ -315,10 +306,15 @@ class SendControls:
         source,
     ) -> Suppression:
         """Add a do-not-contact entry, or reactivate an existing one."""
-        normalized = normalize_address(value) if scope in (
-            SuppressionScope.EMAIL,
-            SuppressionScope.DOMAIN,
-        ) else value.strip()
+        normalized = (
+            normalize_address(value)
+            if scope
+            in (
+                SuppressionScope.EMAIL,
+                SuppressionScope.DOMAIN,
+            )
+            else value.strip()
+        )
 
         existing = await self.session.execute(
             select(Suppression).where(
@@ -347,9 +343,7 @@ class SendControls:
 
     # -- sending ---------------------------------------------------------
 
-    async def reserve_send(
-        self, message: OutreachMessage, *, provider: str
-    ) -> SendLedger:
+    async def reserve_send(self, message: OutreachMessage, *, provider: str) -> SendLedger:
         """Reserve a send, after checking every guard.
 
         Writes the ledger row **before** any provider call. If dispatch then
@@ -370,9 +364,7 @@ class SendControls:
 
         person = None
         if message.recipient_person_id is not None:
-            person = await self.session.get(
-                InvestorPerson, message.recipient_person_id
-            )
+            person = await self.session.get(InvestorPerson, message.recipient_person_id)
 
         suppression = await self.suppression_for(
             recipient_normalized=message.recipient_normalized, person=person

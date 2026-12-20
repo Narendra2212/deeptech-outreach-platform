@@ -35,8 +35,7 @@ async def list_skills(
         raise HTTPException(
             status_code=400,
             detail=(
-                "include_restricted cannot be combined with q; "
-                "search covers active skills only"
+                "include_restricted cannot be combined with q; " "search covers active skills only"
             ),
         )
 
@@ -84,9 +83,7 @@ async def skill_graph():
     return {
         "nodes": list(graph),
         "edges": [
-            {"from": name, "to": target}
-            for name, targets in graph.items()
-            for target in targets
+            {"from": name, "to": target} for name, targets in graph.items() for target in targets
         ],
     }
 

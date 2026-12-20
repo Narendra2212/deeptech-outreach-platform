@@ -17,9 +17,10 @@ without touching the arithmetic.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 __all__ = [
     "FIT_CRITERIA",
@@ -209,7 +210,9 @@ def _check_ratio(investor: Mapping[str, Any], company: Mapping[str, Any]) -> tup
     )
 
 
-def _geography_ratio(investor: Mapping[str, Any], company: Mapping[str, Any]) -> tuple[Decimal, str]:
+def _geography_ratio(
+    investor: Mapping[str, Any], company: Mapping[str, Any]
+) -> tuple[Decimal, str]:
     investor_geos = _norm(investor.get("geographies")) or _norm(
         [investor.get("country")] if investor.get("country") else []
     )
@@ -224,7 +227,9 @@ def _geography_ratio(investor: Mapping[str, Any], company: Mapping[str, Any]) ->
     return ZERO, f"Does not list {company_country}"
 
 
-def _warm_intro_ratio(investor: Mapping[str, Any], _company: Mapping[str, Any]) -> tuple[Decimal, str]:
+def _warm_intro_ratio(
+    investor: Mapping[str, Any], _company: Mapping[str, Any]
+) -> tuple[Decimal, str]:
     """Score the best available introduction path.
 
     ``strength`` is 0-100 confidence that the connector can actually make the
@@ -248,7 +253,9 @@ def _warm_intro_ratio(investor: Mapping[str, Any], _company: Mapping[str, Any]) 
     return min(ratio, Decimal(1)), f"Via {name or 'a mutual connection'} (strength {best})"
 
 
-def _evidence_ratio(investor: Mapping[str, Any], _company: Mapping[str, Any]) -> tuple[Decimal, str]:
+def _evidence_ratio(
+    investor: Mapping[str, Any], _company: Mapping[str, Any]
+) -> tuple[Decimal, str]:
     """Reward profiles whose facts are backed by retrievable sources."""
     total = investor.get("claim_count") or 0
     evidenced = investor.get("evidenced_claim_count") or 0
@@ -271,9 +278,7 @@ _SCORERS = {
 }
 
 
-def score_investor_fit(
-    investor: Mapping[str, Any], company: Mapping[str, Any]
-) -> FitScore:
+def score_investor_fit(investor: Mapping[str, Any], company: Mapping[str, Any]) -> FitScore:
     """Score how well an investor fits a round, with reasoning.
 
     Args:

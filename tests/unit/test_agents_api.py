@@ -113,10 +113,10 @@ def _seed(client, objects):
     asyncio.run(_insert())
 
 
-def _period(month="2026-01", *, payroll="10000", status=ReviewStatus.APPROVED, basis=FinancialBasis.ACTUAL):
-    return FinancialPeriod(
-        month=month, basis=basis, review_status=status, payroll=D(payroll)
-    )
+def _period(
+    month="2026-01", *, payroll="10000", status=ReviewStatus.APPROVED, basis=FinancialBasis.ACTUAL
+):
+    return FinancialPeriod(month=month, basis=basis, review_status=status, payroll=D(payroll))
 
 
 # --------------------------------------------------------------------------
@@ -154,9 +154,7 @@ def test_openai_model_defaults_to_zero_temperature(monkeypatch):
     """Output describing company finances should not vary run to run."""
     monkeypatch.setattr(
         "src.ai_engine.agents.providers.get_settings",
-        lambda: type(
-            "S", (), {"openai_api_key": "test-key", "openai_model": "gpt-test"}
-        )(),
+        lambda: type("S", (), {"openai_api_key": "test-key", "openai_model": "gpt-test"})(),
     )
 
     model = OpenAIModel()
@@ -387,9 +385,7 @@ def test_double_approval_conflicts(client):
     ).json()
     client.post(f"/api/agents/runs/{created['id']}/approve", json={"actor": "cfo"})
 
-    again = client.post(
-        f"/api/agents/runs/{created['id']}/approve", json={"actor": "cfo"}
-    )
+    again = client.post(f"/api/agents/runs/{created['id']}/approve", json={"actor": "cfo"})
 
     assert again.status_code == 409
 
@@ -401,9 +397,7 @@ def test_rejection_requires_a_reason(client):
         json={"request": "cash position", "actor": "a", "opening_cash": "100000"},
     ).json()
 
-    response = client.post(
-        f"/api/agents/runs/{created['id']}/reject", json={"actor": "cfo"}
-    )
+    response = client.post(f"/api/agents/runs/{created['id']}/reject", json={"actor": "cfo"})
 
     assert response.status_code == 422
 
@@ -430,12 +424,16 @@ def test_review_is_written_to_the_financial_audit_trail(client):
         maker = async_sessionmaker(engine, expire_on_commit=False)
         async with maker() as session:
             rows = (
-                await session.execute(
-                    select(FinancialAuditEntry).where(
-                        FinancialAuditEntry.entity_type == "agent_run"
+                (
+                    await session.execute(
+                        select(FinancialAuditEntry).where(
+                            FinancialAuditEntry.entity_type == "agent_run"
+                        )
                     )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             result = [(r.action, r.actor, r.reason) for r in rows]
         await engine.dispose()
         return result

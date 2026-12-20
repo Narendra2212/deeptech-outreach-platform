@@ -20,9 +20,10 @@ them.
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any, Sequence
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -150,9 +151,7 @@ class FinancialService:
         )
         return latest_metrics(financials)
 
-    async def metrics_for_external_use(
-        self, *, opening_cash: Decimal
-    ) -> LatestMetrics:
+    async def metrics_for_external_use(self, *, opening_cash: Decimal) -> LatestMetrics:
         """Metrics safe to put in front of an investor or board.
 
         Restricted to approved actuals. Use this for investor updates, board
@@ -184,18 +183,14 @@ class FinancialService:
         included; a converted SAFE has already become shares and would
         otherwise be counted twice.
         """
-        holder_query = select(CapTableStakeholder).where(
-            CapTableStakeholder.is_active.is_(True)
-        )
+        holder_query = select(CapTableStakeholder).where(CapTableStakeholder.is_active.is_(True))
         safe_query = select(SafeInstrument).where(SafeInstrument.converted_on.is_(None))
 
         if approved_only:
             holder_query = holder_query.where(
                 CapTableStakeholder.review_status == ReviewStatus.APPROVED
             )
-            safe_query = safe_query.where(
-                SafeInstrument.review_status == ReviewStatus.APPROVED
-            )
+            safe_query = safe_query.where(SafeInstrument.review_status == ReviewStatus.APPROVED)
 
         holders = (await self.session.execute(holder_query)).scalars().all()
         safes = (await self.session.execute(safe_query)).scalars().all()
@@ -295,9 +290,7 @@ class FinancialService:
             entity_id=period.id,
             action=FinancialAuditAction.APPROVED,
             actor=actor,
-            changes={
-                "review_status": {"from": str(previous), "to": str(ReviewStatus.APPROVED)}
-            },
+            changes={"review_status": {"from": str(previous), "to": str(ReviewStatus.APPROVED)}},
             reason=reason,
         )
         return period
@@ -322,9 +315,7 @@ class FinancialService:
             entity_id=period.id,
             action=FinancialAuditAction.REJECTED,
             actor=actor,
-            changes={
-                "review_status": {"from": str(previous), "to": str(ReviewStatus.REJECTED)}
-            },
+            changes={"review_status": {"from": str(previous), "to": str(ReviewStatus.REJECTED)}},
             reason=reason,
         )
         return period

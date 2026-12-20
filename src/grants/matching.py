@@ -16,11 +16,12 @@ requirements could not be read is surfaced for a human, not silently ranked.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
-from typing import Any, Sequence
+from typing import Any
 
 from src.grants.extraction import ExtractedGrant
 
@@ -58,9 +59,7 @@ _URGENT_DAYS = 21
 _SOON_DAYS = 60
 
 
-def deadline_urgency(
-    grant: ExtractedGrant, *, as_of: date | None = None
-) -> Urgency:
+def deadline_urgency(grant: ExtractedGrant, *, as_of: date | None = None) -> Urgency:
     """Classify how pressing a grant's deadline is."""
     if grant.is_rolling:
         return Urgency.ROLLING
@@ -161,8 +160,7 @@ def assess_grant(
     if grant.country:
         if grant.country.lower() not in company.countries():
             blockers.append(
-                f"Open to {grant.country} applicants; the company is "
-                f"{company.country}"
+                f"Open to {grant.country} applicants; the company is " f"{company.country}"
             )
         else:
             score += 20
@@ -176,9 +174,7 @@ def assess_grant(
         low = grant.trl_min if grant.trl_min is not None else 1
         high = grant.trl_max if grant.trl_max is not None else 9
         if company.trl_level < low:
-            blockers.append(
-                f"Requires TRL {low}+; the company is at TRL {company.trl_level}"
-            )
+            blockers.append(f"Requires TRL {low}+; the company is at TRL {company.trl_level}")
         elif company.trl_level > high:
             blockers.append(
                 f"Targets up to TRL {high}; the company is at TRL "
@@ -188,10 +184,7 @@ def assess_grant(
             score += 25
 
     # -- sector ---------------------------------------------------------------
-    matched = tuple(
-        s for s in grant.sectors
-        if s.lower() in {c.lower() for c in company.sectors}
-    )
+    matched = tuple(s for s in grant.sectors if s.lower() in {c.lower() for c in company.sectors})
     if matched:
         score += min(len(matched) * 10, 25)
     elif grant.sectors:
@@ -238,9 +231,7 @@ def assess_grant(
         warnings.append("No deadline found; open the page before planning work")
 
     if grant.needs_review:
-        warnings.append(
-            f"Extraction incomplete: {', '.join(grant.unresolved)}"
-        )
+        warnings.append(f"Extraction incomplete: {', '.join(grant.unresolved)}")
 
     return EligibilityResult(
         grant=grant,

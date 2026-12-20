@@ -21,7 +21,6 @@ from src.investors.enrichment.contacts import extract_public_emails, is_role_acc
 from src.investors.research import (
     CompanyProfile,
     InvestorDiscoveryService,
-    InvestorPreferences,
     company_profile_from_round,
 )
 from src.investors.research.profiles import FundCandidate
@@ -111,8 +110,12 @@ def test_profile_completeness_is_explicit():
 def test_profile_from_round_flags_missing_cheque_bounds():
     """Scoring silently returns zero without them, so say so up front."""
     fundraising_round = FundraisingRound(
-        name="Seed", stage=InvestmentStage.SEED, status=RoundStatus.ACTIVE,
-        target_amount=D("50000000"), minimum_check=None, maximum_check=None,
+        name="Seed",
+        stage=InvestmentStage.SEED,
+        status=RoundStatus.ACTIVE,
+        target_amount=D("50000000"),
+        minimum_check=None,
+        maximum_check=None,
         currency="INR",
     )
 
@@ -129,14 +132,22 @@ def test_profile_from_round_flags_missing_cheque_bounds():
 
 def test_profile_reads_bounds_from_the_round():
     fundraising_round = FundraisingRound(
-        name="Seed", stage=InvestmentStage.SEED, status=RoundStatus.ACTIVE,
-        target_amount=D("50000000"), minimum_check=D("200000"),
-        maximum_check=D("1500000"), currency="INR", thesis="Drones",
+        name="Seed",
+        stage=InvestmentStage.SEED,
+        status=RoundStatus.ACTIVE,
+        target_amount=D("50000000"),
+        minimum_check=D("200000"),
+        maximum_check=D("1500000"),
+        currency="INR",
+        thesis="Drones",
     )
 
     profile = company_profile_from_round(
-        fundraising_round, company_name="Aerora", sector=["drone"],
-        geo=["india"], business_model="B2B",
+        fundraising_round,
+        company_name="Aerora",
+        sector=["drone"],
+        geo=["india"],
+        business_model="B2B",
     )
 
     assert profile.check_size_min == D("200000")
@@ -218,7 +229,9 @@ async def test_discovery_handles_no_results():
 def test_candidates_rank_by_evidence():
     weak = FundCandidate(fund_id="w", fund_name="Weak", source_urls=())
     strong = FundCandidate(
-        fund_id="s", fund_name="Strong", website="https://s.com",
+        fund_id="s",
+        fund_name="Strong",
+        website="https://s.com",
         source_urls=("https://s.com/a", "https://s.com/b"),
     )
 
@@ -231,15 +244,25 @@ def test_candidate_feeds_the_scoring_function():
     from src.investors.scoring import score_investor_fit
 
     candidate = FundCandidate(
-        fund_id="acme", fund_name="Acme", sectors=("drone",), stages=("seed",),
-        geographies=("india",), check_size_min=D("250000"),
-        check_size_max=D("1000000"), source_urls=("https://acme.com",),
+        fund_id="acme",
+        fund_name="Acme",
+        sectors=("drone",),
+        stages=("seed",),
+        geographies=("india",),
+        check_size_min=D("250000"),
+        check_size_max=D("1000000"),
+        source_urls=("https://acme.com",),
     )
 
     result = score_investor_fit(
         candidate.to_scoring_input(),
-        {"sectors": ["drone"], "stage": "seed", "country": "india",
-         "minimum_check": D("200000"), "maximum_check": D("1500000")},
+        {
+            "sectors": ["drone"],
+            "stage": "seed",
+            "country": "india",
+            "minimum_check": D("200000"),
+            "maximum_check": D("1500000"),
+        },
     )
 
     assert result.score > D(80)
@@ -254,9 +277,13 @@ def test_published_address_is_confirmed():
     service = ContactEnrichmentService()
 
     contact = service.from_public_page(
-        fund_id="acme", name="Asha Rao", title="Partner", firm="Acme Ventures",
+        fund_id="acme",
+        name="Asha Rao",
+        title="Partner",
+        firm="Acme Ventures",
         page_text="Reach Asha at asha.rao@acme.com for seed deals.",
-        page_url="https://acme.com/team", domain="acme.com",
+        page_url="https://acme.com/team",
+        domain="acme.com",
     )
 
     assert contact.source_type == SourceType.PUBLIC
@@ -269,7 +296,10 @@ def test_inferred_address_is_never_confirmed():
     service = ContactEnrichmentService()
 
     contact = service.infer(
-        fund_id="acme", name="Asha Rao", title="Partner", firm="Acme",
+        fund_id="acme",
+        name="Asha Rao",
+        title="Partner",
+        firm="Acme",
         domain="acme.com",
     )
 
@@ -281,7 +311,10 @@ def test_inferred_address_is_never_confirmed():
 def test_inferred_address_is_not_contactable_by_default():
     """The control that stops a guess becoming a send."""
     contact = ContactEnrichmentService().infer(
-        fund_id="acme", name="Asha Rao", title="Partner", firm="Acme",
+        fund_id="acme",
+        name="Asha Rao",
+        title="Partner",
+        firm="Acme",
         domain="acme.com",
     )
 
@@ -293,7 +326,10 @@ def test_inference_can_be_disabled_entirely():
     service = ContactEnrichmentService(allow_inference=False)
 
     contact = service.infer(
-        fund_id="acme", name="Asha Rao", title="Partner", firm="Acme",
+        fund_id="acme",
+        name="Asha Rao",
+        title="Partner",
+        firm="Acme",
         domain="acme.com",
     )
 
@@ -305,9 +341,13 @@ def test_public_page_without_an_address_does_not_fall_back_to_inference():
     service = ContactEnrichmentService()
 
     contact = service.from_public_page(
-        fund_id="acme", name="Asha Rao", title="Partner", firm="Acme",
+        fund_id="acme",
+        name="Asha Rao",
+        title="Partner",
+        firm="Acme",
         page_text="No contact details on this page.",
-        page_url="https://acme.com/team", domain="acme.com",
+        page_url="https://acme.com/team",
+        domain="acme.com",
     )
 
     assert contact.contact_tier == ContactTier.NOT_FOUND
@@ -318,9 +358,13 @@ def test_role_mailbox_is_flagged_and_not_contactable():
     service = ContactEnrichmentService()
 
     contact = service.from_public_page(
-        fund_id="acme", name="Asha Rao", title="Partner", firm="Acme",
+        fund_id="acme",
+        name="Asha Rao",
+        title="Partner",
+        firm="Acme",
         page_text="General enquiries: info@acme.com",
-        page_url="https://acme.com/contact", domain="acme.com",
+        page_url="https://acme.com/contact",
+        domain="acme.com",
     )
 
     assert contact.is_role_account is True
@@ -331,9 +375,13 @@ def test_best_match_picks_the_right_person():
     service = ContactEnrichmentService()
 
     contact = service.from_public_page(
-        fund_id="acme", name="Asha Rao", title="Partner", firm="Acme",
+        fund_id="acme",
+        name="Asha Rao",
+        title="Partner",
+        firm="Acme",
         page_text="dev.patel@acme.com asha.rao@acme.com priya@acme.com",
-        page_url="https://acme.com/team", domain="acme.com",
+        page_url="https://acme.com/team",
+        domain="acme.com",
     )
 
     assert contact.work_email == "asha.rao@acme.com"
@@ -341,9 +389,7 @@ def test_best_match_picks_the_right_person():
 
 def test_extraction_is_scoped_to_the_firm_domain():
     """A fund page lists portfolio-company addresses too."""
-    found = extract_public_emails(
-        "asha@acme.com founder@portfolioco.io", domain="acme.com"
-    )
+    found = extract_public_emails("asha@acme.com founder@portfolioco.io", domain="acme.com")
     assert found == ["asha@acme.com"]
 
 
@@ -372,8 +418,13 @@ def test_pattern_inference_handles_single_names():
 def test_confidence_is_lower_for_inferred_than_confirmed():
     service = ContactEnrichmentService()
     confirmed = service.from_public_page(
-        fund_id="a", name="Asha Rao", title="P", firm="Acme",
-        page_text="asha.rao@acme.com", page_url="u", domain="acme.com",
+        fund_id="a",
+        name="Asha Rao",
+        title="P",
+        firm="Acme",
+        page_text="asha.rao@acme.com",
+        page_url="u",
+        domain="acme.com",
     )
     inferred = service.infer(
         fund_id="a", name="Asha Rao", title="P", firm="Acme", domain="acme.com"
@@ -386,26 +437,34 @@ def test_contactable_filter_respects_the_tier():
     service = ContactEnrichmentService()
     contacts = [
         service.from_public_page(
-            fund_id="a", name="Asha Rao", title="P", firm="Acme",
-            page_text="asha.rao@acme.com", page_url="u", domain="acme.com",
+            fund_id="a",
+            name="Asha Rao",
+            title="P",
+            firm="Acme",
+            page_text="asha.rao@acme.com",
+            page_url="u",
+            domain="acme.com",
         ),
-        service.infer(
-            fund_id="b", name="Dev Patel", title="P", firm="Bolt", domain="bolt.in"
-        ),
+        service.infer(fund_id="b", name="Dev Patel", title="P", firm="Bolt", domain="bolt.in"),
         service.not_found(fund_id="c", name="X", title="P", firm="C"),
     ]
 
     assert len(ContactEnrichmentService.contactable(contacts)) == 1
-    assert len(
-        ContactEnrichmentService.contactable(contacts, allow_inferred=True)
-    ) == 2
+    assert len(ContactEnrichmentService.contactable(contacts, allow_inferred=True)) == 2
 
 
 def test_contact_serialises_with_provenance():
-    payload = ContactEnrichmentService().infer(
-        fund_id="acme", name="Asha Rao", title="Partner", firm="Acme",
-        domain="acme.com",
-    ).as_dict()
+    payload = (
+        ContactEnrichmentService()
+        .infer(
+            fund_id="acme",
+            name="Asha Rao",
+            title="Partner",
+            firm="Acme",
+            domain="acme.com",
+        )
+        .as_dict()
+    )
 
     assert payload["source_type"] == SourceType.PROBABILISTIC
     assert payload["contact_tier"] == ContactTier.INFERRED

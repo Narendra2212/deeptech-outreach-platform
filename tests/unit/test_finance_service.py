@@ -58,7 +58,9 @@ async def service(session):
     return FinancialService(session)
 
 
-def _period(month: str, *, payroll="10000", basis=FinancialBasis.ACTUAL, status=ReviewStatus.APPROVED, **kw):
+def _period(
+    month: str, *, payroll="10000", basis=FinancialBasis.ACTUAL, status=ReviewStatus.APPROVED, **kw
+):
     return FinancialPeriod(
         month=month,
         basis=basis,
@@ -74,9 +76,7 @@ def _period(month: str, *, payroll="10000", basis=FinancialBasis.ACTUAL, status=
 
 
 async def test_latest_metrics_from_stored_periods(session, service):
-    session.add_all(
-        [_period("2026-01"), _period("2026-02"), _period("2026-03")]
-    )
+    session.add_all([_period("2026-01"), _period("2026-02"), _period("2026-03")])
     await session.flush()
 
     metrics = await service.latest_metrics(opening_cash=D("100000"))
@@ -133,9 +133,7 @@ async def test_forecast_basis_can_be_queried_separately(session, service):
     )
     await session.flush()
 
-    forecast = await service.latest_metrics(
-        opening_cash=D("100000"), basis=FinancialBasis.FORECAST
-    )
+    forecast = await service.latest_metrics(opening_cash=D("100000"), basis=FinancialBasis.FORECAST)
 
     assert forecast is not None
     assert forecast.month == "2026-02"
@@ -331,9 +329,7 @@ async def test_approval_writes_an_audit_entry(session, service):
     assert period.approved_by == "cfo@aerora.test"
     assert period.approved_at is not None
 
-    history = await service.audit_history(
-        entity_type="financial_period", entity_id=period.id
-    )
+    history = await service.audit_history(entity_type="financial_period", entity_id=period.id)
     assert len(history) == 1
     assert history[0].action == FinancialAuditAction.APPROVED
     assert history[0].actor == "cfo@aerora.test"
@@ -364,17 +360,13 @@ async def test_rejection_clears_approval_and_audits(session, service):
     session.add(period)
     await session.flush()
 
-    await service.reject_period(
-        period, actor="cfo@aerora.test", reason="Payroll figure unverified"
-    )
+    await service.reject_period(period, actor="cfo@aerora.test", reason="Payroll figure unverified")
 
     assert period.review_status == ReviewStatus.REJECTED
     assert period.approved_by is None
     assert period.approved_at is None
 
-    history = await service.audit_history(
-        entity_type="financial_period", entity_id=period.id
-    )
+    history = await service.audit_history(entity_type="financial_period", entity_id=period.id)
     assert history[-1].reason == "Payroll figure unverified"
 
 
@@ -405,9 +397,7 @@ async def test_audit_history_is_chronological(session, service):
     )
     await service.approve_period(period, actor="cfo@aerora.test")
 
-    history = await service.audit_history(
-        entity_type="financial_period", entity_id=period.id
-    )
+    history = await service.audit_history(entity_type="financial_period", entity_id=period.id)
 
     assert [h.action for h in history] == [
         FinancialAuditAction.CREATED,

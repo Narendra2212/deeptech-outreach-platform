@@ -20,7 +20,7 @@ from decimal import Decimal
 from src.ai_engine.skills.registry import Skill, SkillRegistry, get_registry
 from src.config.constants import FinancialBasis
 from src.finance.metrics import LatestMetrics
-from src.finance.service import FinancialService, UnapprovedDataError
+from src.finance.service import FinancialService
 from src.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -114,9 +114,7 @@ def _facts_from_metrics(
         "rev_per_invoice": metrics.rev_per_invoice,
     }
 
-    figures = {
-        name: str(value) for name, value in candidates.items() if value is not None
-    }
+    figures = {name: str(value) for name, value in candidates.items() if value is not None}
 
     if metrics.cash_flow_positive:
         # Runway is absent in this case; say why rather than leaving a gap.

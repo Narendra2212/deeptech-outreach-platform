@@ -91,9 +91,7 @@ async def list_credentials(session: AsyncSession = Depends(get_session)):
     return {
         "encryption_configured": True,
         "items": items,
-        "groups": [
-            {"name": name, "items": entries} for name, entries in groups.items()
-        ],
+        "groups": [{"name": name, "items": entries} for name, entries in groups.items()],
         "configured_count": sum(1 for i in items if i["is_set"]),
         "total": len(items),
     }
@@ -163,9 +161,7 @@ async def feature_readiness(session: AsyncSession = Depends(get_session)):
     if not store.is_configured:
         configured: set[str] = set()
     else:
-        configured = {
-            item["name"] for item in await store.describe_all() if item["is_set"]
-        }
+        configured = {item["name"] for item in await store.describe_all() if item["is_set"]}
 
     def ready(*names: str) -> bool:
         return all(n in configured for n in names)
@@ -202,8 +198,7 @@ async def feature_readiness(session: AsyncSession = Depends(get_session)):
                     if n not in configured
                 ],
                 "note": (
-                    "Messages can still be drafted and approved; only dispatch "
-                    "requires these."
+                    "Messages can still be drafted and approved; only dispatch " "requires these."
                 ),
             },
             {

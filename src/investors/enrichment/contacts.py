@@ -28,10 +28,10 @@ platform's crawler already retrieved under its own robots and terms controls.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
-from typing import Iterable, Mapping, Sequence
 
 from src.utils.logging import get_logger
 
@@ -301,20 +301,26 @@ class ContactEnrichmentService:
         """
         if not self.allow_inference:
             return self.not_found(
-                fund_id=fund_id, name=name, title=title, firm=firm,
-                reason_to_contact=reason_to_contact, **extra,
+                fund_id=fund_id,
+                name=name,
+                title=title,
+                firm=firm,
+                reason_to_contact=reason_to_contact,
+                **extra,
             )
 
         patterns = infer_email_patterns(name, domain)
         if not patterns:
             return self.not_found(
-                fund_id=fund_id, name=name, title=title, firm=firm,
-                reason_to_contact=reason_to_contact, **extra,
+                fund_id=fund_id,
+                name=name,
+                title=title,
+                firm=firm,
+                reason_to_contact=reason_to_contact,
+                **extra,
             )
 
-        logger.info(
-            "Inferred contact address", firm=firm, name=name, candidates=len(patterns)
-        )
+        logger.info("Inferred contact address", firm=firm, name=name, candidates=len(patterns))
         return EnrichedContact(
             fund_id=fund_id,
             name=name,
@@ -330,9 +336,7 @@ class ContactEnrichmentService:
         )
 
     @staticmethod
-    def not_found(
-        *, fund_id: str, name: str, title: str, firm: str, **extra
-    ) -> EnrichedContact:
+    def not_found(*, fund_id: str, name: str, title: str, firm: str, **extra) -> EnrichedContact:
         """A contact with no address. A legitimate, reportable outcome."""
         return EnrichedContact(
             fund_id=fund_id,

@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.ai_engine.agents.base import AgentRefusal
+from src.ai_engine.agents.base import AgentRefusalError
 from src.ai_engine.agents.cfo import CFOAgent
 from src.ai_engine.agents.providers import (
     ModelCallError,
@@ -132,9 +132,7 @@ async def list_runs(
 
 
 @router.get("/runs/{run_id}")
-async def get_run(
-    run_id: int = Path(ge=1), session: AsyncSession = Depends(get_session)
-):
+async def get_run(run_id: int = Path(ge=1), session: AsyncSession = Depends(get_session)):
     """Return one agent run."""
     run = await session.get(AgentRun, run_id)
     if run is None:
@@ -159,9 +157,7 @@ async def _reviewed(
     if run is None:
         raise HTTPException(status_code=404, detail=f"No agent run {run_id}")
     if run.review_status == status:
-        raise HTTPException(
-            status_code=409, detail=f"Run {run_id} is already {status}"
-        )
+        raise HTTPException(status_code=409, detail=f"Run {run_id} is already {status}")
 
     previous = run.review_status
     run.review_status = status
@@ -208,9 +204,7 @@ async def reject_run(
 ):
     """Reject an agent's write-up. A reason is required."""
     if not payload.reason or not payload.reason.strip():
-        raise HTTPException(
-            status_code=422, detail="A reason is required when rejecting a run"
-        )
+        raise HTTPException(status_code=422, detail="A reason is required when rejecting a run")
     return await _reviewed(
         session,
         run_id,
@@ -276,7 +270,7 @@ async def run_cfo_skill(
             basis=payload.basis,
             for_external_use=payload.for_external_use,
         )
-    except AgentRefusal as exc:
+    except AgentRefusalError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except UnapprovedDataError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc

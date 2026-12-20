@@ -107,9 +107,7 @@ def test_generate_outreach_rejects_an_unknown_template():
 
 
 def test_import_financials_fails_on_a_missing_file():
-    result = runner.invoke(
-        app, ["import-financials", "nope.csv", "--actor", "finance@aerora.test"]
-    )
+    result = runner.invoke(app, ["import-financials", "nope.csv", "--actor", "finance@aerora.test"])
 
     assert result.exit_code == 1
     assert "file not found" in result.output
@@ -193,22 +191,21 @@ def test_listicle_and_news_titles_are_rejected(title):
 
 
 def test_editorial_paths_are_rejected_on_any_host():
-    assert looks_like_company_site(
-        url="https://acme.com/blog/our-journey", title="Acme"
-    ) is False
+    assert looks_like_company_site(url="https://acme.com/blog/our-journey", title="Acme") is False
 
 
 def test_deep_paths_are_rejected():
     """A company's own site is reached at its root or a shallow path."""
-    assert looks_like_company_site(
-        url="https://acme.com/a/b/c/d/e", title="Acme"
-    ) is False
+    assert looks_like_company_site(url="https://acme.com/a/b/c/d/e", title="Acme") is False
 
 
 def test_company_homepage_is_accepted():
-    assert looks_like_company_site(
-        url="https://aeroradynamics.com/", title="Aerora Dynamics | Industrial Drones"
-    ) is True
+    assert (
+        looks_like_company_site(
+            url="https://aeroradynamics.com/", title="Aerora Dynamics | Industrial Drones"
+        )
+        is True
+    )
 
 
 async def test_collection_keeps_companies_and_rejects_publishers():
@@ -289,9 +286,7 @@ async def test_queries_are_built_from_sectors_not_hardcoded():
 async def test_query_count_is_capped():
     search = StubSearch([])
 
-    await StartupCollector(search).collect(
-        ["a", "b", "c", "d", "e"], max_queries=3
-    )
+    await StartupCollector(search).collect(["a", "b", "c", "d", "e"], max_queries=3)
 
     assert len(search.queries) == 3
 
@@ -318,9 +313,7 @@ async def test_legacy_collect_all_shape_is_preserved():
 
 
 def test_collected_startup_truncates_for_the_column_widths():
-    startup = CollectedStartup(
-        name="x" * 900, website="https://x.io", description="y" * 5000
-    )
+    startup = CollectedStartup(name="x" * 900, website="https://x.io", description="y" * 5000)
     payload = startup.as_dict()
 
     assert len(payload["name"]) == 500

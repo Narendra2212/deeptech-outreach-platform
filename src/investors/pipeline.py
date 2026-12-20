@@ -11,10 +11,10 @@ would leave the history wrong.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Sequence
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -125,14 +125,11 @@ class PipelineService:
             raise InvalidTransitionError(f"Target is already at {to_stage}")
 
         if to_stage in TERMINAL_TARGET_STAGES and not (reason and reason.strip()):
-            raise InvalidTransitionError(
-                f"A reason is required when moving a target to {to_stage}"
-            )
+            raise InvalidTransitionError(f"A reason is required when moving a target to {to_stage}")
 
         if from_stage in TERMINAL_TARGET_STAGES and not allow_regression:
             raise InvalidTransitionError(
-                f"Target is at terminal stage {from_stage}; pass allow_regression "
-                f"to reopen it"
+                f"Target is at terminal stage {from_stage}; pass allow_regression " f"to reopen it"
             )
 
         if (
@@ -196,7 +193,7 @@ class PipelineService:
             .where(InvestorTarget.round_id == round_id)
             .group_by(InvestorTarget.stage)
         )
-        counts = {stage: count for stage, count in counts_result.all()}
+        counts = dict(counts_result.all())
 
         commitments_result = await self.session.execute(
             select(Commitment).where(Commitment.round_id == round_id)
@@ -217,9 +214,7 @@ class PipelineService:
 
         return RoundProgress(
             round_id=round_id,
-            target_amount=(
-                fundraising_round.target_amount if fundraising_round else None
-            ),
+            target_amount=(fundraising_round.target_amount if fundraising_round else None),
             soft_committed=soft,
             hard_committed=hard,
             total_targets=total,

@@ -13,11 +13,13 @@ from src.ai_engine.ranker import OpportunityRanker, StartupProfile
 from src.config.secrets import apply_stored_credentials
 from src.config.settings import get_settings
 from src.crm.manager import CRMManager
-from src.dashboard.backend.routers import agents as agents_router
-from src.dashboard.backend.routers import finance as finance_router
-from src.dashboard.backend.routers import fundraising as fundraising_router
-from src.dashboard.backend.routers import settings as settings_router
-from src.dashboard.backend.routers import skills as skills_router
+from src.dashboard.backend.routers import (
+    agents as agents_router,
+    finance as finance_router,
+    fundraising as fundraising_router,
+    settings as settings_router,
+    skills as skills_router,
+)
 from src.database.connection import AsyncSessionLocal, engine, get_db
 from src.database.models import Base, Investor, Opportunity
 from src.utils.logging import configure_logging, get_logger

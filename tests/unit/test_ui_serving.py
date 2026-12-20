@@ -15,8 +15,7 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
-from src.dashboard.backend.main import FRONTEND_DIR, app
-from src.dashboard.backend.main import settings as app_settings
+from src.dashboard.backend.main import FRONTEND_DIR, app, settings as app_settings
 
 
 @pytest.fixture
@@ -37,9 +36,7 @@ def test_every_asset_referenced_by_the_page_exists():
     assert referenced, "index.html references no /ui assets; the mount is unused"
 
     missing = [
-        path
-        for path in referenced
-        if not (FRONTEND_DIR / path.removeprefix("/ui/")).is_file()
+        path for path in referenced if not (FRONTEND_DIR / path.removeprefix("/ui/")).is_file()
     ]
     assert missing == []
 
@@ -51,9 +48,7 @@ def test_every_view_imported_by_the_shell_exists():
 
     assert imports
     missing = [
-        path
-        for path in imports
-        if not (FRONTEND_DIR / "js" / path.removeprefix("./")).is_file()
+        path for path in imports if not (FRONTEND_DIR / "js" / path.removeprefix("./")).is_file()
     ]
     assert missing == []
 

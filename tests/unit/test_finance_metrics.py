@@ -308,9 +308,7 @@ def _founder_only_cap():
 
 def test_model_round_simple_priced_round():
     """8M pre / 2M new on 8M shares: new money takes exactly 20%."""
-    r = model_round(
-        _founder_only_cap(), pre_money=8_000_000, new_money=2_000_000, pool_target=0
-    )
+    r = model_round(_founder_only_cap(), pre_money=8_000_000, new_money=2_000_000, pool_target=0)
 
     assert r is not None
     assert r.post == D(10_000_000)
@@ -406,9 +404,7 @@ def test_model_round_existing_pool_reduces_top_up():
         "safes": [],
     }
 
-    r = model_round(
-        cap, pre_money=8_000_000, new_money=2_000_000, pool_target=D("0.1")
-    )
+    r = model_round(cap, pre_money=8_000_000, new_money=2_000_000, pool_target=D("0.1"))
 
     assert r is not None
     # existing pool is 1M/10M = 10% of the pre-round company
@@ -428,9 +424,7 @@ def test_model_round_never_returns_negative_top_up():
         "safes": [],
     }
 
-    r = model_round(
-        cap, pre_money=8_000_000, new_money=2_000_000, pool_target=D("0.05")
-    )
+    r = model_round(cap, pre_money=8_000_000, new_money=2_000_000, pool_target=D("0.05"))
 
     assert r is not None
     assert r.pool_top_up_pct == D(0)
@@ -507,9 +501,7 @@ def test_dilution_walk_with_no_rounds_is_flat():
 
 
 def test_waterfall_takes_preference_at_low_exit():
-    w = waterfall(
-        1_000_000, pref_invested=2_000_000, pref_pct=D("0.2"), founder_pct=D("0.6")
-    )
+    w = waterfall(1_000_000, pref_invested=2_000_000, pref_pct=D("0.2"), founder_pct=D("0.6"))
 
     # exit is below the preference, so preferred takes the whole exit
     assert w.pref_take == D(1_000_000)
@@ -519,9 +511,7 @@ def test_waterfall_takes_preference_at_low_exit():
 
 
 def test_waterfall_is_indifferent_at_the_crossover():
-    w = waterfall(
-        10_000_000, pref_invested=2_000_000, pref_pct=D("0.2"), founder_pct=D("0.6")
-    )
+    w = waterfall(10_000_000, pref_invested=2_000_000, pref_pct=D("0.2"), founder_pct=D("0.6"))
 
     # preference 2M equals as-converted 0.2 * 10M
     assert w.pref_take == D(2_000_000)
@@ -533,9 +523,7 @@ def test_waterfall_is_indifferent_at_the_crossover():
 
 
 def test_waterfall_converts_at_high_exit():
-    w = waterfall(
-        50_000_000, pref_invested=2_000_000, pref_pct=D("0.2"), founder_pct=D("0.6")
-    )
+    w = waterfall(50_000_000, pref_invested=2_000_000, pref_pct=D("0.2"), founder_pct=D("0.6"))
 
     # as-converted 10M beats the 2M preference
     assert w.pref_take == D(10_000_000)

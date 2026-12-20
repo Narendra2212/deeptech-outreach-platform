@@ -32,8 +32,9 @@ from __future__ import annotations
 import asyncio
 import os
 import time
-from dataclasses import dataclass, field
-from typing import Any, Iterable
+from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import Any
 from urllib.parse import urlparse, urlunparse
 
 from src.utils.logging import get_logger
@@ -60,9 +61,9 @@ _JS_MARKERS = (
     "window.__nuxt__",
     "ng-version",
     "data-reactroot",
-    "id=\"root\"></div>",
+    'id="root"></div>',
     "id='root'></div>",
-    "id=\"app\"></div>",
+    'id="app"></div>',
 )
 
 #: Hosts known to require rendering. Checked before fetching anything.
@@ -226,9 +227,7 @@ class Crawl4AIAdapter:
             lowered = html_sample.lower()
             for marker in _JS_MARKERS:
                 if marker in lowered:
-                    return CrawlDecision(
-                        url, "crawl4ai", f"page markup contains {marker!r}"
-                    )
+                    return CrawlDecision(url, "crawl4ai", f"page markup contains {marker!r}")
 
         return CrawlDecision(url, "scrapy", "static HTML is sufficient")
 
@@ -299,7 +298,7 @@ class Crawl4AIAdapter:
 
                 last_error = outcome.error or "unsuccessful response"
 
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 last_error = f"timed out after {self.timeout_seconds}s"
             except Exception as exc:
                 last_error = str(exc)

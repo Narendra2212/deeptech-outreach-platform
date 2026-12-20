@@ -24,6 +24,26 @@ POSTGRES_DB=$(echo "$DB_SECRET_JSON" | python3 -c 'import json,sys; print(json.l
 
 SECRET_KEY=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin)["secret_key"])')
 API_KEY=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin)["api_key"])')
+
+# Master key for credentials entered through the Settings page. Read with
+# .get() rather than [] because a stack provisioned before this key existed
+# will not have it: Terraform's app secret carries ignore_changes, so applying
+# an updated config does not add new fields to an existing secret. Without it
+# the Settings page still renders and explains itself, but refuses writes --
+# so fail the deploy loudly here instead of shipping a half-working feature.
+SECRET_ENCRYPTION_KEY=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("secret_encryption_key",""))')
+if [ -z "$SECRET_ENCRYPTION_KEY" ]; then
+  echo "ERROR: secret_encryption_key is missing from $APP_SECRET_ARN." >&2
+  echo "Credentials cannot be stored without it. Add it once with:" >&2
+  echo "  KEY=\$(python3 -c \"import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())\")" >&2
+  echo "  aws secretsmanager get-secret-value --secret-id $APP_SECRET_ARN --query SecretString --output text \\" >&2
+  echo "    | python3 -c \"import json,sys,os; d=json.load(sys.stdin); d['secret_encryption_key']=os.environ['KEY']; print(json.dumps(d))\" \\" >&2
+  echo "    > /tmp/app-secret.json" >&2
+  echo "  aws secretsmanager put-secret-value --secret-id $APP_SECRET_ARN --secret-string file:///tmp/app-secret.json && rm /tmp/app-secret.json" >&2
+  echo "Re-run the deploy afterwards. Note: changing this key later orphans" >&2
+  echo "every stored credential -- they must be re-entered." >&2
+  exit 1
+fi
 OPENAI_API_KEY=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("openai_api_key",""))')
 GOOGLE_API_KEY=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("google_api_key",""))')
 GOOGLE_CSE_ID=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("google_cse_id",""))')
@@ -39,6 +59,7 @@ POSTGRES_PASSWORD=$POSTGRES_PASSWORD
 POSTGRES_DB=$POSTGRES_DB
 SECRET_KEY=$SECRET_KEY
 API_KEY=$API_KEY
+SECRET_ENCRYPTION_KEY=$SECRET_ENCRYPTION_KEY
 OPENAI_API_KEY=$OPENAI_API_KEY
 GOOGLE_API_KEY=$GOOGLE_API_KEY
 GOOGLE_CSE_ID=$GOOGLE_CSE_ID

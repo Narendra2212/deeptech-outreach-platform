@@ -22,9 +22,10 @@ Three outcomes, kept distinct:
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Protocol, Sequence
+from typing import Protocol
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -98,9 +99,7 @@ class DispatchReport:
 
     @property
     def failed(self) -> int:
-        return sum(
-            1 for o in self.outcomes if o.status == DispatchStatus.FAILED_PRE_DISPATCH
-        )
+        return sum(1 for o in self.outcomes if o.status == DispatchStatus.FAILED_PRE_DISPATCH)
 
     @property
     def ambiguous(self) -> tuple[DispatchOutcome, ...]:
@@ -143,14 +142,13 @@ class OutreachDispatcher:
         becomes irreversible, and the cost of the extra check is one comparison.
         """
         if entry.dispatch_status != DispatchStatus.RESERVED:
-            raise ValueError(
-                f"Ledger {entry.id} is {entry.dispatch_status}, not reserved"
-            )
+            raise ValueError(f"Ledger {entry.id} is {entry.dispatch_status}, not reserved")
 
         message = await self.session.get(OutreachMessage, entry.message_id)
         if message is None:
             await self.controls.mark_failed(
-                entry, error_code="message_missing",
+                entry,
+                error_code="message_missing",
                 error_detail="The message row no longer exists",
             )
             return DispatchOutcome(
@@ -211,9 +209,7 @@ class OutreachDispatcher:
             )
         except Exception as exc:
             # An unexpected error after DISPATCHING cannot be assumed harmless.
-            await self.controls.mark_ambiguous(
-                entry, error_detail=f"Unexpected error: {exc}"
-            )
+            await self.controls.mark_ambiguous(entry, error_detail=f"Unexpected error: {exc}")
             logger.error(
                 "Unexpected dispatch error; recorded as ambiguous",
                 ledger_id=entry.id,
@@ -223,9 +219,7 @@ class OutreachDispatcher:
                 ledger_id=entry.id, status=DispatchStatus.AMBIGUOUS, error=str(exc)
             )
 
-        await self.controls.mark_dispatched(
-            entry, provider_message_id=receipt.provider_message_id
-        )
+        await self.controls.mark_dispatched(entry, provider_message_id=receipt.provider_message_id)
         return DispatchOutcome(
             ledger_id=entry.id,
             status=DispatchStatus.SENT,

@@ -287,9 +287,7 @@ async def reject_period(
     period = await _get_period(session, period_id)
 
     if not payload.reason or not payload.reason.strip():
-        raise HTTPException(
-            status_code=422, detail="A reason is required when rejecting a period"
-        )
+        raise HTTPException(status_code=422, detail="A reason is required when rejecting a period")
 
     await service.reject_period(period, actor=payload.actor, reason=payload.reason)
     await session.commit()
