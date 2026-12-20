@@ -77,8 +77,23 @@ playwright install chromium
 
 # Configure environment
 cp .env.example .env
-# Edit .env with your API keys
+# Edit .env with DATABASE_URL, REDIS_URL and SECRET_ENCRYPTION_KEY
 ```
+
+Only infrastructure settings belong in `.env`. API keys for OpenAI, Gmail and
+the search providers are entered in the interface instead (see
+[Operator interface](#operator-interface)), where they are stored encrypted.
+
+Generate the one key that must live in the environment:
+
+```bash
+python -c "from src.config.secrets import generate_master_key; print(generate_master_key())"
+# put the result in SECRET_ENCRYPTION_KEY
+```
+
+It is the master key that every stored credential is encrypted with, which is
+why it cannot itself be set from the interface. Changing it later orphans every
+stored credential and they must be re-entered.
 
 ### Database Setup
 
@@ -96,8 +111,9 @@ python -c "import asyncio; from src.database.connection import engine; from src.
 ### Running the Platform
 
 ```bash
-# Start dashboard API
+# Start dashboard API and interface
 uvicorn src.dashboard.backend.main:app --reload
+# then open http://127.0.0.1:8000/ui/
 
 # Or use CLI
 deeptech dashboard
@@ -251,22 +267,64 @@ deeptech_outreach_platform/
 ### Export
 - `GET /api/export/{type}?format=csv|excel|json`
 
+### Settings
+- `GET /api/settings/credentials` - Managed credentials with masked hints
+- `PUT /api/settings/credentials/{name}` - Set or replace a credential
+- `DELETE /api/settings/credentials/{name}` - Clear a credential
+- `GET /api/settings/readiness` - Which features have the credentials they need
+
+No endpoint returns a stored credential. `GET` gives the last four characters
+and whether a value is present, which identifies the key without disclosing it.
+
 ### Health
 - `GET /health` - Health check
 
-## Environment Variables
+## Operator interface
+
+Served by the API process at `/ui`. Static HTML and ES modules in
+`src/dashboard/frontend` — no build step and no `node_modules`.
+
+| View | What it does |
+|---|---|
+| Overview | What needs attention, and which features lack credentials |
+| Finance | Monthly figures, metrics, approval and rejection |
+| Fundraising | Rounds, pipeline stages, outreach drafts |
+| Grants | Discovered opportunities, ordered by what closes soonest |
+| Agents | Run a skill, review the draft, approve or reject |
+| Skills | Browse the 70 skills across 4 packs |
+| Settings | Enter credentials; see feature readiness |
+
+The page itself loads without an API key — you have to reach it in order to
+enter one — but every `/api` route it calls is still guarded.
+
+Money is rendered from the decimal strings the API returns and is never parsed
+to a JavaScript number, which would silently round it.
+
+## Configuration
+
+Infrastructure settings come from the environment. **Credentials are entered in
+Settings**, encrypted with `SECRET_ENCRYPTION_KEY` and stored in `app_secrets`.
+An environment variable of the same name still works as a fallback; a value set
+in the interface takes precedence, and clearing it restores the environment one.
+
+### Environment
 
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `DATABASE_URL` | PostgreSQL connection | `postgresql://postgres:postgres@localhost:5432/deeptech_outreach` |
 | `REDIS_URL` | Redis connection | `redis://localhost:6379/0` |
-| `API_KEY` | Shared secret required in `X-API-Key` header for all routes except `/health`. Unset = no auth (local dev only). | - |
-| `GOOGLE_API_KEY` | Google Custom Search API | - |
-| `GOOGLE_CSE_ID` | Google Custom Search Engine ID | - |
-| `BING_API_KEY` | Bing Search API | - |
-| `OPENAI_API_KEY` | OpenAI API for outreach generation | - |
+| `SECRET_ENCRYPTION_KEY` | Master key that every stored credential is encrypted with. Without it, Settings refuses writes. | - |
+| `API_KEY` | Shared secret required in `X-API-Key` header for all routes except `/health` and `/ui`. Unset = no auth (local dev only). | - |
 | `CELERY_BROKER_URL` | Celery message broker | `redis://localhost:6379/1` |
 | `PROXY_URL` | HTTP proxy (optional) | - |
+
+### Entered in Settings
+
+| Credential | Needed for |
+|---|---|
+| `OPENAI_API_KEY` | Agent drafting. Agents refuse to run without it rather than returning nothing |
+| `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`, `GMAIL_SENDER_ADDRESS` | Sending outreach. Drafting and approval work without them |
+| `GOOGLE_API_KEY` + `GOOGLE_CSE_ID`, or `BING_API_KEY`, or `SERPAPI_KEY` | Investor, grant and startup discovery. Any one provider is enough |
 
 ## Scheduled Tasks
 

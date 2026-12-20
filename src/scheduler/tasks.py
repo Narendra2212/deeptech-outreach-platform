@@ -69,7 +69,9 @@ class CrawlTasks:
                 contacts = result.scalars().all()
                 validator = EmailValidator()
                 emails = [c.email for c in contacts if c.email]
-                results = validator.batch_verify(emails)
+                # Awaited, not batch_verify(): this task already runs inside an
+                # event loop and asyncio.run() cannot nest.
+                results = await validator.batch_verify_async(emails)
                 for contact, verification in zip(contacts, results, strict=True):
                     contact.email_status = verification.status
                     contact.email_verified_at = datetime.utcnow()
@@ -149,6 +151,167 @@ class CrawlTasks:
         return asyncio.run(_run())
 
 
+class GrantTasks:
+    """Grant discovery and deadline tracking."""
+
+    @staticmethod
+    @shared_task(bind=True, max_retries=2)
+    def discover_grants(self, countries: list[str] | None = None):
+        """Crawl public funding portals and record what was found.
+
+        Runs weekly rather than daily: government portals publish on a slow
+        cycle, and crawling them nightly is impolite for no benefit.
+        """
+        logger.info("Starting grant discovery", countries=countries)
+        import asyncio
+
+        async def _run():
+            from src.grants import CrawlBudget, GrantDiscoveryService, RobotsCache
+            from src.utils.http import AsyncHTTPClient
+
+            settings = get_settings()
+
+            class _Fetcher:
+                async def fetch(self, url: str):
+                    async with AsyncHTTPClient(rate_limit=0.5) as client:
+                        html = await client.get_text(url)
+                        return (html, html) if html else None
+
+            async def _fetch_text(url: str) -> str:
+                async with AsyncHTTPClient(rate_limit=0.5) as client:
+                    return await client.get_text(url)
+
+            service = GrantDiscoveryService(
+                _Fetcher(),
+                robots=RobotsCache(
+                    user_agent=settings.user_agent, fetch_text=_fetch_text
+                ),
+                budget=CrawlBudget(
+                    min_interval_seconds=settings.crawl_delay
+                ),
+                respect_robots=settings.robotstxt_obey,
+            )
+            result = await service.discover(countries=countries)
+
+            return {
+                "grants": len(result.grants),
+                "pages_fetched": result.pages_fetched,
+                "robots_blocked": result.robots_blocked,
+                "needing_review": len(result.needing_review),
+                "errors": len(result.errors),
+            }
+
+        return asyncio.run(_run())
+
+    @staticmethod
+    @shared_task
+    def grant_deadline_report(trl_level: int | None = None):
+        """Report grants closing soon, ordered by what needs attention first.
+
+        Deliberately a report rather than an automated application: a grant
+        application is a multi-week commitment and nothing here should start one
+        without a person deciding to.
+        """
+        logger.info("Building grant deadline report")
+        import asyncio
+
+        async def _run():
+            from sqlalchemy import select
+
+            from src.grants import CompanyEligibility, Urgency, rank_grants
+            from src.grants.extraction import ExtractedGrant
+
+            async with AsyncSessionLocal() as db:
+                result = await db.execute(
+                    select(Opportunity).where(Opportunity.is_active)
+                )
+                opportunities = result.scalars().all()
+
+            grants = [
+                ExtractedGrant(
+                    name=o.name,
+                    source_url=o.website or "",
+                    country=o.country,
+                    funding_min=None,
+                    funding_max=None,
+                    deadline=o.application_closes,
+                    is_rolling=bool(o.is_rolling),
+                    sectors=tuple(o.sectors or ()),
+                )
+                for o in opportunities
+            ]
+
+            company = CompanyEligibility(
+                country="india",
+                sectors=("drone", "ai", "robotics", "aerospace"),
+                trl_level=trl_level,
+            )
+            ranked = rank_grants(grants, company)
+
+            urgent = [
+                r for r in ranked
+                if r.urgency in (Urgency.CRITICAL, Urgency.URGENT)
+            ]
+            return {
+                "assessed": len(ranked),
+                "urgent": len(urgent),
+                "names": [r.grant.name for r in urgent[:20]],
+            }
+
+        return asyncio.run(_run())
+
+
+class OutreachTasks:
+    """Outreach dispatch."""
+
+    @staticmethod
+    @shared_task(bind=True, max_retries=0)
+    def dispatch_reserved_sends(self, limit: int = 25):
+        """Deliver sends that a human has already approved and reserved.
+
+        ``max_retries=0`` is deliberate. Celery retrying this task would re-enter
+        dispatch for rows whose outcome is unknown, which is exactly how a
+        duplicate reaches an investor. Failures are recorded on the ledger and
+        resolved there, not by retrying.
+
+        Does nothing unless Gmail is configured, so an unconfigured deployment
+        cannot send.
+        """
+        logger.info("Starting outreach dispatch", limit=limit)
+        import asyncio
+
+        async def _run():
+            from src.integrations.gmail import (
+                GmailAuthError,
+                GmailClient,
+                GmailCredentials,
+                OutreachDispatcher,
+            )
+
+            try:
+                credentials = GmailCredentials.from_settings()
+            except GmailAuthError as exc:
+                logger.warning("Gmail not configured; dispatch skipped", reason=str(exc))
+                return {"skipped": True, "reason": str(exc)}
+
+            client = GmailClient(credentials)
+
+            async with AsyncSessionLocal() as db:
+                dispatcher = OutreachDispatcher(db, client)
+                report = await dispatcher.run(limit=limit)
+                await db.commit()
+
+            return {
+                "sent": report.sent,
+                "failed": report.failed,
+                # Each ambiguous row needs a human to confirm whether it
+                # arrived. Surfaced here so monitoring can alert on it.
+                "ambiguous": [o.ledger_id for o in report.ambiguous],
+            }
+
+        return asyncio.run(_run())
+
+
 # Celery Beat schedule
 # NOTE: @shared_task registers tasks under "<module>.<function_name>",
 # ignoring the wrapping `crawl_tasks` class used purely for namespacing here.
@@ -176,5 +339,21 @@ celery_app.conf.beat_schedule = {
     "ranking": {
         "task": "src.scheduler.tasks.generate_rankings",
         "schedule": crontab(hour=6, minute=0),
+    },
+    # Weekly, not daily: government portals publish on a slow cycle and
+    # crawling them nightly is impolite for no benefit.
+    "grant-discovery": {
+        "task": "src.scheduler.tasks.discover_grants",
+        "schedule": crontab(day_of_week=2, hour=3, minute=30),
+    },
+    "grant-deadline-report": {
+        "task": "src.scheduler.tasks.grant_deadline_report",
+        "schedule": crontab(hour=7, minute=0),
+    },
+    # Every 15 minutes during working hours only. Outreach that arrives at
+    # 03:00 reads as automated, which is the opposite of the intent.
+    "outreach-dispatch": {
+        "task": "src.scheduler.tasks.dispatch_reserved_sends",
+        "schedule": crontab(minute="*/15", hour="9-18", day_of_week="1-5"),
     },
 }

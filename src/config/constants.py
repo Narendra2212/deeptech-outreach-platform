@@ -101,6 +101,220 @@ class Priority(StrEnum):
     LOW = "low"
 
 
+class FinancialBasis(StrEnum):
+    """Whether a financial figure is recorded fact or a projection.
+
+    Mixing these is how a forecast ends up in an investor update presented as
+    an actual, so the distinction is stored per period and never inferred.
+    """
+
+    ACTUAL = "actual"
+    FORECAST = "forecast"
+    ASSUMPTION = "assumption"
+
+
+class ReviewStatus(StrEnum):
+    """Approval state for a financial record.
+
+    Only APPROVED records may be used in an external representation such as an
+    investor update, board report or data-room document.
+    """
+
+    DRAFT = "draft"
+    UNDER_REVIEW = "under_review"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+
+
+class StakeholderType(StrEnum):
+    """Cap-table holder classes.
+
+    ``POOL`` is the unallocated option pool and is treated separately by the
+    round model, so it must not be recorded as common stock.
+    """
+
+    COMMON = "common"
+    PREFERRED = "preferred"
+    POOL = "pool"
+    ADVISOR = "advisor"
+    SAFE = "safe"
+
+
+class RoundStatus(StrEnum):
+    """Lifecycle of a fundraising round.
+
+    Ported from outreachr ``rounds.status``.
+    """
+
+    PLANNING = "planning"
+    ACTIVE = "active"
+    PAUSED = "paused"
+    CLOSED = "closed"
+
+
+class TargetStage(StrEnum):
+    """Investor pipeline stage.
+
+    Ported verbatim from outreachr ``targets.stage``. The ordering is
+    meaningful: :data:`TARGET_STAGE_ORDER` uses it to distinguish advancement
+    from regression.
+    """
+
+    RESEARCH = "research"
+    QUALIFIED = "qualified"
+    INTRO_REQUESTED = "intro_requested"
+    READY_TO_CONTACT = "ready_to_contact"
+    CONTACTED = "contacted"
+    MEETING = "meeting"
+    DILIGENCE = "diligence"
+    PARTNER_MEETING = "partner_meeting"
+    TERM_SHEET = "term_sheet"
+    PASSED = "passed"
+    COMMITTED = "committed"
+
+
+#: Pipeline progression order. ``PASSED`` and ``COMMITTED`` are terminal and sit
+#: outside the ladder, so they are not assigned a rank.
+TARGET_STAGE_ORDER: tuple[TargetStage, ...] = (
+    TargetStage.RESEARCH,
+    TargetStage.QUALIFIED,
+    TargetStage.INTRO_REQUESTED,
+    TargetStage.READY_TO_CONTACT,
+    TargetStage.CONTACTED,
+    TargetStage.MEETING,
+    TargetStage.DILIGENCE,
+    TargetStage.PARTNER_MEETING,
+    TargetStage.TERM_SHEET,
+)
+
+#: Stages from which no further progression is expected.
+TERMINAL_TARGET_STAGES: frozenset[TargetStage] = frozenset(
+    {TargetStage.PASSED, TargetStage.COMMITTED}
+)
+
+
+class MessageState(StrEnum):
+    """Outreach message state machine.
+
+    Ported from outreachr ``messages.state``. ``FAILED_SAFE`` means a send was
+    abandoned before dispatch in a way that guarantees nothing left the system.
+    """
+
+    DRAFT = "draft"
+    APPROVED = "approved"
+    RESERVED = "reserved"
+    SENT = "sent"
+    FAILED_SAFE = "failed_safe"
+    CANCELLED = "cancelled"
+
+
+class ApprovalStatus(StrEnum):
+    """State of a human approval for one message.
+
+    An approval is bound to a content hash. Editing the message revokes it.
+    """
+
+    ACTIVE = "active"
+    USED = "used"
+    REVOKED = "revoked"
+    EXPIRED = "expired"
+
+
+class SuppressionScope(StrEnum):
+    """What a suppression entry blocks."""
+
+    GLOBAL = "global"
+    EMAIL = "email"
+    DOMAIN = "domain"
+    PERSON = "person"
+    FIRM = "firm"
+
+
+class SuppressionSource(StrEnum):
+    """Why a suppression exists."""
+
+    FOUNDER = "founder"
+    UNSUBSCRIBE = "unsubscribe"
+    BOUNCE = "bounce"
+    COMPLAINT = "complaint"
+    POLICY = "policy"
+    IMPORT = "import"
+
+
+class DispatchStatus(StrEnum):
+    """Send-ledger dispatch state.
+
+    ``AMBIGUOUS`` records a dispatch whose outcome could not be confirmed. It is
+    deliberately distinct from ``SENT`` and ``FAILED_PRE_DISPATCH``: treating an
+    unconfirmed send as failed risks sending twice.
+    """
+
+    RESERVED = "reserved"
+    DISPATCHING = "dispatching"
+    SENT = "sent"
+    AMBIGUOUS = "ambiguous"
+    FAILED_PRE_DISPATCH = "failed_pre_dispatch"
+
+
+class ClaimStatus(StrEnum):
+    """Verification state of an evidence-backed claim."""
+
+    ASSERTED = "asserted"
+    VERIFIED = "verified"
+    DISPUTED = "disputed"
+    STALE = "stale"
+
+
+class RedistributionStatus(StrEnum):
+    """Whether sourced material may be redistributed.
+
+    Carried so enrichment output can be filtered before it reaches anything
+    user-facing or shared.
+    """
+
+    ALLOWED = "allowed"
+    ATTRIBUTION_REQUIRED = "attribution_required"
+    UNKNOWN = "unknown"
+    PROHIBITED = "prohibited"
+
+
+class MeetingStatus(StrEnum):
+    """Investor meeting state."""
+
+    TENTATIVE = "tentative"
+    CONFIRMED = "confirmed"
+    CANCELLED = "cancelled"
+
+
+class TaskStatus(StrEnum):
+    """Fundraising task state."""
+
+    OPEN = "open"
+    DONE = "done"
+    CANCELLED = "cancelled"
+
+
+class CommitmentStatus(StrEnum):
+    """Soft-circle and commitment tracking."""
+
+    SOFT_CIRCLED = "soft_circled"
+    VERBAL = "verbal"
+    SIGNED = "signed"
+    WIRED = "wired"
+    WITHDRAWN = "withdrawn"
+
+
+class FinancialAuditAction(StrEnum):
+    """Mutations recorded in the immutable financial audit trail."""
+
+    CREATED = "created"
+    UPDATED = "updated"
+    SUBMITTED_FOR_REVIEW = "submitted_for_review"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    DELETED = "deleted"
+
+
 # Target countries
 TARGET_COUNTRIES: frozenset[str] = frozenset(
     {

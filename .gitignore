@@ -76,5 +76,12 @@ playwright/.auth/
 # Redis
 dump.rdb
 
-# Vendored third-party reference projects (not part of this codebase)
+# Upstream integration sources (development/inspection only, never shipped)
+.upstream/
+
+# Vendored third-party reference projects (not part of this codebase).
+# Restored deliberately: this tree contains GPL-3.0 (erpnext), AGPL-3.0 plus a
+# commercial licence (metabase) and Sustainable Use Licence (n8n) source.
+# Committing it into this MIT-licensed repository would breach those terms.
+# See docs/upstream/LICENCE_COMPLIANCE.md before changing this line.
 deeptech-outreach-platform-main/

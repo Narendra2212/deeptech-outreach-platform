@@ -32,6 +32,12 @@ dependencies = [
     "aiohttp>=3.9.0",
     "httpx>=0.25.0",
 
+    # Document intelligence and advanced extraction. Upstream components used as
+    # pinned dependencies rather than vendored; see
+    # docs/upstream/UPSTREAM_COMPONENTS.md. Both pull large trees (PyTorch,
+    # Playwright browsers), so the adapters import them lazily.
+    "docling>=2.0.0",
+    "crawl4ai>=0.4.0",
     # Data Processing
     "pandas>=2.1.0",
     "polars>=0.20.0",
@@ -163,7 +169,10 @@ extend-immutable-calls = [
 
 [tool.pytest.ini_options]
 minversion = "7.0"
-addopts = "-ra -q --strict-markers --cov=src --cov-report=term-missing"
+# `slow` is deselected by default: those tests crawl the live internet, so a
+# plain `pytest` run would hang on network I/O rather than report a result.
+# Run them deliberately with `pytest -m slow`.
+addopts = "-ra -q --strict-markers --cov=src --cov-report=term-missing -m 'not slow'"
 testpaths = ["tests"]
 asyncio_mode = "auto"
 markers = [

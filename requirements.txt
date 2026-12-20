@@ -74,3 +74,14 @@ pytest>=7.4.0
 pytest-asyncio>=0.21.0
 pytest-cov>=4.1.0
 factory-boy>=3.3.0
+# Async SQLite driver, used to exercise the financial service against a real
+# database in unit tests instead of mocking the session.
+aiosqlite>=0.19.0
+
+# Document intelligence and advanced extraction (upstream pinned dependencies,
+# not vendored; see docs/upstream/UPSTREAM_COMPONENTS.md).
+# Both pull large trees (PyTorch, Playwright browsers); the adapters in
+# src/documents/ and src/crawler/adapters/ import them lazily so the app starts
+# without them.
+docling>=2.0.0
+crawl4ai>=0.4.0

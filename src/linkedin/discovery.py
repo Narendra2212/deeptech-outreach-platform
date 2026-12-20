@@ -1,17 +1,33 @@
-"""LinkedIn public profile discovery."""
+"""LinkedIn public profile discovery.
+
+.. deprecated::
+    Use :mod:`src.integrations.linkedin` instead.
+
+This module previously fetched ``linkedin.com`` profile pages directly, parsed
+them with BeautifulSoup, and harvested any email address found in the markup.
+That breaches LinkedIn's User Agreement, which prohibits automated access to its
+pages, and produced contact details with no usable provenance.
+
+The page-fetching path has been removed rather than deprecated in place: leaving
+it available would have meant a single call site could still breach the terms.
+Discovery now returns identities assembled from search-engine metadata, which is
+the search provider's index rather than LinkedIn's content.
+"""
 
 from typing import Any
 
-from bs4 import BeautifulSoup
-
-from src.utils.http import AsyncHTTPClient
 from src.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
 
 class LinkedInDiscovery:
-    """Discovers public LinkedIn profiles and company pages."""
+    """Discovers public LinkedIn identities via search-engine metadata.
+
+    Retained as a thin wrapper so existing callers keep working. New code should
+    use :class:`src.integrations.linkedin.LinkedInSearchService` directly, which
+    returns typed references with provenance.
+    """
 
     BASE_URL = "https://www.linkedin.com"
 
@@ -21,10 +37,18 @@ class LinkedInDiscovery:
         role: str | None = None,
         industry: str | None = None,
     ) -> list[dict[str, Any]]:
-        """Search for public LinkedIn profiles via Google."""
+        """Find public LinkedIn identities.
+
+        Returns name, role and URL taken from search results. **No email
+        address is returned**: harvesting one from LinkedIn would breach the
+        terms. Source contact details through
+        :mod:`src.investors.enrichment`, which records whether an address was
+        published or inferred.
+        """
+        from src.integrations.linkedin import parse_linkedin_reference
         from src.search_engines.manager import SearchEngineManager
 
-        query_parts = ["site:linkedin.com"]
+        query_parts = ["site:linkedin.com/in"]
         if company:
             query_parts.append(f'"{company}"')
         if role:
@@ -32,53 +56,38 @@ class LinkedInDiscovery:
         if industry:
             query_parts.append(industry)
 
-        query = " ".join(query_parts)
+        results = await SearchEngineManager().search(
+            " ".join(query_parts), num_results=20
+        )
 
-        search_manager = SearchEngineManager()
-        results = await search_manager.search(query, num_results=20)
-
-        profiles = []
+        profiles: list[dict[str, Any]] = []
         for result in results:
-            if "linkedin.com/in/" in result.url or "linkedin.com/company/" in result.url:
-                profile = await self._parse_profile(result.url, result.title)
-                if profile:
-                    profiles.append(profile)
+            reference = parse_linkedin_reference(
+                url=getattr(result, "url", "") or "",
+                title=getattr(result, "title", "") or "",
+                discovered_via="search",
+            )
+            if reference is None:
+                continue
 
-        return profiles
-
-    async def _parse_profile(self, url: str, title: str) -> dict[str, Any] | None:
-        """Parse public LinkedIn profile."""
-        try:
-            async with AsyncHTTPClient(rate_limit=0.3) as client:
-                html = await client.get_text(url)
-                soup = BeautifulSoup(html, "html.parser")
-
-                # Extract name and role from title
-                name = title.split(" | ")[0] if " | " in title else title
-                role = None
-                if " - " in title:
-                    role = title.split(" - ")[1].split(" | ")[0]
-
-                # Extract public email if available
-                email = None
-                text = soup.get_text()
-                import re
-
-                emails = re.findall(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", text)
-                if emails:
-                    email = emails[0]
-
-                return {
-                    "name": name[:300],
-                    "role": role[:200] if role else None,
-                    "company": None,
-                    "linkedin_url": url,
-                    "email": email,
-                    "source": "linkedin_public",
+            profiles.append(
+                {
+                    "name": (reference.display_name or "")[:300] or None,
+                    "role": (reference.headline or "")[:200] or None,
+                    "company": company,
+                    "linkedin_url": reference.url,
+                    # Deliberately absent. See the module docstring.
+                    "email": None,
+                    "source": "search_engine_metadata",
                 }
-        except Exception as e:
-            logger.debug("Failed to parse LinkedIn profile", url=url, error=str(e))
-            return None
+            )
+
+        logger.info(
+            "LinkedIn identities discovered",
+            company=company,
+            count=len(profiles),
+        )
+        return profiles
 
     async def discover_company_people(self, company_name: str) -> list[dict[str, Any]]:
         """Discover people at a company via public search."""
