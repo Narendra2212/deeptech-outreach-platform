@@ -115,6 +115,44 @@ def test_requirements_and_pyproject_agree_on_docling():
     assert "docling" not in body
 
 
+def _requirement_names() -> set[str]:
+    names = set()
+    for line in REQUIREMENTS.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            names.add(_base_name(line))
+    return names
+
+
+def _base_name(spec: str) -> str:
+    for separator in (">=", "==", "[", ">", "<", "~", "!"):
+        spec = spec.split(separator)[0]
+    return spec.strip().lower().replace("_", "-")
+
+
+def test_nothing_is_in_requirements_but_missing_from_pyproject():
+    """CI installs with `pip install -e ".[dev]"`, which never reads requirements.txt.
+
+    A package listed only in requirements.txt is therefore present on a
+    developer machine and absent in CI. That is how `aiosqlite` -- the driver
+    almost every unit test needs -- went missing in CI while the suite passed
+    locally, and the resulting failure says nothing about the real cause.
+    """
+    declared = {_base_name(d) for d in _pyproject()["project"]["dependencies"]}
+    optional = {
+        _base_name(d)
+        for group in _pyproject()["project"]["optional-dependencies"].values()
+        for d in group
+    }
+
+    missing = sorted(_requirement_names() - declared - optional)
+
+    assert missing == [], (
+        f"declared in requirements.txt but not pyproject.toml: {missing}. "
+        "CI installs from pyproject, so these would be absent there."
+    )
+
+
 # -- credential plumbing ---------------------------------------------------
 
 
