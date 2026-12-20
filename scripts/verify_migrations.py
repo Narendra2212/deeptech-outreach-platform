@@ -54,6 +54,7 @@ MIGRATED = (
     "diligence_requests",
     "commitments",
     "fundraising_tasks",
+    "app_secrets",
 )
 
 

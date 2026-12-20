@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Aerora Dynamics — DeepTech Outreach Platform</title>
+  <link rel="stylesheet" href="/ui/css/app.css" />
+</head>
+<body>
+  <!-- Gate: the API requires X-API-Key, so the key is collected before
+       anything else loads. Held in sessionStorage rather than localStorage so
+       it does not survive the browser closing. -->
+  <div id="gate" class="gate" hidden>
+    <form id="gate-form" class="gate-card">
+      <h1>Aerora Dynamics</h1>
+      <p class="muted">DeepTech Outreach Platform</p>
+      <label for="gate-key">API key</label>
+      <input id="gate-key" type="password" autocomplete="off"
+             placeholder="X-API-Key" />
+      <p class="hint">
+        Set <code>API_KEY</code> on the server. If it is unset, leave this
+        blank and continue.
+      </p>
+      <button type="submit" class="primary">Continue</button>
+      <p id="gate-error" class="error" hidden></p>
+    </form>
+  </div>
+
+  <div id="shell" hidden>
+    <header class="topbar">
+      <div class="brand">
+        <strong>Aerora Dynamics</strong>
+        <span class="muted">Outreach Platform</span>
+      </div>
+      <div class="topbar-right">
+        <span id="readiness-pill" class="pill" title="Feature readiness"></span>
+        <button id="sign-out" class="link">Sign out</button>
+      </div>
+    </header>
+
+    <nav class="tabs" id="tabs">
+      <a href="#/overview" data-view="overview">Overview</a>
+      <a href="#/finance" data-view="finance">Finance</a>
+      <a href="#/fundraising" data-view="fundraising">Fundraising</a>
+      <a href="#/grants" data-view="grants">Grants</a>
+      <a href="#/agents" data-view="agents">Agents</a>
+      <a href="#/skills" data-view="skills">Skills</a>
+      <a href="#/settings" data-view="settings">Settings</a>
+    </nav>
+
+    <main id="view" class="view" aria-live="polite"></main>
+
+    <footer class="footer muted">
+      <span id="footer-note"></span>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script type="module" src="/ui/js/app.js"></script>
+</body>
+</html>

@@ -1,7 +1,7 @@
 ﻿# Implementation Status
 
 Aerora Dynamics Private Limited â€” DeepTech Outreach Platform
-Branch: `feat/upstream-integration` Â· Updated: **2026-12-19**
+Branch: `feat/upstream-integration` Â· Updated: **2026-12-20**
 
 This file records what is actually built and verified. Cloning or inspecting an
 upstream repository is not integration and is never reported as such here.
@@ -12,7 +12,7 @@ upstream repository is not integration and is never reported as such here.
 |---|---|
 | 1. Clone, inspect and licence-audit 7 upstream repositories | âœ… **Complete** |
 | 2. Integrate Outreachr fundraising workflow logic | âœ… **Complete** â€” pipeline, evidence, send controls |
-| 3. Integrate IR Kit financial and IR implementations | ðŸŸ¡ **Partial** â€” all maths done; investor updates and board reporting not built |
+| 3. Integrate IR Kit financial and IR implementations | âœ… **Complete** â€” metrics, monthly close, investor updates, data-room audit, 11 IR prompt skills |
 | 4. Import Fundraising OS and VC Fundraising skill packs | âœ… **Complete** â€” both imported and registered |
 | 5. Import Crewm8 CFO skills, integrate CFO services | âœ… **Complete** â€” 36 skills, registry, CFO agent |
 | 6. Integrate Docling | ðŸŸ¡ **Adapter complete, library not installable here** (needs ~3 GB) |
@@ -25,12 +25,13 @@ upstream repository is not integration and is never reported as such here.
 
 | | |
 |---|---|
-| Tests | 0 runnable â†’ **600 passing** (584 unit, 16 integration) |
-| API routes | app unimportable â†’ **50** |
-| Database tables | 10 â†’ **32** |
-| Alembic migrations | 0 â†’ **3** (linear, single head `20261219_03`) |
-| Skill packs / skills | 0 â†’ **3 packs, 59 skills** |
-| Python modules under `src/` | 65 â†’ **91** |
+| Tests | 0 runnable â†’ **650 passing** (634 unit, 16 integration) |
+| API routes | app unimportable â†’ **51** |
+| Database tables | 10 â†’ **33** |
+| Alembic migrations | 0 â†’ **4** (linear, single head `20261220_04`) |
+| Skill packs / skills | 0 â†’ **4 packs, 70 skills** |
+| Python modules under `src/` | 65 â†’ **108** |
+| Operator interface | none â†’ **11 files**, 7 views at `/ui` |
 
 ## Delivered
 
@@ -200,14 +201,60 @@ listicle-shaped titles are now rejected, names derive from the site rather than
 a headline, and websites normalise to the root. Queries build from the requested
 sectors instead of the hardcoded "2024 2025" that had already gone stale.
 
+### 11. Operator interface and credential configuration
+
+**There was no UI.** `src/dashboard/` held a FastAPI application and nothing
+else: no HTML, no `package.json`, no static directory. Fifty-one JSON endpoints
+with no way to reach them except `curl`.
+
+Built as static HTML and vanilla ES modules served by the API process at `/ui`
+â€” no build step, no `node_modules`, no bundler. Eleven files for seven views:
+Overview, Finance, Fundraising, Grants, Agents, Skills and Settings. React with
+Vite was considered and rejected: it adds a dependency tree and a build artifact
+to a Python deployment for a page that fetches JSON and renders tables. IR Kit
+upstream uses vanilla ES modules, which is also where the metric formatters came
+from.
+
+Money is rendered straight from the decimal strings the API returns and is never
+parsed to a JavaScript number. Thousands separators are inserted by string
+manipulation for exactly that reason: `Intl.NumberFormat` needs a `Number`, and
+`Number` is IEEE-754.
+
+**Credentials are now configurable from the interface** rather than requiring
+shell access to edit environment variables on a deployed host:
+
+| Piece | What it does |
+|---|---|
+| `src/config/secrets.py` | Envelope encryption. One master key in the environment; every other credential encrypted with it |
+| `app_secrets` table (migration `20261220_04`) | Stores ciphertext and a masked hint, never plaintext |
+| `routers/settings.py` | Write-only API. `PUT` sets, `DELETE` clears, `GET` returns a masked hint and never a value |
+| `apply_stored_credentials()` | Updates the live `Settings` object so a saved key takes effect without a restart |
+| `/api/settings/readiness` | Reports which features have the credentials they need, so the UI disables what would fail |
+
+The write-only design is the point: there is no endpoint that returns a stored
+credential, so a compromised session cannot read out what it did not already
+know. The hint shows the last four characters, which identifies *which* key is
+configured without disclosing it; values of eight characters or fewer are masked
+entirely, because showing four of eight discloses half.
+
+Nine credentials are managed (OpenAI, four Gmail OAuth values, Google CSE pair,
+Bing, SerpAPI). The list is an allow-list: a name outside it is rejected with a
+404 rather than written, so the endpoint cannot become a way to insert arbitrary
+rows.
+
+Verified against a live server on PostgreSQL 16.4: the page loads without an API
+key, `/api` does not, a saved credential returns a masked hint, the plaintext
+appears nowhere in any response, the database row holds Fernet ciphertext, and
+deleting restores the environment value rather than blanking it.
+
 ## Blockers and gaps
 
 ### Migrations â€” RESOLVED, verified on PostgreSQL 16.4
 
 `scripts/verify_migrations.py` runs the documented production path against a
 live cluster: `create_all` for the ten pre-existing tables, then the full chain.
-Upgrade to head, downgrade to base and re-upgrade all complete cleanly â€” 33
-tables, 22 enum types, 170 indexes, money columns confirmed `numeric(20,2)` from
+Upgrade to head, downgrade to base and re-upgrade all complete cleanly â€” 34
+tables, 22 enum types, 174 indexes, money columns confirmed `numeric(20,2)` from
 `information_schema`, zero float columns.
 
 The downgrade is the part worth noting: a migration that cannot be reversed is a
@@ -225,14 +272,6 @@ needs more. The adapter ships tested against its validation and provenance
 logic, with the library path unexercised. `DoclingAdapter.is_available()`
 returns `False` here and reports that rather than raising.
 
-### Migrations compiled, never executed
-
-No PostgreSQL service and no Docker in this environment. All three revisions
-were validated with `alembic upgrade head --sql`, which confirms they compile to
-valid DDL (23 tables, 17 enum types, 97 indexes, zero DOUBLE PRECISION). That is
-a real check but **not** the same as applying them. They must be run against a
-live database before deployment.
-
 ### Pre-existing schema is outside Alembic
 
 The ten original tables are still created by `Base.metadata.create_all()` at
@@ -243,76 +282,106 @@ against real PostgreSQL and `create_all` then removed from the lifespan handler.
 
 ### No Aerora data loaded
 
-Every new table is empty. There is no importer and no stored opening-cash
-record, so `opening_cash` must be supplied per request.
+Every new table is empty. `src/imports/financials.py` exists so real figures can
+be loaded from CSV, and it writes `DRAFT` only, so nothing auto-approves. No
+demo or synthetic data was imported: it would poison the audit trail the
+approval system protects, and there is no way to tell a fabricated figure from a
+real one once it is in the table.
 
 ### No live model call
 
-`OpenAIModel` is written and wired, but no `OPENAI_API_KEY` is set here, so
-`complete()` is unexercised (`providers.py` at 64% coverage). Mocking the SDK
-internals would test the mock.
+`OpenAIModel` is written and wired, but no `OPENAI_API_KEY` has been supplied,
+so `complete()` is unexercised. Mocking the SDK internals would test the mock.
+The key can now be entered in Settings without a redeploy, so this is a
+five-minute check once a key exists.
 
-### Vendored reference tree â€” needs your decision
+### Master key must be set before credentials can be stored
 
-`deeptech-outreach-platform-main/` still holds ~1.2 GB including GPL-3.0
-(erpnext), AGPL-3.0 plus commercial (metabase) and Sustainable Use Licence
-(n8n) source. The `.gitignore` rule preventing its commit was restored, but the
-directory remains in the working tree. See `docs/upstream/LICENCE_COMPLIANCE.md`.
+`SECRET_ENCRYPTION_KEY` is the one value that cannot be configured from the
+interface, because it is what protects everything on it. Without it the Settings
+page renders, explains itself and refuses writes with a 503 rather than failing
+obscurely. Generate one with:
+
+```bash
+python -c "from src.config.secrets import generate_master_key; print(generate_master_key())"
+```
+
+Changing it afterwards makes every stored credential undecryptable. They are
+skipped with a warning rather than taking startup down, but must be re-entered.
 
 ### `datetime.utcnow()` deprecation
 
-`TimestampMixin` still uses it, producing most of the ~420 warnings per run. It
+`TimestampMixin` still uses it, producing most of the ~730 warnings per run. It
 is scheduled for removal in a future Python. New code avoids it; changing the
-mixin alters the default for every table, so it was left alone.
+mixin alters the default for every table, so it was left for a deliberate
+migration.
 
 ## Not delivered
 
-- **No live language model call.** `OpenAIModel` is wired but no API key is
-  configured, so no agent has run against a real model.
-- **No Aerora data loaded.** `src/imports/` exists so real figures can be loaded
-  from CSV. No demo data was imported; doing so would poison the audit trail.
+- **No live language model call.** `OpenAIModel` is wired but no API key has been
+  supplied, so no agent has run against a real model.
+- **No Aerora data loaded.** The importer exists; no real figures have gone
+  through it.
+- **Docling library not installed.** The adapter is written and tested for its
+  validation and provenance logic; the library path is unexercised.
 - **No create/update endpoints for meetings, diligence and tasks.** Reads exist;
   writes go through the importer or directly.
-- **Production operational surround.** Secrets management, per-caller
-  authentication, log aggregation, error tracking and alerting are all absent.
-  See `docs/DEPLOYMENT_READINESS.md` Â§1 and Â§4.
-- **No deployment-readiness report** (step 10).
-- **`src/integrations/gmail/`, `src/integrations/linkedin/`, `src/imports/`,
-  `src/ai_engine/skills/investor_relations/`** do not exist. Deliberately not
-  created as empty scaffolding, which the brief forbids.
-- **IR Kit's IR half**: monthly close workflow, investor update composition,
-  board reporting, data-room checklists. `prompts/` and `bin/` not adopted.
-- **No fundraising agent.** Only the CFO pack has one.
+- **Credential rotation.** Replacing `SECRET_ENCRYPTION_KEY` orphans every
+  stored credential. There is no re-encryption path.
+- **Per-caller authentication.** One shared `X-API-Key` covers reading figures,
+  approving them, authorising outreach and replacing the Gmail token. See
+  `docs/DEPLOYMENT_READINESS.md` Â§1.2.
+- **Baseline migration for the ten pre-existing tables.** `create_all` still
+  runs at startup. See Â§1.3.
+- **Operational surround.** Log aggregation, error tracking, alerting and rate
+  limiting are all absent. See Â§4.
 - **No dependency/security audit** beyond licence verification.
+- **No browser test automation.** The UI is checked by asserting that every
+  referenced asset exists, every tab has a view, and every API path it calls is
+  a real route, plus one manual run against a live server. There is no
+  Playwright or Selenium suite driving the page.
 
 ## Regression results
 
 ```
-python -m pytest tests/unit
-584 passed, 17 skipped, 2 deselected (600 with DATABASE_URL set)
+DATABASE_URL=postgresql://... python -m pytest tests
+650 passed, 1 skipped, 2 deselected
 
-The 17 skips are the integration suite without DATABASE_URL set, plus the
-Crawl4AI missing-dependency path. The 2 deselected are the live-internet
-crawler tests, which need -m slow.
+Without DATABASE_URL: 634 passed, 17 skipped â€” the 16 integration tests skip
+rather than failing. The remaining skip is the Crawl4AI missing-dependency
+path. The 2 deselected are the live-internet crawler tests, which need -m slow.
 ```
+
+Collected per file (`pytest --collect-only`):
 
 | Suite | Tests |
 |---|---|
+| `test_grants.py` | 71 |
 | `test_finance_metrics.py` | 41 |
-| `test_finance_models.py` | 19 |
-| `test_finance_service.py` | 23 |
-| `test_finance_api.py` | 21 |
-| `test_skill_registry.py` | 27 |
-| `test_skills_api.py` | 13 |
-| `test_skill_context.py` | 14 |
-| `test_cfo_agent.py` | 21 |
-| `test_agents_api.py` | 21 |
-| `test_outreach_sending.py` | 25 |
-| `test_investor_pipeline.py` | 20 |
-| `test_investor_research.py` | 29 |
 | `test_document_and_crawler_adapters.py` | 40 (1 skipped) |
+| `test_secrets.py` | 37 |
+| `test_cli_and_startups.py` | 34 |
+| `test_finance_reporting.py` | 29 |
+| `test_investor_research.py` | 29 |
+| `test_skill_registry.py` | 27 |
+| `test_fundraising_agents.py` | 26 |
 | `test_fundraising_api.py` | 26 |
-| Pre-existing, revived | 18 |
+| `test_linkedin_policy.py` | 25 |
+| `test_outreach_sending.py` | 25 |
+| `test_imports.py` | 25 |
+| `test_finance_service.py` | 23 |
+| `test_agents_api.py` | 21 |
+| `test_cfo_agent.py` | 21 |
+| `test_finance_api.py` | 21 |
+| `test_investor_pipeline.py` | 20 |
+| `test_finance_models.py` | 19 |
+| `test_gmail_dispatch.py` | 17 |
+| `test_skill_context.py` | 14 |
+| `test_skills_api.py` | 13 |
+| `test_ui_serving.py` | 13 |
+| `test_validators.py` | 11 |
+| Pre-existing, revived (`test_ai_ranker`, `test_email_verification`) | 7 |
+| Integration (`test_api`, `test_end_to_end`, `test_crawler`) | 5 / 11 / 2 |
 
 One pre-existing test was made deterministic: `test_valid_email_syntax` depended
 on a live DNS MX lookup and failed intermittently under load while passing in
@@ -320,12 +389,21 @@ isolation. It now stubs `_check_mx`.
 
 ## Recommended next steps
 
-1. Run all three migrations against real PostgreSQL, then generate a baseline
-   for the pre-existing tables and remove `create_all` from startup.
-2. Resolve the vendored tree and free disk, then install Docling.
-3. One live `OPENAI_API_KEY` call to confirm the provider adapter.
-4. Load Aerora's financial and investor data through a real importer.
-5. Gmail OAuth plus a dispatch worker, so a reserved send can actually be
-   delivered under the existing approval and suppression guards.
-6. Integration tests against the Docker compose stack, then the readiness review.
+1. Generate `SECRET_ENCRYPTION_KEY` and set it in the deployment environment,
+   then enter the OpenAI key at `/ui/#/settings` and run one agent to confirm
+   the provider adapter.
+2. Generate a baseline migration for the ten pre-existing tables with
+   `--autogenerate` against real PostgreSQL, verify it, then remove
+   `create_all` from the lifespan handler.
+3. Build a container image from `requirements.txt` in a clean virtualenv and
+   install Docling there; run the adapter against real PDFs and spreadsheets.
+4. Load Aerora's financial and cap-table data through `src/imports/`, dry run
+   first, then approve the periods deliberately.
+5. Enter the four Gmail OAuth values in Settings and schedule the dispatch
+   worker, so a reserved send can be delivered under the existing approval and
+   suppression guards. Dispatch one test message to an internal address first.
+6. Replace the shared API key with per-caller identity, separating read,
+   financial-approval, outreach-approval and credential-write rights.
+7. Add log aggregation, error tracking and the ambiguous-send alert, then a
+   staging soak and re-review.
 

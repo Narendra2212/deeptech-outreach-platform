@@ -738,6 +738,42 @@ class SafeInstrument(Base, TimestampMixin):
         }
 
 
+class AppSecret(Base):
+    """An encrypted credential, configurable from the interface.
+
+    Only ciphertext and a masked hint are stored. The plaintext is recoverable
+    solely with ``SECRET_ENCRYPTION_KEY`` from the environment, so a database
+    dump alone does not disclose credentials.
+
+    There is deliberately no relationship to a user or role: access control is
+    the API layer's job, and adding a nullable owner here would imply a
+    per-secret permission model that does not exist yet.
+    """
+
+    __tablename__ = "app_secrets"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+
+    #: Must be a name in :data:`src.config.secrets.MANAGED_SECRETS`.
+    name: Mapped[str] = mapped_column(
+        String(100), nullable=False, unique=True, index=True
+    )
+
+    ciphertext: Mapped[str] = mapped_column(Text, nullable=False)
+
+    #: Last four characters, for confirming which key is configured.
+    hint: Mapped[str | None] = mapped_column(String(50), nullable=True)
+
+    updated_by: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint("name", name="uq_app_secret_name"),
+    )
+
+
 class AgentRun(Base):
     """A record of one skill executed by an agent.
 

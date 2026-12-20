@@ -13,15 +13,31 @@ inferred — every claim names how it was checked.
 
 ## 1. Blockers
 
-### 1.1 No secrets management — blocker
+### 1.1 No secrets management — blocker, partially mitigated
 
-Credentials are read from environment variables via `pydantic-settings`. There
-is no vault integration, no rotation, and no audit of who read a secret. The
-platform now holds four Gmail OAuth values, an OpenAI key and database
-credentials.
+Credentials are now configured from the interface and stored encrypted
+(`src/config/secrets.py`, table `app_secrets`, Settings view). One master key,
+`SECRET_ENCRYPTION_KEY`, stays in the environment; every other credential is
+encrypted with it. No read path returns a plaintext value: the API exposes a
+masked hint showing the last four characters, which is enough to confirm which
+key is configured. Each write records who made it.
 
-A leaked `GMAIL_REFRESH_TOKEN` lets an attacker send mail as the founder to
-investors. That is a reputational event, not just a security one.
+That removes shell access from the configuration loop and keeps credentials out
+of API responses and logs. It is not a secrets manager:
+
+- The master key is still an environment variable. Anyone holding both the
+  database and that key holds every credential.
+- There is no rotation. Changing the master key makes every stored credential
+  undecryptable; `as_environment()` skips such rows with a warning rather than
+  failing startup, but they must be re-entered by hand.
+- There is no audit of who *read* a secret, only who wrote it.
+- `apply_stored_credentials()` injects values into `os.environ` so existing
+  consumers keep reading configuration unchanged. Child processes therefore
+  inherit them — the same exposure as configuring them as environment variables
+  in the first place, but worth knowing.
+
+A leaked `GMAIL_REFRESH_TOKEN` still lets an attacker send mail as the founder
+to investors. That is a reputational event, not just a security one.
 
 **Required:** AWS Secrets Manager or equivalent, with rotation. `.env` files
 must not reach a deployed host.
@@ -31,12 +47,23 @@ must not reach a deployed host.
 `src/dashboard/backend/main.py` guards every route except `/health` with one
 `X-API-Key`. There are no users, no roles, and no per-caller revocation.
 
-The API can approve financial periods, approve outreach, and reserve sends.
-One shared secret for all three is too coarse: anyone who can read a figure can
-also authorise an email to an investor.
+The API can approve financial periods, approve outreach, reserve sends, and —
+since credentials became configurable from the interface — replace the Gmail
+token. One shared secret for all of that is too coarse: anyone who can read a
+figure can also authorise an email to an investor, or swap the account it is
+sent from.
+
+The `actor` recorded against every approval and credential write is attribution,
+not authentication. The API trusts whatever the caller sends, because there are
+no user accounts. It makes the audit trail readable and nothing more.
+
+The static interface at `/ui` is served without the key, since an operator has
+to load the page in order to enter one. It contains markup, styling and
+request-building code, and no platform data; every `/api` route it calls is
+still guarded (`tests/unit/test_ui_serving.py`).
 
 **Required:** per-caller identity and at minimum a separation between read,
-financial-approval and outreach-approval rights.
+financial-approval, outreach-approval and credential-write rights.
 
 ### 1.3 `create_all` still runs at startup — blocker
 
@@ -59,12 +86,12 @@ production path (`create_all` for pre-existing tables, then the chain):
 
 | Check | Result |
 |---|---|
-| `upgrade head` | applied, head `20261219_03` |
+| `upgrade head` | applied, head `20261220_04` |
 | `downgrade base` | clean, no tables left behind |
 | Re-`upgrade head` | applied |
-| Tables | 33 |
+| Tables | 34 (33 modelled, plus `alembic_version`) |
 | Enum types | 22 |
-| Indexes | 170 |
+| Indexes | 174 |
 | Money columns | `numeric(20,2)`, confirmed from `information_schema` |
 | `double precision` / `real` on financial tables | **none** |
 
@@ -74,13 +101,14 @@ during an incident.
 ### 2.2 Tests
 
 ```
-python -m pytest tests          470 passed, 1 skipped, 2 deselected
+DATABASE_URL=postgresql://... python -m pytest tests
+                                650 passed, 1 skipped, 2 deselected
 ```
 
 | Suite | Count | Environment |
 |---|---|---|
-| Unit | 454 | SQLite / in-process |
-| Integration | 16 | **Live PostgreSQL 16.4** |
+| Unit | 634 | SQLite / in-process |
+| Integration | 16 | **Live PostgreSQL 16.4** — skipped if `DATABASE_URL` is unset |
 | Deselected | 2 | Live-internet crawler, `-m slow` |
 | Skipped | 1 | Crawl4AI missing-dependency path, moot once installed |
 
@@ -123,6 +151,27 @@ attribution recorded per adopted component.
 The vendored reference tree carrying GPL-3.0 (erpnext), AGPL-3.0 plus
 commercial (metabase) and Sustainable Use Licence (n8n) source has been
 **deleted** from the working tree. No code from it was ever adopted.
+
+### 2.6 Operator interface
+
+Static HTML and vanilla ES modules in `src/dashboard/frontend`, served by the
+API process at `/ui`. No build step, no `node_modules`, no bundler — the UI is
+eleven files, and a second deployable with its own toolchain would be more to
+run than it is worth. IR Kit upstream uses the same approach, which is where the
+metric formatters came from.
+
+| Check | How |
+|---|---|
+| Every asset the page references exists on disk | `test_ui_serving.py`, parsed from the markup |
+| Every tab has a view registered | Markup `data-view` attributes compared to the router table |
+| Every API path the UI calls is a real route | Cross-checked against `app.routes` |
+| The page loads without an API key; the API does not | `test_ui_serving.py` with `API_KEY` set |
+| Credential round trip through a live server | Manual run against PostgreSQL 16.4: saved, masked, unreadable, deleted |
+
+Money is rendered from the decimal strings the API returns and never parsed to
+a JavaScript number, which would silently round it. The grouping is done by
+string manipulation for that reason; `Intl.NumberFormat` would require a
+`Number`.
 
 ---
 
@@ -188,7 +237,8 @@ through the API.
 
 | Item | State |
 |---|---|
-| Secrets manager | **Missing** — §1.1 |
+| Secrets manager | **Missing** — §1.1. Encrypted DB storage ships; rotation and vault do not |
+| `SECRET_ENCRYPTION_KEY` set in the deployment environment | Required before any credential can be saved |
 | Per-caller authentication | **Missing** — §1.2 |
 | Baseline migration, `create_all` removed | **Missing** — §1.3 |
 | Database backups and restore drill | Not configured |
@@ -216,11 +266,14 @@ there is indistinguishable from success.
    confirm `pip check` is clean inside it.
 3. Install Docling in that image and run the adapter against real PDFs,
    spreadsheets and a scanned document.
-4. One live OpenAI call to confirm the provider adapter.
+4. Generate `SECRET_ENCRYPTION_KEY`, set it in the deployment environment, then
+   enter the OpenAI key in Settings and make one live call to confirm the
+   provider adapter.
 5. Load Aerora's real financials and cap table through `src/imports/`, with a
    dry run first, then approve the periods deliberately.
-6. Configure Gmail OAuth with a send-only scope. Dispatch **one** test message
-   to an internal address and confirm the ledger records `SENT`.
+6. Enter the four Gmail OAuth values in Settings, with a send-only scope.
+   Dispatch **one** test message to an internal address and confirm the ledger
+   records `SENT`.
 7. Add log aggregation, error tracking and the ambiguous-send alert.
 8. Staging soak with real crawls, then re-review.
 
@@ -244,9 +297,15 @@ python -m pytest -m slow tests/integration/test_crawler.py
 python -m pip check
 ```
 
-Platform totals at review: **50 API routes**, **32 tables**, **3 migrations**,
-**70 skills across 4 packs**, **110 Python modules** under `src/`,
-**600 passing tests** (584 unit, 16 integration).
+```bash
+# UI served by a live server (requires PostgreSQL and SECRET_ENCRYPTION_KEY)
+python -m uvicorn src.dashboard.backend.main:app
+# then open http://127.0.0.1:8000/ui/
+```
+
+Platform totals at review: **51 API routes**, **33 tables**, **4 migrations**,
+**70 skills across 4 packs**, **108 Python modules** under `src/`, **11 UI
+files**, **650 passing tests** (634 unit, 16 integration).
 
 ### Addendum — defects found while completing the platform modules
 
