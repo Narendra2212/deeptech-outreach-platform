@@ -32,11 +32,11 @@ dependencies = [
     "aiohttp>=3.9.0",
     "httpx>=0.25.0",
 
-    # Document intelligence and advanced extraction. Upstream components used as
-    # pinned dependencies rather than vendored; see
-    # docs/upstream/UPSTREAM_COMPONENTS.md. Both pull large trees (PyTorch,
-    # Playwright browsers), so the adapters import them lazily.
-    "docling>=2.0.0",
+    # Advanced extraction. Upstream component used as a pinned dependency
+    # rather than vendored; see docs/upstream/UPSTREAM_COMPONENTS.md. The
+    # adapter imports it lazily.
+    #
+    # Docling is deliberately NOT here -- see the `documents` extra below.
     "crawl4ai>=0.4.0",
     # Data Processing
     "pandas>=2.1.0",
@@ -60,6 +60,10 @@ dependencies = [
     "uvicorn[standard]>=0.24.0",
     "pydantic>=2.5.0",
     "pydantic-settings>=2.1.0",
+
+    # Credential encryption. src/config/secrets.py imports cryptography.fernet
+    # directly; it was previously present only transitively via scrapy.
+    "cryptography>=42.0.0",
 
     # AI/ML
     "sentence-transformers>=2.2.0",
@@ -119,6 +123,19 @@ dev = [
     "debugpy>=1.8.0",
 ]
 
+# Docling and its PyTorch tree need roughly 3 GB installed. It was previously a
+# hard dependency, which meant every CI run and every container build pulled it
+# -- and the GitHub runner had already run out of disk once on torch alone.
+#
+# src/documents/docling_adapter.py imports it lazily and
+# DoclingAdapter.is_available() reports False rather than raising when it is
+# absent, so the platform runs correctly without it; only document extraction
+# is unavailable. Install deliberately, in an image sized for it:
+#   pip install -e ".[documents]"
+documents = [
+    "docling>=2.0.0",
+]
+
 [project.scripts]
 deeptech = "src.cli.main:app"
 
@@ -135,6 +152,11 @@ include = '\.pyi?$'
 profile = "black"
 line_length = 100
 multi_line_output = 3
+# Keep `from x import a, B as C` in one block. Without this, isort splits an
+# aliased import into a separate statement and ruff's own isort rules then
+# flag the result -- the two tools disagree only on this point, and CI runs
+# both as hard gates.
+combine_as_imports = true
 
 [tool.mypy]
 python_version = "3.11"
@@ -154,15 +176,23 @@ strict_equality = true
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+
+[tool.ruff.lint]
 select = ["E", "F", "I", "N", "W", "UP", "B", "C4", "SIM"]
 ignore = ["E501"]
 
-[tool.ruff.flake8-bugbear]
+[tool.ruff.lint.isort]
+# Must match [tool.isort] above, or the two gates fight over aliased imports.
+combine-as-imports = true
+
+[tool.ruff.lint.flake8-bugbear]
 # FastAPI's Depends()/Query() and Typer's Option() are designed to be called
 # in argument defaults -- that's the idiomatic dependency-injection pattern
 # for both frameworks, not the "mutable default" footgun B008 exists to catch.
 extend-immutable-calls = [
+    "fastapi.Body",
     "fastapi.Depends",
+    "fastapi.Path",
     "fastapi.Query",
     "typer.Option",
 ]

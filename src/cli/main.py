@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import typer
@@ -168,9 +167,7 @@ def verify_emails(
 
             validator = EmailValidator()
             # Awaited: batch_verify() cannot run inside an event loop.
-            verifications = await validator.batch_verify_async(
-                [c.email for c in contacts]
-            )
+            verifications = await validator.batch_verify_async([c.email for c in contacts])
 
             from datetime import datetime
 
@@ -222,9 +219,7 @@ def rank(
 
     async def _run():
         async with AsyncSessionLocal() as db:
-            result = await db.execute(
-                select(Opportunity).where(Opportunity.is_active).limit(500)
-            )
+            result = await db.execute(select(Opportunity).where(Opportunity.is_active).limit(500))
             opportunities = result.scalars().all()
 
         profile = StartupProfile(
@@ -345,9 +340,7 @@ def generate_outreach(
     if output:
         target = Path(output)
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(
-            f"Subject: {subject}\n\n{body}" if subject else body, encoding="utf-8"
-        )
+        target.write_text(f"Subject: {subject}\n\n{body}" if subject else body, encoding="utf-8")
         console.print(f"Draft written to {target}")
     else:
         if subject:
@@ -424,7 +417,7 @@ def import_financials(
 
     from src.config.constants import FinancialBasis
     from src.database.connection import AsyncSessionLocal
-    from src.imports import FinancialImporter, ImportError_
+    from src.imports import FinancialImporter, FinancialImportError
 
     try:
         financial_basis = FinancialBasis(basis)
@@ -446,7 +439,7 @@ def import_financials(
 
     try:
         report = asyncio.run(_run())
-    except ImportError_ as exc:
+    except FinancialImportError as exc:
         _fail(str(exc))
     except Exception as exc:
         _fail(f"import failed: {exc}")
@@ -471,9 +464,7 @@ def dashboard(
     configure_logging()
     import uvicorn
 
-    uvicorn.run(
-        "src.dashboard.backend.main:app", host=host, port=port, reload=reload
-    )
+    uvicorn.run("src.dashboard.backend.main:app", host=host, port=port, reload=reload)
 
 
 @app.command()
@@ -503,9 +494,7 @@ def scheduler(
         table.add_column("Registered", justify="center")
         for name, config in sorted(celery_app.conf.beat_schedule.items()):
             task = config["task"]
-            table.add_row(
-                name, task, "yes" if task in celery_app.tasks else "[red]NO[/red]"
-            )
+            table.add_row(name, task, "yes" if task in celery_app.tasks else "[red]NO[/red]")
         console.print(table)
         return
 

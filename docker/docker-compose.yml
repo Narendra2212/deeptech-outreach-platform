@@ -13,6 +13,10 @@ services:
       - REDIS_URL=redis://redis:6379/0
       - CELERY_BROKER_URL=redis://redis:6379/1
       - CELERY_RESULT_BACKEND=redis://redis:6379/2
+      # Fixed throwaway key so the Settings page works out of the box locally.
+      # Local only: it is in source control, so anything encrypted with it is
+      # readable by anyone with this file. Production generates its own.
+      - SECRET_ENCRYPTION_KEY=${SECRET_ENCRYPTION_KEY:-ZGV2LW9ubHkta2V5LWRvLW5vdC11c2UtaW4tcHJvZHM=}
     depends_on:
       - db
       - redis
@@ -29,6 +33,7 @@ services:
       - REDIS_URL=redis://redis:6379/0
       - CELERY_BROKER_URL=redis://redis:6379/1
       - CELERY_RESULT_BACKEND=redis://redis:6379/2
+      - SECRET_ENCRYPTION_KEY=${SECRET_ENCRYPTION_KEY:-ZGV2LW9ubHkta2V5LWRvLW5vdC11c2UtaW4tcHJvZHM=}
     depends_on:
       - db
       - redis

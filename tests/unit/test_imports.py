@@ -18,7 +18,7 @@ from src.config.constants import (
 )
 from src.database.connection import Base
 from src.database.models import CapTableStakeholder, FinancialAuditEntry, FinancialPeriod
-from src.imports import FinancialImporter, ImportError_
+from src.imports import FinancialImporter, FinancialImportError
 
 D = Decimal
 
@@ -77,9 +77,7 @@ async def test_decimal_precision_is_preserved_from_text(session, importer):
     await importer.import_periods(PERIOD_CSV, actor="a")
 
     period = (
-        await session.execute(
-            select(FinancialPeriod).where(FinancialPeriod.month == "2027-01")
-        )
+        await session.execute(select(FinancialPeriod).where(FinancialPeriod.month == "2027-01"))
     ).scalar_one()
 
     assert period.saas == D("1000000.50")
@@ -91,9 +89,7 @@ async def test_blank_cell_is_unset_not_zero(session, importer):
     await importer.import_periods(PERIOD_CSV, actor="a")
 
     february = (
-        await session.execute(
-            select(FinancialPeriod).where(FinancialPeriod.month == "2027-02")
-        )
+        await session.execute(select(FinancialPeriod).where(FinancialPeriod.month == "2027-02"))
     ).scalar_one()
 
     assert february.other is None
@@ -120,11 +116,7 @@ async def test_dry_run_writes_nothing(session, importer):
 
 async def test_a_bad_row_aborts_the_whole_file(session, importer):
     """A bad row at line 200 must not leave 199 rows behind."""
-    csv_text = (
-        "month,saas,payroll\n"
-        "2027-01,1000,2000\n"
-        "2027-02,not-a-number,2000\n"
-    )
+    csv_text = "month,saas,payroll\n" "2027-01,1000,2000\n" "2027-02,not-a-number,2000\n"
 
     report = await importer.import_periods(csv_text, actor="a")
 
@@ -139,18 +131,14 @@ async def test_a_bad_row_aborts_the_whole_file(session, importer):
     [("2027-13", "not YYYY-MM"), ("27-01", "not YYYY-MM"), ("", "is required")],
 )
 async def test_invalid_months_are_rejected(importer, month, reason):
-    report = await importer.import_periods(
-        f"month,saas\n{month},1000\n", actor="a"
-    )
+    report = await importer.import_periods(f"month,saas\n{month},1000\n", actor="a")
 
     assert report.ok is False
     assert reason in report.errors[0].message
 
 
 async def test_duplicate_month_in_one_file_is_rejected(importer):
-    report = await importer.import_periods(
-        "month,saas\n2027-01,1000\n2027-01,2000\n", actor="a"
-    )
+    report = await importer.import_periods("month,saas\n2027-01,1000\n2027-01,2000\n", actor="a")
 
     assert report.ok is False
     assert "more than once" in report.errors[0].message
@@ -168,17 +156,13 @@ async def test_existing_month_is_skipped_not_overwritten(session, importer):
     )
     await session.flush()
 
-    report = await importer.import_periods(
-        "month,saas\n2027-01,1000\n2027-02,2000\n", actor="a"
-    )
+    report = await importer.import_periods("month,saas\n2027-01,1000\n2027-02,2000\n", actor="a")
 
     assert report.skipped == 1
     assert report.created == 1
 
     existing = (
-        await session.execute(
-            select(FinancialPeriod).where(FinancialPeriod.month == "2027-01")
-        )
+        await session.execute(select(FinancialPeriod).where(FinancialPeriod.month == "2027-01"))
     ).scalar_one()
     assert existing.saas == D("999")
     assert existing.review_status == ReviewStatus.APPROVED
@@ -204,28 +188,24 @@ async def test_unknown_columns_are_ignored(session, importer):
 
 
 async def test_negative_headcount_is_rejected(importer):
-    report = await importer.import_periods(
-        "month,saas,headcount\n2027-01,1000,-5\n", actor="a"
-    )
+    report = await importer.import_periods("month,saas,headcount\n2027-01,1000,-5\n", actor="a")
 
     assert report.ok is False
     assert "negative" in report.errors[0].message
 
 
 async def test_missing_month_column_is_fatal(importer):
-    with pytest.raises(ImportError_, match="must have a 'month' column"):
+    with pytest.raises(FinancialImportError, match="must have a 'month' column"):
         await importer.import_periods("saas,payroll\n1000,2000\n", actor="a")
 
 
 async def test_empty_file_is_fatal(importer):
-    with pytest.raises(ImportError_, match="no header row"):
+    with pytest.raises(FinancialImportError, match="no header row"):
         await importer.import_periods("", actor="a")
 
 
 async def test_report_renders_errors_with_line_numbers(importer):
-    report = await importer.import_periods(
-        "month,saas\n2027-01,1000\n2027-99,2000\n", actor="a"
-    )
+    report = await importer.import_periods("month,saas\n2027-01,1000\n2027-99,2000\n", actor="a")
 
     rendered = report.render()
     assert "line 3" in rendered
@@ -274,9 +254,7 @@ async def test_cap_table_defaults_to_common(session, importer):
 
 
 async def test_cap_table_rejects_unknown_type(importer):
-    report = await importer.import_cap_table(
-        "name,type,shares\nX,wizard,100\n", actor="a"
-    )
+    report = await importer.import_cap_table("name,type,shares\nX,wizard,100\n", actor="a")
 
     assert report.ok is False
     assert "not one of" in report.errors[0].message
@@ -310,9 +288,7 @@ async def test_imported_cap_table_feeds_the_round_model(session, importer):
     """The point of importing: real data reaching the calculation engine."""
     from src.finance.service import FinancialService
 
-    await importer.import_cap_table(
-        "name,type,shares\nFounders,common,8000000\n", actor="a"
-    )
+    await importer.import_cap_table("name,type,shares\nFounders,common,8000000\n", actor="a")
 
     model = await FinancialService(session).model_round(
         pre_money=D("8000000"), new_money=D("2000000"), pool_target=D("0")

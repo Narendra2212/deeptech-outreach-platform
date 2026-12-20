@@ -16,8 +16,9 @@ one costs the credibility of every record beside it.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Sequence
+from typing import Any
 from urllib.parse import urlparse
 
 from src.search_engines.manager import SearchEngineManager
@@ -30,13 +31,35 @@ __all__ = ["CollectedStartup", "StartupCollector", "looks_like_company_site"]
 #: Hosts that publish *about* startups rather than being one.
 _PUBLISHER_HOSTS = frozenset(
     {
-        "techcrunch.com", "forbes.com", "bloomberg.com", "reuters.com",
-        "businessinsider.com", "venturebeat.com", "wired.com", "cnbc.com",
-        "economictimes.indiatimes.com", "yourstory.com", "inc42.com",
-        "entrackr.com", "medium.com", "substack.com", "wikipedia.org",
-        "crunchbase.com", "pitchbook.com", "tracxn.com", "dealroom.co",
-        "linkedin.com", "twitter.com", "x.com", "facebook.com", "youtube.com",
-        "reddit.com", "quora.com", "github.com", "angel.co", "wellfound.com",
+        "techcrunch.com",
+        "forbes.com",
+        "bloomberg.com",
+        "reuters.com",
+        "businessinsider.com",
+        "venturebeat.com",
+        "wired.com",
+        "cnbc.com",
+        "economictimes.indiatimes.com",
+        "yourstory.com",
+        "inc42.com",
+        "entrackr.com",
+        "medium.com",
+        "substack.com",
+        "wikipedia.org",
+        "crunchbase.com",
+        "pitchbook.com",
+        "tracxn.com",
+        "dealroom.co",
+        "linkedin.com",
+        "twitter.com",
+        "x.com",
+        "facebook.com",
+        "youtube.com",
+        "reddit.com",
+        "quora.com",
+        "github.com",
+        "angel.co",
+        "wellfound.com",
     }
 )
 
@@ -56,8 +79,17 @@ _ARTICLE_MARKERS = (
 _ARTICLE_RE = re.compile("|".join(_ARTICLE_MARKERS), re.IGNORECASE)
 
 #: Path segments that indicate editorial content on any host.
-_ARTICLE_PATHS = ("/blog/", "/news/", "/article", "/posts/", "/p/", "/story/",
-                  "/press-release", "/insights/", "/resources/")
+_ARTICLE_PATHS = (
+    "/blog/",
+    "/news/",
+    "/article",
+    "/posts/",
+    "/p/",
+    "/story/",
+    "/press-release",
+    "/insights/",
+    "/resources/",
+)
 
 
 def _host(url: str) -> str:
@@ -88,10 +120,7 @@ def looks_like_company_site(*, url: str, title: str) -> bool:
         return False
 
     # A company's own site is usually reached at its root or a shallow path.
-    if path.count("/") > 3:
-        return False
-
-    return True
+    return path.count("/") <= 3
 
 
 def _company_name_from(url: str, title: str) -> str | None:
@@ -207,9 +236,7 @@ class StartupCollector:
 
         for query in queries:
             try:
-                hits = await self.search_manager.search(
-                    query, num_results=results_per_query
-                )
+                hits = await self.search_manager.search(query, num_results=results_per_query)
             except Exception as exc:
                 logger.error("Startup search failed", query=query, error=str(exc))
                 continue
@@ -257,9 +284,7 @@ class StartupCollector:
         )
         return result
 
-    async def collect_all(
-        self, sectors: list[str] | None = None
-    ) -> list[dict[str, Any]]:
+    async def collect_all(self, sectors: list[str] | None = None) -> list[dict[str, Any]]:
         """Collect startups as plain dictionaries.
 
         Retained for the existing crawler engine, which expects this shape.

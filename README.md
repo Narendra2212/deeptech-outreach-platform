@@ -75,6 +75,11 @@ source .venv/bin/activate  # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 playwright install chromium
 
+# Optional: document extraction. Docling plus its PyTorch tree needs ~3 GB,
+# so it is an extra rather than a hard dependency. Without it the adapter
+# reports itself unavailable and the rest of the platform runs normally.
+pip install -e ".[documents]"
+
 # Configure environment
 cp .env.example .env
 # Edit .env with DATABASE_URL, REDIS_URL and SECRET_ENCRYPTION_KEY

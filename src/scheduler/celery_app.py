@@ -1,7 +1,7 @@
 """Celery application configuration."""
 
 from celery import Celery
-from celery.signals import task_failure, task_success
+from celery.signals import task_failure, task_success, worker_process_init
 
 from src.config.settings import get_settings
 from src.utils.logging import get_logger
@@ -27,6 +27,21 @@ celery_app.conf.update(
     worker_prefetch_multiplier=1,
     worker_concurrency=settings.celery_worker_concurrency,
 )
+
+
+@worker_process_init.connect
+def load_credentials(**_kwargs):
+    """Load Settings-managed credentials into this worker process.
+
+    The API loads them in its lifespan handler; the worker has no lifespan, so
+    without this a Gmail key entered in the interface would have no effect on
+    the process that actually sends mail. Fires once per prefork child, each of
+    which has its own environment and settings object.
+    """
+    from src.config.secrets import load_stored_credentials_sync
+
+    applied = load_stored_credentials_sync()
+    logger.info("Worker credentials loaded", count=len(applied))
 
 
 @task_failure.connect

@@ -69,9 +69,7 @@ async def _target(session, round_id, *, stage=TargetStage.RESEARCH, priority=50,
     firm = InvestorFirm(name=name, normalized_name=name.lower(), investor_type="vc")
     session.add(firm)
     await session.flush()
-    t = InvestorTarget(
-        round_id=round_id, firm_id=firm.id, stage=stage, priority=priority
-    )
+    t = InvestorTarget(round_id=round_id, firm_id=firm.id, stage=stage, priority=priority)
     session.add(t)
     await session.flush()
     return t
@@ -86,9 +84,7 @@ async def test_transition_records_an_event(session, service):
     r = await _round(session)
     t = await _target(session, r.id)
 
-    event = await service.transition(
-        t, TargetStage.QUALIFIED, actor="founder@aerora.test"
-    )
+    event = await service.transition(t, TargetStage.QUALIFIED, actor="founder@aerora.test")
 
     assert t.stage == TargetStage.QUALIFIED
     assert event.from_stage == TargetStage.RESEARCH
@@ -128,9 +124,7 @@ async def test_terminal_stage_requires_a_reason(session, service):
     with pytest.raises(InvalidTransitionError, match="reason is required"):
         await service.transition(t, TargetStage.PASSED, actor="a")
 
-    event = await service.transition(
-        t, TargetStage.PASSED, actor="a", reason="Out of thesis"
-    )
+    event = await service.transition(t, TargetStage.PASSED, actor="a", reason="Out of thesis")
     assert event.reason == "Out of thesis"
 
 
@@ -146,9 +140,7 @@ async def test_regression_is_allowed_when_requested(session, service):
     r = await _round(session)
     t = await _target(session, r.id, stage=TargetStage.DILIGENCE)
 
-    await service.transition(
-        t, TargetStage.CONTACTED, actor="a", allow_regression=True
-    )
+    await service.transition(t, TargetStage.CONTACTED, actor="a", allow_regression=True)
 
     assert t.stage == TargetStage.CONTACTED
 
@@ -160,9 +152,7 @@ async def test_reopening_a_terminal_target_needs_permission(session, service):
     with pytest.raises(InvalidTransitionError, match="terminal stage"):
         await service.transition(t, TargetStage.MEETING, actor="a")
 
-    await service.transition(
-        t, TargetStage.MEETING, actor="a", allow_regression=True
-    )
+    await service.transition(t, TargetStage.MEETING, actor="a", allow_regression=True)
     assert t.stage == TargetStage.MEETING
 
 
@@ -177,15 +167,21 @@ async def test_progress_separates_soft_from_hard_commitments(session, service):
     session.add_all(
         [
             Commitment(
-                round_id=r.id, investor_name="Soft Fund", amount=D("10000000"),
+                round_id=r.id,
+                investor_name="Soft Fund",
+                amount=D("10000000"),
                 status=CommitmentStatus.SOFT_CIRCLED,
             ),
             Commitment(
-                round_id=r.id, investor_name="Signed Fund", amount=D("15000000"),
+                round_id=r.id,
+                investor_name="Signed Fund",
+                amount=D("15000000"),
                 status=CommitmentStatus.SIGNED,
             ),
             Commitment(
-                round_id=r.id, investor_name="Wired Fund", amount=D("5000000"),
+                round_id=r.id,
+                investor_name="Wired Fund",
+                amount=D("5000000"),
                 status=CommitmentStatus.WIRED,
             ),
         ]
@@ -204,7 +200,9 @@ async def test_withdrawn_commitments_are_excluded(session, service):
     r = await _round(session)
     session.add(
         Commitment(
-            round_id=r.id, investor_name="Gone", amount=D("9000000"),
+            round_id=r.id,
+            investor_name="Gone",
+            amount=D("9000000"),
             status=CommitmentStatus.WITHDRAWN,
         )
     )
@@ -293,15 +291,13 @@ def test_score_is_deterministic():
     investor = {"sectors": ["ai"], "investment_stages": ["seed"]}
     company = {"sectors": ["ai"], "stage": "seed"}
 
-    assert score_investor_fit(investor, company).score == score_investor_fit(
-        investor, company
-    ).score
+    assert (
+        score_investor_fit(investor, company).score == score_investor_fit(investor, company).score
+    )
 
 
 def test_every_contribution_carries_an_explanation():
-    result = score_investor_fit(
-        {"sectors": ["ai"]}, {"sectors": ["ai", "drone"], "stage": "seed"}
-    )
+    result = score_investor_fit({"sectors": ["ai"]}, {"sectors": ["ai", "drone"], "stage": "seed"})
 
     assert all(c.detail for c in result.contributions)
     assert "Fit score" in result.rationale

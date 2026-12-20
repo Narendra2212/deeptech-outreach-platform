@@ -9,9 +9,7 @@ from sqlalchemy import (
     Boolean,
     Date,
     DateTime,
-)
-from sqlalchemy import Enum as SQLEnum
-from sqlalchemy import (
+    Enum as SQLEnum,
     Float,
     ForeignKey,
     Index,
@@ -590,9 +588,7 @@ class FinancialEvidence(Base, TimestampMixin):
 
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    period: Mapped["FinancialPeriod"] = relationship(
-        "FinancialPeriod", back_populates="evidence"
-    )
+    period: Mapped["FinancialPeriod"] = relationship("FinancialPeriod", back_populates="evidence")
 
     __table_args__ = (Index("idx_evidence_period_field", "period_id", "field_name"),)
 
@@ -666,9 +662,7 @@ class CapTableStakeholder(Base, TimestampMixin):
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
 
-    __table_args__ = (
-        Index("idx_stakeholder_type_active", "stakeholder_type", "is_active"),
-    )
+    __table_args__ = (Index("idx_stakeholder_type_active", "stakeholder_type", "is_active"),)
 
     def to_cap_entry(self) -> dict:
         """Render as a stakeholder entry for the round model.
@@ -755,9 +749,7 @@ class AppSecret(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
 
     #: Must be a name in :data:`src.config.secrets.MANAGED_SECRETS`.
-    name: Mapped[str] = mapped_column(
-        String(100), nullable=False, unique=True, index=True
-    )
+    name: Mapped[str] = mapped_column(String(100), nullable=False, unique=True, index=True)
 
     ciphertext: Mapped[str] = mapped_column(Text, nullable=False)
 
@@ -765,13 +757,9 @@ class AppSecret(Base):
     hint: Mapped[str | None] = mapped_column(String(50), nullable=True)
 
     updated_by: Mapped[str | None] = mapped_column(String(200), nullable=True)
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, default=datetime.utcnow, nullable=False
-    )
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
 
-    __table_args__ = (
-        UniqueConstraint("name", name="uq_app_secret_name"),
-    )
+    __table_args__ = (UniqueConstraint("name", name="uq_app_secret_name"),)
 
 
 class AgentRun(Base):
@@ -815,9 +803,7 @@ class AgentRun(Base):
     figures_basis: Mapped[FinancialBasis | None] = mapped_column(
         SQLEnum(FinancialBasis), nullable=True
     )
-    figures_approved: Mapped[bool] = mapped_column(
-        Boolean, default=False, nullable=False
-    )
+    figures_approved: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     #: Output referencing company finances requires review before it may be
     #: used in an external representation.
@@ -880,9 +866,7 @@ class FundraisingRound(Base, TimestampMixin):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
 
     name: Mapped[str] = mapped_column(String(300), nullable=False)
-    stage: Mapped[InvestmentStage] = mapped_column(
-        SQLEnum(InvestmentStage), nullable=False
-    )
+    stage: Mapped[InvestmentStage] = mapped_column(SQLEnum(InvestmentStage), nullable=False)
     status: Mapped[RoundStatus] = mapped_column(
         SQLEnum(RoundStatus), nullable=False, default=RoundStatus.PLANNING, index=True
     )
@@ -932,9 +916,7 @@ class InvestorFirm(Base, TimestampMixin):
         ForeignKey("investors.id", ondelete="SET NULL"), nullable=True, index=True
     )
 
-    people: Mapped[list["InvestorPerson"]] = relationship(
-        "InvestorPerson", back_populates="firm"
-    )
+    people: Mapped[list["InvestorPerson"]] = relationship("InvestorPerson", back_populates="firm")
 
     __table_args__ = (Index("idx_firm_type", "investor_type"),)
 
@@ -964,9 +946,7 @@ class InvestorPerson(Base, TimestampMixin):
 
     is_investor: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
-    firm: Mapped["InvestorFirm | None"] = relationship(
-        "InvestorFirm", back_populates="people"
-    )
+    firm: Mapped["InvestorFirm | None"] = relationship("InvestorFirm", back_populates="people")
 
     __table_args__ = (Index("idx_person_firm_name", "firm_id", "normalized_name"),)
 
@@ -1002,9 +982,7 @@ class ResearchSource(Base, TimestampMixin):
     attribution: Mapped[str | None] = mapped_column(Text, nullable=True)
     excerpt: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    claims: Mapped[list["ResearchClaim"]] = relationship(
-        "ResearchClaim", back_populates="source"
-    )
+    claims: Mapped[list["ResearchClaim"]] = relationship("ResearchClaim", back_populates="source")
 
     @property
     def may_redistribute(self) -> bool:
@@ -1048,9 +1026,7 @@ class ResearchClaim(Base, TimestampMixin):
         "ResearchSource", back_populates="claims"
     )
 
-    __table_args__ = (
-        Index("idx_claim_entity", "entity_type", "entity_id", "field"),
-    )
+    __table_args__ = (Index("idx_claim_entity", "entity_type", "entity_id", "field"),)
 
     @property
     def is_evidenced(self) -> bool:
@@ -1095,9 +1071,7 @@ class InvestorTarget(Base, TimestampMixin):
     owner_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     next_action_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
-    round: Mapped["FundraisingRound"] = relationship(
-        "FundraisingRound", back_populates="targets"
-    )
+    round: Mapped["FundraisingRound"] = relationship("FundraisingRound", back_populates="targets")
     events: Mapped[list["PipelineEvent"]] = relationship(
         "PipelineEvent", back_populates="target", cascade="all, delete-orphan"
     )
@@ -1130,9 +1104,7 @@ class PipelineEvent(Base):
         index=True,
     )
 
-    from_stage: Mapped[TargetStage | None] = mapped_column(
-        SQLEnum(TargetStage), nullable=True
-    )
+    from_stage: Mapped[TargetStage | None] = mapped_column(SQLEnum(TargetStage), nullable=True)
     to_stage: Mapped[TargetStage] = mapped_column(SQLEnum(TargetStage), nullable=False)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     actor: Mapped[str | None] = mapped_column(String(200), nullable=True)
@@ -1141,9 +1113,7 @@ class PipelineEvent(Base):
         DateTime, default=datetime.utcnow, nullable=False, index=True
     )
 
-    target: Mapped["InvestorTarget"] = relationship(
-        "InvestorTarget", back_populates="events"
-    )
+    target: Mapped["InvestorTarget"] = relationship("InvestorTarget", back_populates="events")
 
     __table_args__ = (Index("idx_pipeline_event_target", "target_id", "occurred_at"),)
 
@@ -1210,9 +1180,7 @@ class OutreachMessage(Base, TimestampMixin):
     )
 
     recipient_address: Mapped[str] = mapped_column(String(300), nullable=False)
-    recipient_normalized: Mapped[str] = mapped_column(
-        String(300), nullable=False, index=True
-    )
+    recipient_normalized: Mapped[str] = mapped_column(String(300), nullable=False, index=True)
 
     subject: Mapped[str] = mapped_column(String(500), nullable=False)
     body_text: Mapped[str] = mapped_column(Text, nullable=False)
@@ -1249,9 +1217,7 @@ class OutreachApproval(Base):
 
     content_sha256: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     approved_by: Mapped[str] = mapped_column(String(200), nullable=False)
-    approved_at: Mapped[datetime] = mapped_column(
-        DateTime, default=datetime.utcnow, nullable=False
-    )
+    approved_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     status: Mapped[ApprovalStatus] = mapped_column(
@@ -1259,9 +1225,7 @@ class OutreachApproval(Base):
     )
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
-    message: Mapped["OutreachMessage"] = relationship(
-        "OutreachMessage", back_populates="approvals"
-    )
+    message: Mapped["OutreachMessage"] = relationship("OutreachMessage", back_populates="approvals")
 
     __table_args__ = (Index("idx_approval_message_hash", "message_id", "content_sha256"),)
 
@@ -1291,9 +1255,7 @@ class Suppression(Base, TimestampMixin):
     normalized_value: Mapped[str] = mapped_column(String(500), nullable=False, index=True)
 
     reason: Mapped[str] = mapped_column(Text, nullable=False)
-    source: Mapped[SuppressionSource] = mapped_column(
-        SQLEnum(SuppressionSource), nullable=False
-    )
+    source: Mapped[SuppressionSource] = mapped_column(SQLEnum(SuppressionSource), nullable=False)
     active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, index=True)
 
     __table_args__ = (
@@ -1318,9 +1280,7 @@ class SendLedger(Base):
     message_id: Mapped[int] = mapped_column(
         ForeignKey("outreach_messages.id"), nullable=False, unique=True
     )
-    approval_id: Mapped[int] = mapped_column(
-        ForeignKey("outreach_approvals.id"), nullable=False
-    )
+    approval_id: Mapped[int] = mapped_column(ForeignKey("outreach_approvals.id"), nullable=False)
     approval_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
 
     recipient_person_id: Mapped[int | None] = mapped_column(
@@ -1336,9 +1296,7 @@ class SendLedger(Base):
         SQLEnum(DispatchStatus), nullable=False, default=DispatchStatus.RESERVED
     )
 
-    reserved_at: Mapped[datetime] = mapped_column(
-        DateTime, default=datetime.utcnow, nullable=False
-    )
+    reserved_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
     dispatch_started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 

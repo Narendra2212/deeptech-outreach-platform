@@ -38,6 +38,20 @@ resource "random_password" "api_key" {
   special = false
 }
 
+# Master key for credentials entered through the Settings page. Every other
+# credential is encrypted with this one and stored in the app_secrets table,
+# so this is the only one that must reach the container as an environment
+# variable -- see src/config/secrets.py.
+#
+# 32 random bytes, base64url-encoded, which is the Fernet key format. Generated
+# here rather than by hand so it never passes through a chat message or a
+# .tfvars file. Treat it as unrotatable for now: changing it orphans every
+# stored credential (they must be re-entered), so it is held outside the
+# ignore_changes-protected secret body below for the same reason secret_key is.
+resource "random_bytes" "secret_encryption_key" {
+  length = 32
+}
+
 resource "aws_secretsmanager_secret" "app" {
   name                    = "${var.project_name}-${var.environment}-app"
   description             = "Application secrets for ${var.project_name} (${var.environment})"
@@ -47,8 +61,17 @@ resource "aws_secretsmanager_secret" "app" {
 resource "aws_secretsmanager_secret_version" "app" {
   secret_id = aws_secretsmanager_secret.app.id
   secret_string = jsonencode({
-    secret_key     = random_password.app_secret_key.result
-    api_key        = random_password.api_key.result
+    secret_key = random_password.app_secret_key.result
+    api_key    = random_password.api_key.result
+
+    # Master key for Settings-managed credentials. base64url, Fernet format.
+    secret_encryption_key = random_bytes.secret_encryption_key.base64url
+
+    # The third-party keys below are now normally entered through the Settings
+    # page instead, where they are encrypted with the key above. They are kept
+    # here as empty placeholders because an environment value still works as a
+    # fallback, and because removing them would break an existing deployment
+    # that already has them filled in.
     openai_api_key = ""
     google_api_key = ""
     google_cse_id  = ""

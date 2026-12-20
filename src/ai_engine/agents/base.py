@@ -34,14 +34,14 @@ from src.utils.logging import get_logger
 logger = get_logger(__name__)
 
 __all__ = [
-    "AgentRefusal",
+    "AgentRefusalError",
     "LanguageModel",
     "SkillAgent",
     "SkillRunResult",
 ]
 
 
-class AgentRefusal(RuntimeError):
+class AgentRefusalError(RuntimeError):
     """Raised when an agent declines to run a skill.
 
     Carries the reason so a caller can surface it rather than retrying blindly.
@@ -138,12 +138,53 @@ class SkillAgent:
     #: Without this, "investor" alone would match a dozen skills equally.
     _STOPWORDS = frozenset(
         {
-            "about", "and", "are", "can", "could", "does", "for", "from", "give",
-            "have", "help", "how", "into", "need", "our", "please", "right",
-            "should", "show", "tell", "that", "the", "their", "them", "then",
-            "there", "này", "this", "using", "we", "what", "when", "where",
-            "which", "who", "why", "will", "with", "would", "you", "your",
-            "now", "get", "make", "build", "run", "want",
+            "about",
+            "and",
+            "are",
+            "can",
+            "could",
+            "does",
+            "for",
+            "from",
+            "give",
+            "have",
+            "help",
+            "how",
+            "into",
+            "need",
+            "our",
+            "please",
+            "right",
+            "should",
+            "show",
+            "tell",
+            "that",
+            "the",
+            "their",
+            "them",
+            "then",
+            "there",
+            "này",
+            "this",
+            "using",
+            "we",
+            "what",
+            "when",
+            "where",
+            "which",
+            "who",
+            "why",
+            "will",
+            "with",
+            "would",
+            "you",
+            "your",
+            "now",
+            "get",
+            "make",
+            "build",
+            "run",
+            "want",
         }
     )
 
@@ -169,11 +210,7 @@ class SkillAgent:
             if text in skill.name.lower().replace("-", " "):
                 return skill.name
 
-        words = {
-            w.strip(" ?.,:;!\"'()")
-            for w in text.split()
-            if len(w.strip(" ?.,:;!\"'()")) > 2
-        }
+        words = {w.strip(" ?.,:;!\"'()") for w in text.split() if len(w.strip(" ?.,:;!\"'()")) > 2}
         words -= self._STOPWORDS
         if not words:
             return None
@@ -203,8 +240,10 @@ class SkillAgent:
                 continue
             # Tie-break on name so selection is stable across runs.
             candidate = (score, skill.name)
-            if best is None or candidate[0] > best[0] or (
-                candidate[0] == best[0] and candidate[1] < best[1]
+            if (
+                best is None
+                or candidate[0] > best[0]
+                or (candidate[0] == best[0] and candidate[1] < best[1])
             ):
                 best = candidate
 
@@ -238,13 +277,13 @@ class SkillAgent:
             for_external_use: Restrict figures to approved actuals.
 
         Raises:
-            AgentRefusal: If the skill is outside this agent's pack, restricted,
+            AgentRefusalError: If the skill is outside this agent's pack, restricted,
                 or the agent requires financial data that was not supplied.
         """
         skill = self._resolve(skill_name)
 
         if self.requires_financial_data and service is None:
-            raise AgentRefusal(
+            raise AgentRefusalError(
                 f"{self.name} requires verified financial data. Supply a "
                 f"FinancialService and opening_cash, or use a skill that needs "
                 f"no company figures."
@@ -262,7 +301,7 @@ class SkillAgent:
         # Defensive: _resolve already rejects restricted skills, but the context
         # is the last point before a prompt is built, so check it there too.
         if not context.executable:
-            raise AgentRefusal(
+            raise AgentRefusalError(
                 f"Skill {skill.name!r} is restricted and must not be executed: "
                 f"{skill.restriction_reason}"
             )
@@ -289,9 +328,7 @@ class SkillAgent:
             used_figures=context.facts is not None,
             run_id=run_id,
         )
-        return SkillRunResult(
-            skill_name=skill.name, output=output, context=context, run_id=run_id
-        )
+        return SkillRunResult(skill_name=skill.name, output=output, context=context, run_id=run_id)
 
     def _resolve(self, skill_name: str):
         """Look up a skill and confirm this agent may run it."""
@@ -300,15 +337,15 @@ class SkillAgent:
         try:
             skill = self.registry.get(skill_name)
         except SkillNotFoundError as exc:
-            raise AgentRefusal(f"No skill named {skill_name!r}") from exc
+            raise AgentRefusalError(f"No skill named {skill_name!r}") from exc
 
         if skill.pack != self.pack:
-            raise AgentRefusal(
+            raise AgentRefusalError(
                 f"Skill {skill_name!r} belongs to the {skill.pack!r} pack; "
                 f"{self.name} may only run skills from {self.pack!r}"
             )
         if skill.restricted:
-            raise AgentRefusal(
+            raise AgentRefusalError(
                 f"Skill {skill_name!r} is restricted and must not be executed: "
                 f"{skill.restriction_reason}"
             )

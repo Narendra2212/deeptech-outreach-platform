@@ -8,7 +8,7 @@ and the instructions each agent is given.
 import pytest
 
 from src.ai_engine.agents import (
-    AgentRefusal,
+    AgentRefusalError,
     CFOAgent,
     FundraisingAgent,
     InvestorRelationsAgent,
@@ -102,19 +102,17 @@ def test_selection_is_stable_across_calls(model):
 
 
 async def test_fundraising_agent_refuses_a_cfo_skill(model):
-    with pytest.raises(AgentRefusal, match="cfo"):
-        await FundraisingAgent(model).run(
-            "cash-monitoring", "what is our cash", actor="a"
-        )
+    with pytest.raises(AgentRefusalError, match="cfo"):
+        await FundraisingAgent(model).run("cash-monitoring", "what is our cash", actor="a")
 
 
 async def test_ir_agent_refuses_a_fundraising_skill(model):
-    with pytest.raises(AgentRefusal, match="fundraising"):
+    with pytest.raises(AgentRefusalError, match="fundraising"):
         await InvestorRelationsAgent(model).run("deck", "build a deck", actor="a")
 
 
 async def test_cross_pack_refusal_precedes_generation(model):
-    with pytest.raises(AgentRefusal):
+    with pytest.raises(AgentRefusalError):
         await FundraisingAgent(model).run("cash-monitoring", "x", actor="a")
 
     assert model.calls == 0
@@ -137,16 +135,12 @@ async def test_fundraising_agent_runs_without_figures(model):
 
 async def test_ir_agent_refuses_to_run_without_figures(model):
     """IR output is read by people who act on the numbers."""
-    with pytest.raises(AgentRefusal, match="requires verified financial data"):
-        await InvestorRelationsAgent(model).run(
-            "draft-update", "write the update", actor="a"
-        )
+    with pytest.raises(AgentRefusalError, match="requires verified financial data"):
+        await InvestorRelationsAgent(model).run("draft-update", "write the update", actor="a")
 
 
 async def test_every_run_is_a_draft(model):
-    result = await FundraisingAgent(model).run(
-        "raise-decision", "should we raise", actor="a"
-    )
+    result = await FundraisingAgent(model).run("raise-decision", "should we raise", actor="a")
 
     assert result.publishable is False
 
@@ -187,7 +181,9 @@ def test_ir_prompt_forbids_placeholder_dashes(model):
     system = InvestorRelationsAgent(model).system_prompt()
 
     assert "placeholder dash" in system
-    assert "name which one and stop" in system.replace("say which one and stop", "name which one and stop")
+    assert "name which one and stop" in system.replace(
+        "say which one and stop", "name which one and stop"
+    )
 
 
 def test_ir_prompt_requires_lowlights(model):

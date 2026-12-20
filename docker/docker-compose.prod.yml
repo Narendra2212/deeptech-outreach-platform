@@ -35,6 +35,11 @@ services:
       - CELERY_RESULT_BACKEND=redis://redis:6379/2
       - SECRET_KEY=${SECRET_KEY}
       - API_KEY=${API_KEY}
+      # Master key for credentials entered in the Settings page. Without it
+      # the page renders but refuses writes, so this is deliberately not
+      # defaulted to empty -- compose should fail rather than start a stack
+      # where credential storage silently does not work.
+      - SECRET_ENCRYPTION_KEY=${SECRET_ENCRYPTION_KEY}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - GOOGLE_API_KEY=${GOOGLE_API_KEY:-}
       - GOOGLE_CSE_ID=${GOOGLE_CSE_ID:-}
@@ -62,6 +67,11 @@ services:
       - CELERY_RESULT_BACKEND=redis://redis:6379/2
       - CELERY_WORKER_CONCURRENCY=2
       - SECRET_KEY=${SECRET_KEY}
+      # The worker reads the same encrypted credentials on startup (see the
+      # worker_process_init handler in src/scheduler/celery_app.py). It is the
+      # process that dispatches outreach, so a Gmail key entered in Settings
+      # has no effect on sending without this.
+      - SECRET_ENCRYPTION_KEY=${SECRET_ENCRYPTION_KEY}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - GOOGLE_API_KEY=${GOOGLE_API_KEY:-}
       - GOOGLE_CSE_ID=${GOOGLE_CSE_ID:-}

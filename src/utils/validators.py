@@ -4,8 +4,7 @@ import re
 from urllib.parse import urlparse
 
 import phonenumbers
-from email_validator import EmailNotValidError
-from email_validator import validate_email as validate_email_lib
+from email_validator import EmailNotValidError, validate_email as validate_email_lib
 
 
 def validate_url(url: str) -> bool:

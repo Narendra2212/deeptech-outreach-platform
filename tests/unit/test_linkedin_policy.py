@@ -121,9 +121,7 @@ def test_company_reference():
 
 def test_reference_records_metadata_as_its_source():
     """A consumer must not mistake this for scraped profile content."""
-    reference = parse_linkedin_reference(
-        url="https://www.linkedin.com/in/x", title="X | LinkedIn"
-    )
+    reference = parse_linkedin_reference(url="https://www.linkedin.com/in/x", title="X | LinkedIn")
 
     assert reference.as_dict()["source"] == "search_engine_metadata"
 
@@ -251,9 +249,7 @@ def test_legacy_module_no_longer_fetches_or_parses_pages():
     import ast
     import pathlib
 
-    tree = ast.parse(
-        pathlib.Path("src/linkedin/discovery.py").read_text(encoding="utf-8")
-    )
+    tree = ast.parse(pathlib.Path("src/linkedin/discovery.py").read_text(encoding="utf-8"))
 
     imported: set[str] = set()
     for node in ast.walk(tree):
@@ -286,9 +282,7 @@ async def test_legacy_wrapper_returns_no_email(monkeypatch):
                 )
             ]
 
-    monkeypatch.setattr(
-        "src.search_engines.manager.SearchEngineManager", lambda: StubManager()
-    )
+    monkeypatch.setattr("src.search_engines.manager.SearchEngineManager", lambda: StubManager())
 
     from src.linkedin.discovery import LinkedInDiscovery
 

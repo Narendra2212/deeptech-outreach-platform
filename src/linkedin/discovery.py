@@ -56,9 +56,7 @@ class LinkedInDiscovery:
         if industry:
             query_parts.append(industry)
 
-        results = await SearchEngineManager().search(
-            " ".join(query_parts), num_results=20
-        )
+        results = await SearchEngineManager().search(" ".join(query_parts), num_results=20)
 
         profiles: list[dict[str, Any]] = []
         for result in results:

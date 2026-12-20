@@ -11,7 +11,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from src.ai_engine.agents import AgentRefusal, CFOAgent, SkillAgent
+from src.ai_engine.agents import AgentRefusalError, CFOAgent, SkillAgent
 from src.config.constants import FinancialBasis, ReviewStatus
 from src.database.connection import Base
 from src.database.models import AgentRun, FinancialPeriod
@@ -80,9 +80,7 @@ async def _seed(session, periods):
 
 
 def _period(month, *, payroll="10000", basis=FinancialBasis.ACTUAL, status=ReviewStatus.APPROVED):
-    return FinancialPeriod(
-        month=month, basis=basis, review_status=status, payroll=D(payroll)
-    )
+    return FinancialPeriod(month=month, basis=basis, review_status=status, payroll=D(payroll))
 
 
 # --------------------------------------------------------------------------
@@ -131,7 +129,7 @@ def test_agent_without_a_pack_is_rejected(model):
 
 
 async def test_running_a_restricted_skill_is_refused(agent, service):
-    with pytest.raises(AgentRefusal, match="restricted"):
+    with pytest.raises(AgentRefusalError, match="restricted"):
         await agent.run(
             "payroll-processing",
             "run payroll",
@@ -143,7 +141,7 @@ async def test_running_a_restricted_skill_is_refused(agent, service):
 
 async def test_running_another_packs_skill_is_refused(agent, service):
     """The CFO agent must not reach into the fundraising pack."""
-    with pytest.raises(AgentRefusal, match="fundraising"):
+    with pytest.raises(AgentRefusalError, match="fundraising"):
         await agent.run(
             "deck",
             "build a deck",
@@ -154,7 +152,7 @@ async def test_running_another_packs_skill_is_refused(agent, service):
 
 
 async def test_unknown_skill_is_refused(agent, service):
-    with pytest.raises(AgentRefusal, match="No skill named"):
+    with pytest.raises(AgentRefusalError, match="No skill named"):
         await agent.run(
             "no-such-skill",
             "do something",
@@ -166,12 +164,12 @@ async def test_unknown_skill_is_refused(agent, service):
 
 async def test_cfo_agent_refuses_to_run_without_financial_data(agent):
     """A CFO answer with no verified figures behind it is worse than none."""
-    with pytest.raises(AgentRefusal, match="requires verified financial data"):
+    with pytest.raises(AgentRefusalError, match="requires verified financial data"):
         await agent.run("cash-monitoring", "cash position", actor="a")
 
 
 async def test_refusal_happens_before_the_model_is_called(agent, model, service):
-    with pytest.raises(AgentRefusal):
+    with pytest.raises(AgentRefusalError):
         await agent.run(
             "payroll-processing",
             "run payroll",
@@ -188,9 +186,7 @@ async def test_refusal_happens_before_the_model_is_called(agent, model, service)
 # --------------------------------------------------------------------------
 
 
-async def test_prompt_carries_request_figures_and_instructions(
-    agent, model, session, service
-):
+async def test_prompt_carries_request_figures_and_instructions(agent, model, session, service):
     await _seed(session, [_period("2026-01"), _period("2026-02"), _period("2026-03")])
 
     await agent.run(

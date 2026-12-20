@@ -36,9 +36,14 @@ COPY --from=builder /usr/local/lib/python3.11/site-packages /usr/local/lib/pytho
 COPY --from=builder /usr/local/bin /usr/local/bin
 
 # Copy application code (config lives under src/config, not a top-level config/)
+# src/ carries the operator interface too (src/dashboard/frontend), which the
+# API process serves at /ui -- there is no separate frontend build or image.
 COPY src/ ./src/
 COPY alembic/ ./alembic/
-COPY alembic.ini ./alembic.ini
+# alembic.ini lives under src/, not at the repo root. It is copied to the root
+# here because `alembic` resolves script_location relative to the config file's
+# directory, and the migration scripts are at /app/alembic.
+COPY src/alembic.ini ./alembic.ini
 COPY pyproject.toml ./pyproject.toml
 
 # Create data/logs dirs owned by appuser (real data is mounted/volumed at runtime)

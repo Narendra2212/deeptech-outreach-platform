@@ -6,17 +6,14 @@ never retried.
 """
 
 import base64
-from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from src.config.constants import DispatchStatus, MessageState
 from src.database.connection import Base
-from src.database.models import OutreachMessage, SendLedger
+from src.database.models import OutreachMessage
 from src.integrations.gmail import (
-    DispatchReport,
     GmailAuthError,
     GmailCredentials,
     GmailSendError,
@@ -52,9 +49,7 @@ class StubSender:
         self.calls: list[dict] = []
 
     async def send(self, *, recipient, subject, body_text, reply_to=None):
-        self.calls.append(
-            {"recipient": recipient, "subject": subject, "body_text": body_text}
-        )
+        self.calls.append({"recipient": recipient, "subject": subject, "body_text": body_text})
         if self.raises:
             raise self.raises
         return SendReceipt(provider_message_id=self.message_id)
@@ -110,8 +105,11 @@ def test_mime_message_is_base64url_and_round_trips():
 
 def test_mime_message_supports_reply_to():
     raw = build_mime_message(
-        sender="a@b.test", recipient="c@d.test", subject="s",
-        body_text="b", reply_to="reply@aerora.test",
+        sender="a@b.test",
+        recipient="c@d.test",
+        subject="s",
+        body_text="b",
+        reply_to="reply@aerora.test",
     )
     assert "Reply-To: reply@aerora.test" in base64.urlsafe_b64decode(raw).decode()
 

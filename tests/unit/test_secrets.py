@@ -86,11 +86,7 @@ def isolate_runtime_config():
     names = [d.name for d in MANAGED_SECRETS] + ["SECRET_ENCRYPTION_KEY"]
     saved_env = {name: os.environ.get(name) for name in names}
     live = get_settings()
-    fields = [
-        field
-        for alias, field in secrets_module._alias_to_field().items()
-        if alias in names
-    ]
+    fields = [field for alias, field in secrets_module._alias_to_field().items() if alias in names]
     saved_fields = {field: getattr(live, field, None) for field in fields}
     saved_injected = dict(secrets_module._INJECTED)
 
@@ -410,9 +406,7 @@ def test_apply_stored_credentials_updates_live_settings(db_url, isolate_runtime_
     assert get_settings().openai_api_key == PLAINTEXT
 
 
-def test_clearing_a_credential_restores_the_environment_value(
-    db_url, isolate_runtime_config
-):
+def test_clearing_a_credential_restores_the_environment_value(db_url, isolate_runtime_config):
     """Deleting in the UI must not blank a value the deployment itself set."""
     key = generate_master_key()
     os.environ["SECRET_ENCRYPTION_KEY"] = key
@@ -441,6 +435,24 @@ def test_clearing_a_credential_restores_the_environment_value(
 
     assert os.environ["OPENAI_API_KEY"] == "from-the-deployment-environment"
     assert get_settings().openai_api_key == "from-the-deployment-environment"
+
+
+def test_sync_loader_never_raises_when_the_database_is_unreachable(
+    isolate_runtime_config,
+):
+    """The Celery worker calls this at process start.
+
+    A worker that cannot reach the credential table should boot and fail on the
+    task that needs a credential, not refuse to start at all -- otherwise one
+    database hiccup takes down scheduled crawling, deduplication and ranking
+    along with it.
+    """
+    from src.config.secrets import load_stored_credentials_sync
+
+    os.environ["SECRET_ENCRYPTION_KEY"] = generate_master_key()
+
+    # No PostgreSQL is running in unit tests, so the connection fails.
+    assert load_stored_credentials_sync() == []
 
 
 def test_apply_without_master_key_is_a_no_op(db_url, isolate_runtime_config):
@@ -507,9 +519,7 @@ def test_api_never_returns_a_stored_value(client):
     listed = client.get("/api/settings/credentials")
     assert PLAINTEXT not in listed.text
 
-    item = next(
-        i for i in listed.json()["items"] if i["name"] == "OPENAI_API_KEY"
-    )
+    item = next(i for i in listed.json()["items"] if i["name"] == "OPENAI_API_KEY")
     assert item["is_set"] is True
     assert item["hint"].endswith("XYZ9")
     assert item["updated_by"] == "tester"
@@ -561,9 +571,7 @@ def test_api_delete_clears_the_credential(client):
         json={"value": PLAINTEXT, "actor": "tester"},
     )
 
-    response = client.delete(
-        "/api/settings/credentials/OPENAI_API_KEY", params={"actor": "tester"}
-    )
+    response = client.delete("/api/settings/credentials/OPENAI_API_KEY", params={"actor": "tester"})
 
     assert response.status_code == 200
     assert response.json()["is_set"] is False

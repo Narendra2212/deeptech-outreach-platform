@@ -25,10 +25,10 @@ fact must come from :mod:`src.finance`.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
-from typing import Iterable, Mapping
 
 import yaml
 
@@ -329,9 +329,7 @@ class SkillRegistry:
             try:
                 resolved.append(self.get(related_name))
             except SkillNotFoundError:
-                logger.debug(
-                    "Unresolved related skill", skill=name, related=related_name
-                )
+                logger.debug("Unresolved related skill", skill=name, related=related_name)
         return tuple(resolved)
 
     def dependency_graph(self) -> dict[str, tuple[str, ...]]:

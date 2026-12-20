@@ -18,7 +18,7 @@ so a test or a mistaken call cannot deliver anything.
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,7 +26,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.config.constants import (
     CommitmentStatus,
     InvestmentStage,
-    MeetingStatus,
     MessageState,
     RoundStatus,
     SuppressionScope,
@@ -233,9 +232,7 @@ async def list_rounds(
 
 
 @router.post("/rounds", status_code=201)
-async def create_round(
-    payload: RoundIn, session: AsyncSession = Depends(get_session)
-):
+async def create_round(payload: RoundIn, session: AsyncSession = Depends(get_session)):
     """Create a round.
 
     Cheque bounds are validated here as well as in the model: a reversed pair
@@ -251,9 +248,7 @@ async def create_round(
             detail="minimum_check cannot exceed maximum_check",
         )
 
-    fundraising_round = FundraisingRound(
-        **payload.model_dump(), status=RoundStatus.PLANNING
-    )
+    fundraising_round = FundraisingRound(**payload.model_dump(), status=RoundStatus.PLANNING)
     session.add(fundraising_round)
     await session.commit()
     # Refresh so the response reports the stored NUMERIC scale. Without this a
@@ -271,9 +266,7 @@ async def _get_round(session: AsyncSession, round_id: int) -> FundraisingRound:
 
 
 @router.get("/rounds/{round_id}")
-async def get_round(
-    round_id: int = Path(ge=1), session: AsyncSession = Depends(get_session)
-):
+async def get_round(round_id: int = Path(ge=1), session: AsyncSession = Depends(get_session)):
     return _round_out(await _get_round(session, round_id))
 
 
@@ -301,9 +294,7 @@ async def get_round_progress(
         "active_targets": progress.active_targets,
         "passed": progress.passed,
         "committed": progress.committed,
-        "stage_counts": [
-            {"stage": s.stage, "count": s.count} for s in progress.stage_counts
-        ],
+        "stage_counts": [{"stage": s.stage, "count": s.count} for s in progress.stage_counts],
     }
 
 
@@ -357,9 +348,7 @@ async def create_target(
             status_code=409, detail="This investor is already a target in the round"
         )
 
-    target = InvestorTarget(
-        round_id=round_id, stage=TargetStage.RESEARCH, **payload.model_dump()
-    )
+    target = InvestorTarget(round_id=round_id, stage=TargetStage.RESEARCH, **payload.model_dump())
     session.add(target)
     await session.flush()
     await session.commit()
@@ -411,9 +400,7 @@ async def transition_target(
 
 
 @router.get("/targets/{target_id}/history")
-async def target_history(
-    target_id: int = Path(ge=1), session: AsyncSession = Depends(get_session)
-):
+async def target_history(target_id: int = Path(ge=1), session: AsyncSession = Depends(get_session)):
     """Pipeline history for a target, oldest first."""
     await _get_target(session, target_id)
     events = await PipelineService(session).history(target_id)
@@ -459,11 +446,11 @@ async def score_target(
                 {"connector_name": i.connector_name, "strength": i.strength}
                 for i in (
                     await session.execute(
-                        select(WarmIntroduction).where(
-                            WarmIntroduction.target_id == target_id
-                        )
+                        select(WarmIntroduction).where(WarmIntroduction.target_id == target_id)
                     )
-                ).scalars().all()
+                )
+                .scalars()
+                .all()
             ],
         },
         {
@@ -488,9 +475,7 @@ async def score_target(
 
 
 @router.post("/messages", status_code=201)
-async def create_message(
-    payload: MessageIn, session: AsyncSession = Depends(get_session)
-):
+async def create_message(payload: MessageIn, session: AsyncSession = Depends(get_session)):
     """Draft an outreach message. Always created as a draft."""
     message = OutreachMessage(
         recipient_address=payload.recipient_address,
@@ -608,9 +593,7 @@ async def reserve_send(
 
 
 @router.post("/suppressions", status_code=201)
-async def add_suppression(
-    payload: SuppressionIn, session: AsyncSession = Depends(get_session)
-):
+async def add_suppression(payload: SuppressionIn, session: AsyncSession = Depends(get_session)):
     """Add a do-not-contact entry, or reactivate an existing one."""
     suppression = await SendControls(session).add_suppression(
         scope=payload.scope,
@@ -634,9 +617,7 @@ async def add_suppression(
 
 
 @router.get("/targets/{target_id}/meetings")
-async def list_meetings(
-    target_id: int = Path(ge=1), session: AsyncSession = Depends(get_session)
-):
+async def list_meetings(target_id: int = Path(ge=1), session: AsyncSession = Depends(get_session)):
     await _get_target(session, target_id)
     result = await session.execute(
         select(InvestorMeeting)
@@ -699,9 +680,7 @@ async def list_commitments(
     round_id: int = Path(ge=1), session: AsyncSession = Depends(get_session)
 ):
     await _get_round(session, round_id)
-    result = await session.execute(
-        select(Commitment).where(Commitment.round_id == round_id)
-    )
+    result = await session.execute(select(Commitment).where(Commitment.round_id == round_id))
     commitments = result.scalars().all()
     return {
         "items": [

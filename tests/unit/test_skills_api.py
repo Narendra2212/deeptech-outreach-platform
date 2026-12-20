@@ -81,9 +81,7 @@ def test_search_filters_results(client):
 
 def test_search_combined_with_include_restricted_is_rejected(client):
     """Ambiguous request: search is active-only by design."""
-    response = client.get(
-        "/api/skills", params={"q": "tax", "include_restricted": True}
-    )
+    response = client.get("/api/skills", params={"q": "tax", "include_restricted": True})
     assert response.status_code == 400
 
 

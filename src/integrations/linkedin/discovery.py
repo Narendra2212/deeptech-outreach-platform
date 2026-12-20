@@ -17,8 +17,9 @@ produce an address with no usable provenance.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Protocol, Sequence
+from typing import Protocol
 
 from src.integrations.linkedin.policy import (
     LinkedInPolicyError,
@@ -128,9 +129,7 @@ class LinkedInSearchService:
                 url = getattr(hit, "url", "") or ""
                 title = getattr(hit, "title", "") or ""
 
-                reference = parse_linkedin_reference(
-                    url=url, title=title, discovered_via="search"
-                )
+                reference = parse_linkedin_reference(url=url, title=title, discovered_via="search")
                 if reference is None:
                     result.non_linkedin_skipped += 1
                     continue

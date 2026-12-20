@@ -33,6 +33,12 @@ uvicorn[standard]>=0.24.0
 pydantic>=2.5.0
 pydantic-settings>=2.1.0
 
+# Credential encryption. src/config/secrets.py imports cryptography.fernet
+# directly. It was previously present only transitively (via scrapy and
+# pyOpenSSL); declaring it explicitly means the module that encrypts every
+# stored credential does not depend on another package's dependency choices.
+cryptography>=42.0.0
+
 # AI/ML
 sentence-transformers>=2.2.0
 scikit-learn>=1.3.0
@@ -83,5 +89,9 @@ aiosqlite>=0.19.0
 # Both pull large trees (PyTorch, Playwright browsers); the adapters in
 # src/documents/ and src/crawler/adapters/ import them lazily so the app starts
 # without them.
-docling>=2.0.0
 crawl4ai>=0.4.0
+
+# Docling is intentionally absent here: it needs ~3 GB with its PyTorch tree,
+# and DoclingAdapter.is_available() reports False rather than raising when it
+# is missing, so the platform runs correctly without it. Install it
+# deliberately, in an image sized for it:  pip install -e ".[documents]"

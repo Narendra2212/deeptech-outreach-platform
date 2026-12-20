@@ -1,7 +1,7 @@
 """Agents that run skills against verified platform data."""
 
 from src.ai_engine.agents.base import (
-    AgentRefusal,
+    AgentRefusalError,
     LanguageModel,
     SkillAgent,
     SkillRunResult,
@@ -17,7 +17,7 @@ from src.ai_engine.agents.providers import (
 )
 
 __all__ = [
-    "AgentRefusal",
+    "AgentRefusalError",
     "CFOAgent",
     "FundraisingAgent",
     "InvestorRelationsAgent",

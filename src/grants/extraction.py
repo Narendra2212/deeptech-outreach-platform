@@ -16,10 +16,11 @@ one does not. Every function returns ``None`` rather than a best guess, and
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
-from datetime import date, datetime
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal, InvalidOperation
-from typing import Any, Iterable
+from typing import Any
 
 from src.utils.logging import get_logger
 
@@ -36,10 +37,30 @@ __all__ = [
 
 #: Month names, including the abbreviations portals use inconsistently.
 _MONTHS = {
-    "january": 1, "jan": 1, "february": 2, "feb": 2, "march": 3, "mar": 3,
-    "april": 4, "apr": 4, "may": 5, "june": 6, "jun": 6, "july": 7, "jul": 7,
-    "august": 8, "aug": 8, "september": 9, "sep": 9, "sept": 9,
-    "october": 10, "oct": 10, "november": 11, "nov": 11, "december": 12, "dec": 12,
+    "january": 1,
+    "jan": 1,
+    "february": 2,
+    "feb": 2,
+    "march": 3,
+    "mar": 3,
+    "april": 4,
+    "apr": 4,
+    "may": 5,
+    "june": 6,
+    "jun": 6,
+    "july": 7,
+    "jul": 7,
+    "august": 8,
+    "aug": 8,
+    "september": 9,
+    "sep": 9,
+    "sept": 9,
+    "october": 10,
+    "oct": 10,
+    "november": 11,
+    "nov": 11,
+    "december": 12,
+    "dec": 12,
 }
 
 #: Phrases that mean "no fixed deadline". Treating one of these as a date is how
@@ -75,22 +96,39 @@ _DEADLINE_LABELS = (
 
 #: Currency symbols and codes seen on the portals in GOVERNMENT_PORTALS.
 _CURRENCY_SYMBOLS = {
-    "₹": "INR", "rs.": "INR", "rs": "INR", "inr": "INR",
-    "$": "USD", "usd": "USD", "us$": "USD",
-    "€": "EUR", "eur": "EUR",
-    "£": "GBP", "gbp": "GBP",
-    "¥": "JPY", "jpy": "JPY",
+    "₹": "INR",
+    "rs.": "INR",
+    "rs": "INR",
+    "inr": "INR",
+    "$": "USD",
+    "usd": "USD",
+    "us$": "USD",
+    "€": "EUR",
+    "eur": "EUR",
+    "£": "GBP",
+    "gbp": "GBP",
+    "¥": "JPY",
+    "jpy": "JPY",
 }
 
 #: Indian numbering, which several portals use and a naive parser mangles.
-_INDIAN_MULTIPLIERS = {"lakh": Decimal(100_000), "lakhs": Decimal(100_000),
-                       "crore": Decimal(10_000_000), "crores": Decimal(10_000_000)}
+_INDIAN_MULTIPLIERS = {
+    "lakh": Decimal(100_000),
+    "lakhs": Decimal(100_000),
+    "crore": Decimal(10_000_000),
+    "crores": Decimal(10_000_000),
+}
 
-_SCALE_MULTIPLIERS = {"k": Decimal(1_000), "m": Decimal(1_000_000),
-                      "mn": Decimal(1_000_000), "bn": Decimal(1_000_000_000),
-                      "b": Decimal(1_000_000_000),
-                      "million": Decimal(1_000_000), "billion": Decimal(1_000_000_000),
-                      "thousand": Decimal(1_000)}
+_SCALE_MULTIPLIERS = {
+    "k": Decimal(1_000),
+    "m": Decimal(1_000_000),
+    "mn": Decimal(1_000_000),
+    "bn": Decimal(1_000_000_000),
+    "b": Decimal(1_000_000_000),
+    "million": Decimal(1_000_000),
+    "billion": Decimal(1_000_000_000),
+    "thousand": Decimal(1_000),
+}
 
 
 @dataclass(frozen=True)
@@ -228,9 +266,7 @@ def extract_deadline(text: str) -> tuple[date | None, bool]:
     # The window deliberately allows '.', because dotted dates (15.03.2027) are
     # common and excluding periods truncated them at the first separator. It is
     # bounded to 60 characters so an unrelated later date cannot be picked up.
-    for match in re.finditer(
-        rf"(?:{label_pattern})[:\s\-–]*([^\n;]{{0,60}})", lowered
-    ):
+    for match in re.finditer(rf"(?:{label_pattern})[:\s\-–]*([^\n;]{{0,60}})", lowered):
         window = match.group(1)
         for candidate in re.finditer(
             # Ordinal suffixes and a trailing comma after the day are both
@@ -314,7 +350,7 @@ def extract_funding_range(text: str) -> tuple[Decimal | None, Decimal | None, st
         rf"{amount}{separator}([\d,]+(?:\.\d+)?)\s*({indian_alternation})",
     )
 
-    for index, pattern in enumerate(range_patterns):
+    for pattern in range_patterns:
         range_match = re.search(pattern, lowered)
         if not range_match:
             continue
@@ -386,8 +422,7 @@ def extract_trl_range(text: str) -> tuple[int | None, int | None]:
 
 def _extract_eligibility(text: str) -> str | None:
     match = re.search(
-        r"(?:eligibility|who can apply|eligible applicants)[:\s]*(.{20,600}?)"
-        r"(?:\n\n|\Z)",
+        r"(?:eligibility|who can apply|eligible applicants)[:\s]*(.{20,600}?)" r"(?:\n\n|\Z)",
         text,
         re.IGNORECASE | re.DOTALL,
     )
@@ -423,9 +458,7 @@ def parse_grant_page(
     eligibility = _extract_eligibility(text)
 
     lowered = (text or "").lower()
-    sectors = tuple(
-        sector for sector in known_sectors if str(sector).lower() in lowered
-    )
+    sectors = tuple(sector for sector in known_sectors if str(sector).lower() in lowered)
 
     unresolved: list[str] = []
     if deadline is None and not rolling:

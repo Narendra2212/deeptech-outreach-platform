@@ -5,6 +5,7 @@ from datetime import datetime
 from celery import shared_task
 from celery.schedules import crontab
 
+from src.config.settings import get_settings
 from src.crawler.engine import CrawlerEngine
 from src.database.connection import AsyncSessionLocal
 from src.database.models import Opportunity
@@ -183,12 +184,8 @@ class GrantTasks:
 
             service = GrantDiscoveryService(
                 _Fetcher(),
-                robots=RobotsCache(
-                    user_agent=settings.user_agent, fetch_text=_fetch_text
-                ),
-                budget=CrawlBudget(
-                    min_interval_seconds=settings.crawl_delay
-                ),
+                robots=RobotsCache(user_agent=settings.user_agent, fetch_text=_fetch_text),
+                budget=CrawlBudget(min_interval_seconds=settings.crawl_delay),
                 respect_robots=settings.robotstxt_obey,
             )
             result = await service.discover(countries=countries)
@@ -222,9 +219,7 @@ class GrantTasks:
             from src.grants.extraction import ExtractedGrant
 
             async with AsyncSessionLocal() as db:
-                result = await db.execute(
-                    select(Opportunity).where(Opportunity.is_active)
-                )
+                result = await db.execute(select(Opportunity).where(Opportunity.is_active))
                 opportunities = result.scalars().all()
 
             grants = [
@@ -248,10 +243,7 @@ class GrantTasks:
             )
             ranked = rank_grants(grants, company)
 
-            urgent = [
-                r for r in ranked
-                if r.urgency in (Urgency.CRITICAL, Urgency.URGENT)
-            ]
+            urgent = [r for r in ranked if r.urgency in (Urgency.CRITICAL, Urgency.URGENT)]
             return {
                 "assessed": len(ranked),
                 "urgent": len(urgent),

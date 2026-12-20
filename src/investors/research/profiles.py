@@ -12,9 +12,10 @@ file. Monetary bounds use :class:`~decimal.Decimal` for consistency with
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 __all__ = [
     "CompanyProfile",
