@@ -199,6 +199,19 @@ def test_deploy_only_runs_from_main():
     assert "push" in condition
 
 
+def test_integration_tests_create_their_own_schema():
+    """CI starts an empty PostgreSQL on every run.
+
+    The integration conftest used to assume the tables already existed, which
+    was true only on a machine where someone had run the migrations by hand.
+    Against a fresh database every test there failed on a missing relation.
+    """
+    conftest = (REPO_ROOT / "tests" / "integration" / "conftest.py").read_text(encoding="utf-8")
+
+    assert "create_all" in conftest
+    assert 'scope="session"' in conftest
+
+
 def test_the_test_job_runs_against_a_real_database():
     """Several guarantees (send-once, NUMERIC precision) only hold on Postgres."""
     workflow = yaml.safe_load(
