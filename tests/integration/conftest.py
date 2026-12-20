@@ -25,6 +25,12 @@ def _async_url(url: str) -> str:
     )
 
 
+def _sync_url(url: str) -> str:
+    return url.replace("postgresql+asyncpg://", "postgresql+psycopg2://").replace(
+        "postgresql://", "postgresql+psycopg2://"
+    )
+
+
 def _reachable(url: str) -> bool:
     """Whether a synchronous connection can be opened."""
     if not url:
@@ -32,12 +38,7 @@ def _reachable(url: str) -> bool:
     try:
         from sqlalchemy import create_engine, text
 
-        sync = create_engine(
-            url.replace("postgresql+asyncpg://", "postgresql+psycopg2://").replace(
-                "postgresql://", "postgresql+psycopg2://"
-            ),
-            connect_args={"connect_timeout": 3},
-        )
+        sync = create_engine(_sync_url(url), connect_args={"connect_timeout": 3})
         with sync.connect() as conn:
             conn.execute(text("SELECT 1"))
         sync.dispose()
@@ -52,6 +53,37 @@ requires_db = pytest.mark.skipif(
     not DB_AVAILABLE,
     reason="No reachable PostgreSQL. Set DATABASE_URL to run integration tests.",
 )
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _schema():
+    """Create the schema once, before any integration test runs.
+
+    These tests previously assumed the database already had its tables, which
+    held only when someone had run the migrations by hand first. A continuous
+    integration service starts an empty PostgreSQL every time, so every test
+    here failed on ``relation "fundraising_rounds" does not exist`` -- and
+    because the lint step failed earlier in the job, nobody ever saw it.
+
+    ``create_all`` rather than the Alembic chain: these tests assert what the
+    models declare (NUMERIC precision, real enum types, the send-once unique
+    constraint), and it is also what the application itself does at startup.
+    ``checkfirst`` is on by default, so pointing DATABASE_URL at an
+    already-migrated database creates nothing and destroys nothing.
+    """
+    if not DB_AVAILABLE:
+        return
+
+    from sqlalchemy import create_engine
+
+    import src.database.models  # noqa: F401 - imports register every table
+    from src.database.connection import Base
+
+    engine = create_engine(_sync_url(DATABASE_URL))
+    try:
+        Base.metadata.create_all(engine)
+    finally:
+        engine.dispose()
 
 
 @pytest.fixture
