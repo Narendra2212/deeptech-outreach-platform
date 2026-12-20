@@ -245,5 +245,25 @@ python -m pip check
 ```
 
 Platform totals at review: **50 API routes**, **32 tables**, **3 migrations**,
-**70 skills across 4 packs**, **100 Python modules** under `src/`,
-**470 passing tests**.
+**70 skills across 4 packs**, **110 Python modules** under `src/`,
+**600 passing tests** (584 unit, 16 integration).
+
+### Addendum — defects found while completing the platform modules
+
+Building out `grants`, `scheduler`, `linkedin`, `cli` and `startups` surfaced
+four live defects in code that predated this work. Each is fixed, and each is
+worth knowing about because they share a shape: **code that appeared to work
+while doing nothing, or doing the wrong thing quietly.**
+
+| Defect | Consequence |
+|---|---|
+| `verify_emails_batch` called `asyncio.run()` from inside an event loop | The task raised on every run; it had never worked |
+| Five CLI commands printed a message and exited zero | A cron job would report healthy while doing nothing |
+| `src/linkedin` fetched LinkedIn and harvested emails from markup | Breach of LinkedIn's User Agreement; contacts with no provenance |
+| Startup collector recorded search titles as company names | Listicles and news articles stored as companies |
+
+A fifth was caught by a test during development: grant funding extraction
+matched "TRL 4 to 7" as a money range, recording a maximum award of 7.
+
+None of these would have failed loudly in production. That is the argument for
+the assertions now covering them.

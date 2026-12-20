@@ -1,7 +1,7 @@
-# Implementation Status
+﻿# Implementation Status
 
-Aerora Dynamics Private Limited — DeepTech Outreach Platform
-Branch: `feat/upstream-integration` · Updated: **2026-12-19**
+Aerora Dynamics Private Limited â€” DeepTech Outreach Platform
+Branch: `feat/upstream-integration` Â· Updated: **2026-12-19**
 
 This file records what is actually built and verified. Cloning or inspecting an
 upstream repository is not integration and is never reported as such here.
@@ -10,27 +10,27 @@ upstream repository is not integration and is never reported as such here.
 
 | Execution step | Status |
 |---|---|
-| 1. Clone, inspect and licence-audit 7 upstream repositories | ✅ **Complete** |
-| 2. Integrate Outreachr fundraising workflow logic | ✅ **Complete** — pipeline, evidence, send controls |
-| 3. Integrate IR Kit financial and IR implementations | 🟡 **Partial** — all maths done; investor updates and board reporting not built |
-| 4. Import Fundraising OS and VC Fundraising skill packs | ✅ **Complete** — both imported and registered |
-| 5. Import Crewm8 CFO skills, integrate CFO services | ✅ **Complete** — 36 skills, registry, CFO agent |
-| 6. Integrate Docling | 🟡 **Adapter complete, library not installable here** (needs ~3 GB) |
-| 7. Integrate Crawl4AI as an optional crawler adapter | ✅ **Complete** — installed and routed |
-| 8. Connect adopted features to CRM, PostgreSQL, API | ✅ **Complete** — finance and fundraising both reachable over HTTP |
-| 9. End-to-end workflow tests | ✅ **Complete** — 16 integration tests against live PostgreSQL 16.4 |
-| 10. Production-readiness review | ✅ **Complete** — `docs/DEPLOYMENT_READINESS.md` |
+| 1. Clone, inspect and licence-audit 7 upstream repositories | âœ… **Complete** |
+| 2. Integrate Outreachr fundraising workflow logic | âœ… **Complete** â€” pipeline, evidence, send controls |
+| 3. Integrate IR Kit financial and IR implementations | ðŸŸ¡ **Partial** â€” all maths done; investor updates and board reporting not built |
+| 4. Import Fundraising OS and VC Fundraising skill packs | âœ… **Complete** â€” both imported and registered |
+| 5. Import Crewm8 CFO skills, integrate CFO services | âœ… **Complete** â€” 36 skills, registry, CFO agent |
+| 6. Integrate Docling | ðŸŸ¡ **Adapter complete, library not installable here** (needs ~3 GB) |
+| 7. Integrate Crawl4AI as an optional crawler adapter | âœ… **Complete** â€” installed and routed |
+| 8. Connect adopted features to CRM, PostgreSQL, API | âœ… **Complete** â€” finance and fundraising both reachable over HTTP |
+| 9. End-to-end workflow tests | âœ… **Complete** â€” 16 integration tests against live PostgreSQL 16.4 |
+| 10. Production-readiness review | âœ… **Complete** â€” `docs/DEPLOYMENT_READINESS.md` |
 
 ## Totals
 
 | | |
 |---|---|
-| Tests | 0 runnable → **550 passing** (534 unit, 16 integration) |
-| API routes | app unimportable → **50** |
-| Database tables | 10 → **32** |
-| Alembic migrations | 0 → **3** (linear, single head `20261219_03`) |
-| Skill packs / skills | 0 → **3 packs, 59 skills** |
-| Python modules under `src/` | 65 → **91** |
+| Tests | 0 runnable â†’ **600 passing** (584 unit, 16 integration) |
+| API routes | app unimportable â†’ **50** |
+| Database tables | 10 â†’ **32** |
+| Alembic migrations | 0 â†’ **3** (linear, single head `20261219_03`) |
+| Skill packs / skills | 0 â†’ **3 packs, 59 skills** |
+| Python modules under `src/` | 65 â†’ **91** |
 
 ## Delivered
 
@@ -95,7 +95,7 @@ non-participating waterfall.
 
 59 skills across three packs, imported byte-identical so they can be diffed
 against future releases. `payroll-processing` and `tax-compliance-management`
-are gated in code — excluded from `active_skills()` and `search()`, with a
+are gated in code â€” excluded from `active_skills()` and `search()`, with a
 reference-only notice prefixed to their text.
 
 ### 5. CFO agent (`53313c28`, `f93df543`)
@@ -114,7 +114,7 @@ are not required.** Aggregator hosts are never promoted to a fund's own source.
 Upstream's provenance vocabulary is preserved exactly and *enforced*:
 `may_contact()` refuses inferred addresses unless explicitly permitted, and
 refuses role mailboxes outright. `from_public_page` does not fall back to
-inference — that is a separate call, so the two can never be confused.
+inference â€” that is a separate call, so the two can never be confused.
 
 ### 7. Document and crawler adapters (`0eb29625`)
 
@@ -134,7 +134,7 @@ diligence, commitments and tasks. App now registers 50 routes.
 - Approval and reservation are separate endpoints. There is no single "send"
   call that could skip review.
 - **No endpoint dispatches mail.** `/reserve-send` writes the ledger row and
-  stops. Dispatch is a worker concern, so no API call — and no test — can
+  stops. Dispatch is a worker concern, so no API call â€” and no test â€” can
   deliver a message.
 - `PATCH` on a message revokes its approval and returns it to draft, so
   edit-then-send returns 409.
@@ -153,9 +153,9 @@ cannot be read as closed money.
 Three modules the upstream directive listed as "existing to preserve" were
 hollow scaffolding: 95, 189 and 67 lines. Two carried live defects.
 
-**Grants** (95 → 1,081 lines). Deadline extraction across eight real portal
+**Grants** (95 â†’ 1,081 lines). Deadline extraction across eight real portal
 formats, taking the **latest** labelled deadline because portals list a
-first-stage and a final one. Rolling deadlines detected explicitly — reading
+first-stage and a final one. Rolling deadlines detected explicitly â€” reading
 "accepted on a rolling basis" as a date marks a permanently open scheme expired.
 
 Funding extraction handles lakh and crore notation, and now **requires a
@@ -163,38 +163,57 @@ currency anchor**: without one, "TRL 4 to 7" parsed as a money range, and a test
 caught a grant recorded with a maximum award of 7.
 
 Eligibility separates hard gates from scoring. A TRL band the company falls
-outside is a rejection, not a low score — applying anyway wastes the two to four
+outside is a rejection, not a low score â€” applying anyway wastes the two to four
 weeks a real application takes. Unknowns never read as pass.
 
 Discovery replaces unbounded link-following that had no robots check and no page
 limit, which on a government portal means thousands of requests.
 
-**Scheduler** (189 → 337). Fixed a live bug: `verify_emails_batch` called
+**Scheduler** (189 â†’ 337). Fixed a live bug: `verify_emails_batch` called
 `batch_verify()`, which runs `asyncio.run()` internally, from inside an event
 loop. That raises immediately, so the task had never worked. Added the three
-missing tasks, including the dispatch worker with `max_retries=0` — a Celery
+missing tasks, including the dispatch worker with `max_retries=0` â€” a Celery
 retry would re-enter dispatch for rows whose outcome is unknown.
 
-**LinkedIn** (67 → 77 + 776 in `integrations`). The old module fetched
+**LinkedIn** (67 â†’ 77 + 776 in `integrations`). The old module fetched
 `linkedin.com` directly, parsed it with BeautifulSoup and harvested emails from
 the markup, breaching LinkedIn's User Agreement. Policy is now enforced in code,
 the fetching path was removed rather than deprecated, and a test asserts against
 the parsed AST that no HTTP client or HTML parser is imported.
 
+### 10. CLI and startup collection (`4c6bf916`)
+
+The last two hollow modules, both actively misleading rather than merely thin.
+
+**Five of eight CLI commands printed a message and exited zero without doing
+anything** â€” `verify-emails`, `rank`, `generate-outreach`, `export`,
+`scheduler`. A zero exit code with a reassuring message reads as success, so a
+cron job calling `verify-emails` would have reported healthy indefinitely. Each
+now does the work or exits non-zero naming what is missing. Added
+`discover-grants` and `import-financials`, and changed `dashboard` to bind
+`127.0.0.1` rather than `0.0.0.0`.
+
+**The startup collector recorded articles as companies.** It mapped a search
+result straight onto a record, so "Top 10 Drone Startups in 2025 | TechCrunch"
+became a startup with TechCrunch's URL. Publisher hosts, editorial paths and
+listicle-shaped titles are now rejected, names derive from the site rather than
+a headline, and websites normalise to the root. Queries build from the requested
+sectors instead of the hardcoded "2024 2025" that had already gone stale.
+
 ## Blockers and gaps
 
-### Migrations — RESOLVED, verified on PostgreSQL 16.4
+### Migrations â€” RESOLVED, verified on PostgreSQL 16.4
 
 `scripts/verify_migrations.py` runs the documented production path against a
 live cluster: `create_all` for the ten pre-existing tables, then the full chain.
-Upgrade to head, downgrade to base and re-upgrade all complete cleanly — 33
+Upgrade to head, downgrade to base and re-upgrade all complete cleanly â€” 33
 tables, 22 enum types, 170 indexes, money columns confirmed `numeric(20,2)` from
 `information_schema`, zero float columns.
 
 The downgrade is the part worth noting: a migration that cannot be reversed is a
 one-way door during an incident.
 
-### Vendored GPL/AGPL tree — RESOLVED
+### Vendored GPL/AGPL tree â€” RESOLVED
 
 Deleted from the working tree. No code from it was ever adopted, and the
 `.gitignore` rule remains as a guard.
@@ -233,7 +252,7 @@ record, so `opening_cash` must be supplied per request.
 `complete()` is unexercised (`providers.py` at 64% coverage). Mocking the SDK
 internals would test the mock.
 
-### Vendored reference tree — needs your decision
+### Vendored reference tree â€” needs your decision
 
 `deeptech-outreach-platform-main/` still holds ~1.2 GB including GPL-3.0
 (erpnext), AGPL-3.0 plus commercial (metabase) and Sustainable Use Licence
@@ -256,7 +275,7 @@ mixin alters the default for every table, so it was left alone.
   writes go through the importer or directly.
 - **Production operational surround.** Secrets management, per-caller
   authentication, log aggregation, error tracking and alerting are all absent.
-  See `docs/DEPLOYMENT_READINESS.md` §1 and §4.
+  See `docs/DEPLOYMENT_READINESS.md` Â§1 and Â§4.
 - **No deployment-readiness report** (step 10).
 - **`src/integrations/gmail/`, `src/integrations/linkedin/`, `src/imports/`,
   `src/ai_engine/skills/investor_relations/`** do not exist. Deliberately not
@@ -270,7 +289,7 @@ mixin alters the default for every table, so it was left alone.
 
 ```
 python -m pytest tests/unit
-550 passed, 17 skipped, 2 deselected
+584 passed, 17 skipped, 2 deselected (600 with DATABASE_URL set)
 
 The 17 skips are the integration suite without DATABASE_URL set, plus the
 Crawl4AI missing-dependency path. The 2 deselected are the live-internet
@@ -309,3 +328,4 @@ isolation. It now stubs `_check_mx`.
 5. Gmail OAuth plus a dispatch worker, so a reserved send can actually be
    delivered under the existing approval and suppression guards.
 6. Integration tests against the Docker compose stack, then the readiness review.
+
