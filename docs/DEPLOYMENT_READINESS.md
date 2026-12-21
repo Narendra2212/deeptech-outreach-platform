@@ -270,6 +270,9 @@ through the API.
 | Error tracking | None |
 | Metrics and alerting | None. Minimum: ambiguous-send count, failed dispatch rate, unapproved-period age |
 | Rate limiting on the API | None |
+| Dependency upper bounds / lockfile | **Missing.** Unbounded `>=` ranges already broke the build once; a fresh resolve can break it again silently |
+| GitHub Actions repo variables | **Not set.** `build` reaches OIDC and fails. The AWS role and trust policy are correct |
+| Root user for AWS access | In use. Create an IAM user or Identity Center principal and stop using root |
 | CORS | Wildcard in development, fixed origin in production. Verify before exposure |
 | Celery worker deployment | Declared; dispatch worker not yet scheduled |
 | Crawl robots/terms review | Enforced in code; no legal sign-off recorded |
@@ -376,6 +379,54 @@ above:
 
 Both were found by linters that had never been able to report, because the gate
 they ran in had never been reachable.
+
+### Addendum — first actual deployment
+
+Deployed to AWS account `273709947018`, `us-east-1`, on instance
+`i-0064b26b46c0a27b9` (`deeptech-outreach-production`, t3.medium).
+
+**It had never been deployed before.** The infrastructure was provisioned in
+September, but the ECR repository was empty, no application container had ever
+run on the host, and the instance was stopped. Every "already deployed" claim
+rested on Terraform having run, not on anything serving traffic.
+
+Two further causes of the pipeline never completing, on top of the four above:
+
+| Cause | Effect |
+|---|---|
+| `aiosqlite` declared in requirements.txt but not pyproject.toml | CI installs with `pip install -e ".[dev]"`, which never reads requirements.txt. Most unit tests run against a throwaway SQLite file, so the dialect failed to load and hundreds of tests failed — while passing locally, where the package happens to be present |
+| `Query(enum=[...])` in the export endpoint | Removed from FastAPI. Raises `TypeError` at import, so the application object could not be constructed at all. Invisible locally (fastapi 0.115.14) and fatal in any fresh install (0.168.3) |
+
+The second is the more important lesson. Every dependency is declared `>=`
+with no upper bound, so the resolved versions depend on when the environment
+was built. A fresh install today gets fastapi 0.168.3, pydantic 2.14.4,
+SQLAlchemy 2.1.10 and starlette 1.11.2; this development machine has
+fastapi 0.115.14. Anything removed or changed between those versions fails only
+in CI and in the container, which is the worst place to discover it.
+
+It was found by building the image on the instance and running the suite inside
+it with the repository mounted — reproducing the dependency set rather than
+approximating it. That is now the way to verify a dependency-related failure:
+
+```bash
+docker run --rm --network host --user root -v /opt/build/repo:/app \
+  -e PYTHONPATH=/app -e DATABASE_URL=postgresql://... \
+  -w /app deeptech-outreach:latest python -m pytest
+```
+
+**Verified on the running deployment:** `/health` 200; `/` redirects to `/ui/`;
+`/ui/` and its assets served without an API key; `/api/*` 401 without the key
+and 200 with it; 44 OpenAPI paths; `encryption_configured: true`; 33 tables
+created including `app_secrets`; all six containers healthy;
+`restart: unless-stopped` so a reboot recovers.
+
+**Drift worth knowing about.** `deploy.sh` and `docker-compose.prod.yml` are
+embedded in the EC2 user_data, which runs only on first boot, and the instance
+sets `user_data_replace_on_change = false`. Editing them in the repository
+therefore does not reach a running instance — they were copied across with SSM.
+Until that is restructured (fetch them at deploy time, or template them from
+the image), any change to either file needs the same manual step, and a
+`terraform apply` will not deliver it.
 
 ### Addendum — credential plumbing for the deployed stack
 
