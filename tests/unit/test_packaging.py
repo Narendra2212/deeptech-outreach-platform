@@ -156,6 +156,32 @@ def test_nothing_is_in_requirements_but_missing_from_pyproject():
 # -- credential plumbing ---------------------------------------------------
 
 
+def test_non_api_services_do_not_inherit_the_api_healthcheck():
+    """The image's HEALTHCHECK curls the API's /health on port 8000.
+
+    Only the api service serves that. Inherited by worker, scheduler and
+    flower it can never pass, and three permanently "unhealthy" containers
+    train everyone to ignore the column.
+    """
+    services = _compose_prod()["services"]
+
+    for name in ("worker", "scheduler", "flower"):
+        assert (
+            "healthcheck" in services[name]
+        ), f"{name} inherits the image healthcheck, which cannot pass there"
+
+
+def test_the_worker_rereads_credentials_per_task():
+    """Loading once at process start leaves a stale worker stale.
+
+    A worker that booted before the tables existed, or before anything was
+    entered, would otherwise never see a credential until someone restarted it.
+    """
+    source = (REPO_ROOT / "src" / "scheduler" / "celery_app.py").read_text(encoding="utf-8")
+
+    assert "task_prerun" in source
+
+
 def test_api_and_worker_both_receive_the_master_key():
     """Without it the API refuses credential writes and the worker cannot send.
 

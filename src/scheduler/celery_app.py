@@ -1,7 +1,7 @@
 """Celery application configuration."""
 
 from celery import Celery
-from celery.signals import task_failure, task_success, worker_process_init
+from celery.signals import task_failure, task_prerun, task_success, worker_process_init
 
 from src.config.settings import get_settings
 from src.utils.logging import get_logger
@@ -42,6 +42,26 @@ def load_credentials(**_kwargs):
 
     applied = load_stored_credentials_sync()
     logger.info("Worker credentials loaded", count=len(applied))
+
+
+@task_prerun.connect
+def refresh_credentials(**_kwargs):
+    """Re-read credentials before each task.
+
+    Loading once at process start is not enough. A worker that booted before
+    the API created its tables, or before an operator had entered anything, is
+    stuck with what it saw then -- so a Gmail key saved in Settings would not
+    reach the sender until someone restarted the worker, which is not a thing
+    anyone would think to do.
+
+    One small indexed read against ``app_secrets`` per task. These tasks crawl
+    sites and verify mailboxes for minutes at a time, so the cost is not
+    measurable against the work, and it is the difference between the interface
+    being authoritative and being advisory.
+    """
+    from src.config.secrets import load_stored_credentials_sync
+
+    load_stored_credentials_sync()
 
 
 @task_failure.connect
