@@ -2,6 +2,7 @@
 
 from contextlib import asynccontextmanager
 from pathlib import Path as FilePath
+from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -342,7 +343,12 @@ async def get_crm_stats(db: AsyncSession = Depends(get_db_session)):
 @app.get("/api/export/{data_type}")
 async def export_data(
     data_type: str,
-    format: str = Query("csv", enum=["csv", "excel", "json"]),
+    # Literal rather than Query(enum=[...]): the `enum` argument was removed
+    # from FastAPI's Query, so the older spelling raises TypeError at import
+    # time on a current release -- which meant the application could not start
+    # in a freshly built container at all. A Literal gives the same validation
+    # and the same enum in the OpenAPI schema, and is checked statically.
+    format: Literal["csv", "excel", "json"] = Query("csv"),
     db: AsyncSession = Depends(get_db_session),
 ):
     """Export data in various formats."""
