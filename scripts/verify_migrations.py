@@ -1,163 +1,124 @@
-"""Verify the Alembic chain against a real PostgreSQL database.
+"""Verify the migration chain against a real, disposable PostgreSQL server.
 
-Reproduces the documented production path: the ten pre-existing tables are
-created by ``Base.metadata.create_all`` (as the FastAPI lifespan handler does),
-then every migration is applied on top. This is what proves the chain actually
-runs rather than merely compiling to SQL.
+Creates and drops its own scratch databases, so it needs a role with CREATEDB
+and never touches the database named in the URL.
+
+Checks that:
+
+1. an empty database upgrades to head, and the result matches the models;
+2. a database built by the old ``create_all`` startup is adopted and upgraded
+   with its rows intact;
+3. several processes starting at once do not collide;
+4. the chain downgrades to nothing and comes back;
+5. money is never stored in a floating-point column.
 
 Usage:
-    DATABASE_URL=postgresql://... python scripts/verify_migrations.py
+    VERIFY_DATABASE_URL=postgresql://... python scripts/verify_migrations.py
 """
 
 import os
 import sys
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 
-from sqlalchemy import create_engine, inspect, text
+from alembic import command
+from alembic.autogenerate import compare_metadata
+from alembic.migration import MigrationContext
+from sqlalchemy import create_engine, inspect, make_url, text
 
-from src.database.connection import Base
-import src.database.models  # noqa: F401
+from src.database import Base
+from src.database.migrate import _config, sync_url, upgrade_database
 
-# Tables that predate Alembic and are still created at application startup.
-PRE_EXISTING = (
-    "opportunities",
-    "contacts",
-    "investors",
-    "startups",
-    "applications",
-    "application_history",
-    "outreach_templates",
-    "sent_outreach",
-    "scraping_jobs",
-    "duplicate_records",
-)
+#: Tables that existed at 20261220_04, the last release that used create_all.
+NEW_SINCE = {
+    "users", "user_roles", "user_sessions", "audit_events", "approval_policies",
+    "approval_requests", "approval_decisions", "work_items", "notifications", "erp_links",
+    "customer_orders", "company_capabilities", "tenders", "tender_requirements",
+}  # fmt: skip
 
-MIGRATED = (
-    "financial_periods",
-    "financial_evidence",
-    "financial_audit_entries",
-    "cap_table_stakeholders",
-    "safe_instruments",
-    "agent_runs",
-    "fundraising_rounds",
-    "investor_firms",
-    "investor_people",
-    "research_sources",
-    "research_claims",
-    "investor_targets",
-    "pipeline_events",
-    "warm_introductions",
-    "outreach_messages",
-    "outreach_approvals",
-    "suppressions",
-    "send_ledger",
-    "investor_meetings",
-    "diligence_requests",
-    "commitments",
-    "fundraising_tasks",
-    "app_secrets",
-)
+
+@contextmanager
+def scratch(admin_url: str):
+    name = f"verify_{uuid.uuid4().hex[:12]}"
+    admin = create_engine(admin_url, isolation_level="AUTOCOMMIT")
+    with admin.connect() as conn:
+        conn.execute(text(f'CREATE DATABASE "{name}"'))
+    url = make_url(admin_url).set(database=name).render_as_string(hide_password=False)
+    engine = create_engine(url)
+    try:
+        yield url, engine
+    finally:
+        engine.dispose()
+        with admin.connect() as conn:
+            conn.execute(text(f'DROP DATABASE "{name}" WITH (FORCE)'))
+        admin.dispose()
+
+
+def differences(engine) -> list:
+    with engine.connect() as conn:
+        return compare_metadata(MigrationContext.configure(conn), Base.metadata)
 
 
 def main() -> int:
-    url = os.environ.get("VERIFY_DATABASE_URL")
-    if not url:
+    raw = os.environ.get("VERIFY_DATABASE_URL")
+    if not raw:
         print("VERIFY_DATABASE_URL is not set", file=sys.stderr)
         return 2
+    admin_url = sync_url(raw)
 
-    sync_url = url.replace("postgresql+asyncpg://", "postgresql+psycopg2://")
-    engine = create_engine(sync_url)
+    with scratch(admin_url) as (url, engine):
+        with ThreadPoolExecutor(4) as pool:
+            list(pool.map(upgrade_database, [url] * 4))
+        print("empty database       : upgraded by 4 concurrent processes")
 
-    # Step 1: pre-existing tables, exactly as the lifespan handler creates them.
-    tables = [Base.metadata.tables[n] for n in PRE_EXISTING]
-    Base.metadata.create_all(engine, tables=tables)
-    print(f"create_all: {len(tables)} pre-existing tables")
+        drift = differences(engine)
+        assert not drift, f"models and migrations differ: {drift}"
+        print("models vs migrations : identical")
 
-    # Step 2: migrations.
-    from alembic import command
-    from alembic.config import Config
+        with engine.connect() as conn:
+            floats = conn.execute(
+                text(
+                    "SELECT table_name, column_name FROM information_schema.columns "
+                    "WHERE table_schema = 'public' AND data_type IN ('double precision', 'real') "
+                    # The crawler's externally sourced estimates, not our books.
+                    "AND table_name NOT IN ('opportunities', 'investors', 'startups', "
+                    "'duplicate_records', 'contacts')"
+                )
+            ).fetchall()
+        money = [f for f in floats if "score" not in f[1]]
+        assert not money, f"floating-point columns: {money}"
+        print("float money columns  : none")
 
-    cfg = Config("src/alembic.ini")
-    cfg.set_main_option("script_location", "alembic")
-    cfg.set_main_option("sqlalchemy.url", sync_url)
-    command.upgrade(cfg, "head")
-    print("alembic upgrade head: applied")
+        with engine.begin() as conn:
+            command.downgrade(_config(conn), "base")
+        left = set(inspect(engine).get_table_names()) - {"alembic_version"}
+        assert not left, f"downgrade left {left}"
+        with engine.connect() as conn:
+            types = conn.execute(text("SELECT typname FROM pg_type WHERE typtype='e'")).fetchall()
+        assert not types, f"downgrade left types {types}"
+        print("downgrade to base    : clean")
+        upgrade_database(url)
+        print("re-upgrade           : ok")
 
-    # Step 3: verify.
-    inspector = inspect(engine)
-    present = set(inspector.get_table_names())
-
-    missing = [t for t in PRE_EXISTING + MIGRATED if t not in present]
-    if missing:
-        print(f"MISSING TABLES: {missing}", file=sys.stderr)
-        return 1
-
-    with engine.connect() as conn:
-        revision = conn.execute(
-            text("SELECT version_num FROM alembic_version")
-        ).scalar()
-
-        # Confirm money columns really landed as NUMERIC, not float.
-        numeric_check = conn.execute(
-            text(
-                """
-                SELECT column_name, data_type, numeric_precision, numeric_scale
-                FROM information_schema.columns
-                WHERE table_name = 'financial_periods'
-                  AND column_name IN ('payroll', 'saas', 'inflow')
-                ORDER BY column_name
-                """
+    with scratch(admin_url) as (url, engine):
+        with engine.begin() as conn:
+            command.upgrade(_config(conn), "20261220_04")
+            conn.execute(text("DROP TABLE alembic_version"))
+            conn.execute(
+                text(
+                    "INSERT INTO suppressions (scope, value, normalized_value, reason, source, "
+                    "active, created_at, updated_at) VALUES "
+                    "('EMAIL', 'a@b.c', 'a@b.c', 'asked', 'FOUNDER', true, now(), now())"
+                )
             )
-        ).fetchall()
-
-        float_columns = conn.execute(
-            text(
-                """
-                SELECT table_name, column_name
-                FROM information_schema.columns
-                WHERE table_schema = 'public'
-                  AND data_type IN ('double precision', 'real')
-                  AND table_name IN (
-                    'financial_periods', 'commitments', 'safe_instruments',
-                    'fundraising_rounds', 'cap_table_stakeholders'
-                  )
-                """
-            )
-        ).fetchall()
-
-        enum_count = conn.execute(
-            text("SELECT count(*) FROM pg_type WHERE typtype = 'e'")
-        ).scalar()
-
-        index_count = conn.execute(
-            text("SELECT count(*) FROM pg_indexes WHERE schemaname = 'public'")
-        ).scalar()
-
-    print(f"alembic_version      : {revision}")
-    print(f"tables present       : {len(present)}")
-    print(f"enum types           : {enum_count}")
-    print(f"indexes              : {index_count}")
-    print("money columns        :")
-    for name, dtype, precision, scale in numeric_check:
-        print(f"  {name:10} {dtype}({precision},{scale})")
-
-    if float_columns:
-        print(f"FLOAT COLUMNS FOUND: {float_columns}", file=sys.stderr)
-        return 1
-    print("float money columns  : none")
-
-    # Step 4: downgrade must also work, or the migration is a one-way door.
-    command.downgrade(cfg, "base")
-    remaining = set(inspect(engine).get_table_names())
-    still_there = [t for t in MIGRATED if t in remaining]
-    if still_there:
-        print(f"DOWNGRADE LEFT TABLES: {still_there}", file=sys.stderr)
-        return 1
-    print("downgrade to base    : clean")
-
-    command.upgrade(cfg, "head")
-    print("re-upgrade           : ok")
-
-    engine.dispose()
+        upgrade_database(url)
+        assert not differences(engine)
+        with engine.connect() as conn:
+            kept = conn.execute(text("SELECT count(*) FROM suppressions")).scalar()
+        assert kept == 1, "existing rows were lost"
+        assert NEW_SINCE <= set(inspect(engine).get_table_names())
+        print("create_all database  : adopted, upgraded, rows kept")
     return 0
 
 

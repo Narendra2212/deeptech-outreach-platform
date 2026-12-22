@@ -272,7 +272,7 @@ def test_integration_tests_create_their_own_schema():
     """
     conftest = (REPO_ROOT / "tests" / "integration" / "conftest.py").read_text(encoding="utf-8")
 
-    assert "create_all" in conftest
+    assert "upgrade_database(DATABASE_URL)" in conftest
     assert 'scope="session"' in conftest
 
 

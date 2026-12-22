@@ -29,7 +29,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -52,12 +52,17 @@ from src.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
+#: Follow-ups. A recipient hears from us at most this many times, this far apart.
+MAX_SEQUENCE_STEPS = 4
+MIN_DAYS_BETWEEN_STEPS = 4
+
 __all__ = [
     "AlreadySentError",
     "ApprovalRequiredError",
     "OutreachGuardError",
     "SendControls",
     "SuppressedRecipientError",
+    "TooSoonError",
     "content_hash",
     "normalize_address",
 ]
@@ -73,6 +78,10 @@ class ApprovalRequiredError(OutreachGuardError):
 
 class SuppressedRecipientError(OutreachGuardError):
     """The recipient is on the suppression list."""
+
+
+class TooSoonError(OutreachGuardError):
+    """A follow-up that breaks the frequency rules."""
 
 
 class AlreadySentError(OutreachGuardError):
@@ -380,10 +389,13 @@ class SendControls:
                 | (SendLedger.recipient_normalized == message.recipient_normalized)
             )
         )
-        if existing.scalars().first() is not None:
+        step = message.sequence_step or 1
+        earlier = list(existing.scalars().all())
+        if any(e.message_id == message.id or e.sequence_step >= step for e in earlier):
             raise AlreadySentError(
                 f"A send has already been reserved for {message.recipient_normalized}"
             )
+        self._check_follow_up(step, earlier)
 
         entry = SendLedger(
             message_id=message.id,
@@ -392,6 +404,7 @@ class SendControls:
             recipient_person_id=message.recipient_person_id,
             recipient_address=message.recipient_address,
             recipient_normalized=message.recipient_normalized,
+            sequence_step=step,
             provider=provider,
             dispatch_status=DispatchStatus.RESERVED,
             reserved_at=_utcnow(),
@@ -409,6 +422,26 @@ class SendControls:
             provider=provider,
         )
         return entry
+
+    @staticmethod
+    def _check_follow_up(step: int, earlier: Sequence[SendLedger]) -> None:
+        """Allow step N only after step N-1 was confirmed sent, and long enough ago.
+
+        An ambiguous earlier step blocks the sequence: until a person settles
+        whether it arrived, a follow-up might be referring to nothing.
+        """
+        if step == 1:
+            return
+        if step > MAX_SEQUENCE_STEPS:
+            raise TooSoonError(f"No more than {MAX_SEQUENCE_STEPS} messages to one recipient")
+        previous = next((e for e in earlier if e.sequence_step == step - 1), None)
+        if previous is None or previous.dispatch_status != DispatchStatus.SENT:
+            raise TooSoonError(f"Step {step - 1} has not been confirmed as sent")
+        earliest = (previous.completed_at or previous.reserved_at) + timedelta(
+            days=MIN_DAYS_BETWEEN_STEPS
+        )
+        if _utcnow() < earliest:
+            raise TooSoonError(f"The next message can go no sooner than {earliest:%Y-%m-%d}")
 
     async def mark_dispatched(
         self, entry: SendLedger, *, provider_message_id: str | None

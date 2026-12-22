@@ -4,25 +4,29 @@ from contextlib import asynccontextmanager
 from pathlib import Path as FilePath
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.ai_engine.ranker import OpportunityRanker, StartupProfile
 from src.config.secrets import apply_stored_credentials
 from src.config.settings import get_settings
+from src.core.middleware import install as install_guard
 from src.crm.manager import CRMManager
 from src.dashboard.backend.routers import (
     agents as agents_router,
+    core as core_router,
     finance as finance_router,
     fundraising as fundraising_router,
     settings as settings_router,
     skills as skills_router,
 )
 from src.database.connection import AsyncSessionLocal, engine, get_db
-from src.database.models import Base, Investor, Opportunity
+from src.database.migrate import upgrade_database
+from src.database.models import Investor, Opportunity
 from src.utils.logging import configure_logging, get_logger
 
 #: Static assets for the operator interface. Served by this process rather than
@@ -37,9 +41,7 @@ configure_logging()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    logger.info("Database tables created")
+    await run_in_threadpool(upgrade_database)
 
     # Credentials saved from the interface live encrypted in the database.
     # Load them into the running configuration so the rest of the application
@@ -77,34 +79,11 @@ app.include_router(finance_router.router)
 app.include_router(agents_router.router)
 app.include_router(fundraising_router.router)
 app.include_router(settings_router.router)
+app.include_router(core_router.router)
 
-#: Paths served without an API key. The interface itself must load before the
-#: operator can supply a key, so the static bundle is open; it contains markup,
-#: styling and request-building code, and no platform data. Every ``/api``
-#: route the page then calls is still guarded.
-PUBLIC_PATHS = frozenset({"/health", "/", "/ui", "/ui/"})
-
-
-def _is_public(path: str) -> bool:
-    return path in PUBLIC_PATHS or path.startswith("/ui/")
-
-
-@app.middleware("http")
-async def require_api_key(request: Request, call_next):
-    """Guard every route except /health and the interface with a shared key.
-
-    This service has no user-level auth (it's an internal data API meant
-    to be called by other Aerora services, not end users). If API_KEY is
-    configured, callers must send it via the X-API-Key header. If API_KEY
-    is unset (e.g. local dev), this check is skipped entirely.
-    """
-    if (
-        settings.api_key
-        and not _is_public(request.url.path)
-        and request.headers.get("X-API-Key") != settings.api_key
-    ):
-        return JSONResponse(status_code=401, content={"detail": "Invalid or missing API key"})
-    return await call_next(request)
+# Everything except the interface's own files and /health needs a signed-in
+# caller with the right permission; see src/core/middleware.py.
+install_guard(app, settings, AsyncSessionLocal)
 
 
 @app.get("/", include_in_schema=False)

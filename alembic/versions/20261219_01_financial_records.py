@@ -15,7 +15,7 @@ the pre-existing schema under Alembic is tracked in
 deployment.
 
 Revision ID: 20261219_01
-Revises:
+Revises: 20261218_00
 Create Date: 2026-12-19
 """
 
@@ -24,7 +24,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
 revision = "20261219_01"
-down_revision = None
+down_revision = "20261218_00"
 branch_labels = None
 depends_on = None
 

@@ -1178,6 +1178,19 @@ class OutreachMessage(Base, TimestampMixin):
     recipient_person_id: Mapped[int | None] = mapped_column(
         ForeignKey("investor_people.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    #: Set for sales outreach, which shares this table so that one approval
+    #: mechanism, one suppression list and one send ledger cover both.
+    sales_contact_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sales_contacts.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    sales_lead_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sales_leads.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    #: 1 is the first contact. Only sales follow-ups go higher; see
+    #: ``SendControls.reserve_send`` for the conditions.
+    sequence_step: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
 
     recipient_address: Mapped[str] = mapped_column(String(300), nullable=False)
     recipient_normalized: Mapped[str] = mapped_column(String(300), nullable=False, index=True)
@@ -1288,6 +1301,9 @@ class SendLedger(Base):
     )
     recipient_address: Mapped[str] = mapped_column(String(300), nullable=False)
     recipient_normalized: Mapped[str] = mapped_column(String(300), nullable=False)
+    sequence_step: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
 
     provider: Mapped[str] = mapped_column(String(50), nullable=False)
     provider_message_id: Mapped[str | None] = mapped_column(String(300), nullable=True)
@@ -1304,7 +1320,12 @@ class SendLedger(Base):
     error_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     __table_args__ = (
-        UniqueConstraint("recipient_normalized", name="uq_send_ledger_recipient_once"),
+        # Per step, so a deliberate follow-up is possible but the same step can
+        # never go to the same address twice. Investor mail is always step 1,
+        # for which this is still "at most once, ever".
+        UniqueConstraint(
+            "recipient_normalized", "sequence_step", name="uq_send_ledger_recipient_step"
+        ),
         Index("idx_send_ledger_status", "dispatch_status", "reserved_at"),
     )
 

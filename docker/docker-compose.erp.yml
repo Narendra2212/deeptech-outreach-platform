@@ -1,0 +1,147 @@
+# ERPNext, run as a separate service alongside the platform.
+#
+# ERPNext is GPL-3.0. It is consumed over its REST API as an unmodified,
+# independently deployed program; no ERPNext source is copied into src/.
+# See docs/LICENCE_COMPLIANCE.md.
+#
+# It is the single ledger, single item master and single stock ledger. The
+# platform holds approvals, sales and links, never a second copy of a balance.
+#
+# First run:
+#   export ERP_DB_ROOT_PASSWORD=... ERP_ADMIN_PASSWORD=...
+#   docker compose -f docker/docker-compose.erp.yml up -d
+#   docker compose -f docker/docker-compose.erp.yml logs -f create-site
+# Then create an API key for a dedicated integration user in ERPNext and enter
+# it in the platform's Settings page.
+#
+# Needs about 4 GB of memory of its own. It does not fit on the t3.medium that
+# runs the platform today.
+
+name: aerora-erp
+
+x-erp: &erp
+  image: frappe/erpnext:${ERPNEXT_VERSION:-v16.64.0}
+  restart: unless-stopped
+  volumes:
+    - erp-sites:/home/frappe/frappe-bench/sites
+    - erp-logs:/home/frappe/frappe-bench/logs
+
+services:
+  db:
+    image: mariadb:11.8
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --skip-character-set-client-handshake
+      - --skip-innodb-read-only-compressed
+    environment:
+      MARIADB_ROOT_PASSWORD: ${ERP_DB_ROOT_PASSWORD:?set ERP_DB_ROOT_PASSWORD}
+      MARIADB_AUTO_UPGRADE: "1"
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    volumes:
+      - erp-db:/var/lib/mysql
+
+  redis-cache:
+    image: redis:7-alpine
+    restart: unless-stopped
+
+  redis-queue:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - erp-queue:/data
+
+  configurator:
+    <<: *erp
+    restart: "no"
+    entrypoint: ["bash", "-c"]
+    command:
+      - |
+        ls -1 apps > sites/apps.txt
+        bench set-config -g db_host db
+        bench set-config -gp db_port 3306
+        bench set-config -g redis_cache redis://redis-cache:6379
+        bench set-config -g redis_queue redis://redis-queue:6379
+        bench set-config -g redis_socketio redis://redis-queue:6379
+        # The websocket service calls back into the backend to authenticate.
+        bench set-config -g webserver_host backend
+        bench set-config -gp webserver_port 8000
+    depends_on:
+      db:
+        condition: service_healthy
+      redis-cache:
+        condition: service_started
+      redis-queue:
+        condition: service_started
+
+  create-site:
+    <<: *erp
+    restart: "no"
+    environment:
+      ERP_DB_ROOT_PASSWORD: ${ERP_DB_ROOT_PASSWORD:?set ERP_DB_ROOT_PASSWORD}
+      ERP_ADMIN_PASSWORD: ${ERP_ADMIN_PASSWORD:?set ERP_ADMIN_PASSWORD}
+      ERP_SITE: ${ERP_SITE:-erp.localhost}
+    entrypoint: ["bash", "-c"]
+    # Idempotent: an existing site is left exactly as it is.
+    command:
+      - |
+        set -e
+        if [ -d "sites/$$ERP_SITE" ]; then echo "site exists"; exit 0; fi
+        bench new-site "$$ERP_SITE" --mariadb-user-host-login-scope='%' \
+          --db-root-username=root --db-root-password="$$ERP_DB_ROOT_PASSWORD" \
+          --admin-password="$$ERP_ADMIN_PASSWORD" --install-app erpnext --set-default
+    depends_on:
+      configurator:
+        condition: service_completed_successfully
+
+  backend:
+    <<: *erp
+    depends_on:
+      create-site:
+        condition: service_completed_successfully
+
+  websocket:
+    <<: *erp
+    command: ["node", "/home/frappe/frappe-bench/apps/frappe/socketio.js"]
+    depends_on:
+      create-site:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *erp
+    command: ["bench", "worker", "--queue", "short,default,long"]
+    depends_on:
+      create-site:
+        condition: service_completed_successfully
+
+  scheduler:
+    <<: *erp
+    command: ["bench", "schedule"]
+    depends_on:
+      create-site:
+        condition: service_completed_successfully
+
+  frontend:
+    <<: *erp
+    command: ["nginx-entrypoint.sh"]
+    environment:
+      BACKEND: backend:8000
+      SOCKETIO: websocket:9000
+      FRAPPE_SITE_NAME_HEADER: ${ERP_SITE:-erp.localhost}
+    # Loopback only. Expose it through a reverse proxy with TLS, never directly.
+    ports:
+      - "127.0.0.1:${ERP_PORT:-8080}:8080"
+    depends_on:
+      - backend
+      - websocket
+
+volumes:
+  erp-db:
+  erp-queue:
+  erp-sites:
+  erp-logs:
