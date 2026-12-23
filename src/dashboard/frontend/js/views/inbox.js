@@ -1,4 +1,4 @@
-/* Inbox: what is waiting for me. Approvals, tasks and notifications. */
+/* Tasks and follow-ups: my next actions, approvals, tasks and notifications. */
 
 import { api, date, dateTime, money } from '../api.js';
 import { state, toast } from '../app.js';
@@ -14,7 +14,8 @@ const about = (item, text) => (PAGES[item.subject_type]
   ? html`<a href="#/${PAGES[item.subject_type]}/${item.subject_id}"><strong>${text}</strong></a>` : html`<strong>${text}</strong>`);
 
 export async function renderInbox(host) {
-  const [approvals, tasks, notices, colleagues] = await Promise.all([
+  const [next, approvals, tasks, notices, colleagues] = await Promise.all([
+    api.get('/api/tasks/next'),
     api.get('/api/approvals'),
     api.get('/api/tasks'),
     api.get('/api/notifications'),
@@ -36,9 +37,21 @@ export async function renderInbox(host) {
 
   show(
     host,
-    html`<h1>Inbox</h1>
+    html`<h1>Tasks and follow-ups</h1>
       ${state.me.verified ? '' : html`<div class="banner warn">You are using a shared key. Sign in
         with your own account to approve anything.</div>`}
+      <div class="panel"><h2>My next actions</h2>
+        <p class="muted">${next.total ? `${next.total} in the next two weeks, ${next.late} late.` : ''}</p>
+        ${table(
+          [
+            ['', (a) => pill(a.late ? 'overdue' : a.kind)],
+            ['What', (a) => html`${a.link === '#/inbox' ? html`<strong>${a.title}</strong>` : html`<a href="${a.link}"><strong>${a.title}</strong></a>`}
+              <div class="muted">${a.why}</div>`],
+            ['When', (a) => a.due_at && dateTime(a.due_at)],
+          ],
+          next.items,
+          'Nothing waits for you.',
+        )}</div>
       <div class="panel"><h2>Approvals</h2>
         ${table(
           [

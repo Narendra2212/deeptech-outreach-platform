@@ -6,6 +6,7 @@ import { renderAdmin } from './views/admin.js';
 import { renderCampaigns } from './views/campaigns.js';
 import { renderCompany } from './views/company.js';
 import { renderCompliance } from './views/compliance.js';
+import { renderDirectory } from './views/directory.js';
 import { renderErp } from './views/erp.js';
 import { renderInbox } from './views/inbox.js';
 import { renderSales } from './views/sales.js';
@@ -25,6 +26,7 @@ const views = {
   inbox: renderInbox,
   weekly: renderWeekly,
   sales: renderSales,
+  directory: renderDirectory,
   erp: renderErp,
   company: renderCompany,
   compliance: renderCompliance,
@@ -108,9 +110,12 @@ async function route() {
   const turn = ++shown;
   const host = document.createElement('div');
 
-  for (const link of document.querySelectorAll('#tabs a')) {
-    link.classList.toggle('active', link.dataset.view === name);
-  }
+  // The most exact match wins: "sales/leads" has a tab of its own, "sales/orders" has not.
+  const here = `#/${[name, ...args].join('/')}/`;
+  const tabs = [...document.querySelectorAll('#tabs a')];
+  const best = tabs.filter((a) => here.startsWith(`${a.getAttribute('href')}/`))
+    .sort((a, b) => b.getAttribute('href').length - a.getAttribute('href').length)[0];
+  for (const link of tabs) link.classList.toggle('active', link === best);
 
   viewHost.innerHTML = '<div class="spinner">Loading…</div>';
 

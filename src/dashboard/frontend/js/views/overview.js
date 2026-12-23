@@ -4,6 +4,10 @@ import { api, dateTime } from '../api.js';
 import { state } from '../app.js';
 import { can, html, show, table } from '../ui.js';
 
+/** Raising money comes first. */
+const ORDER = ['Today', 'Fundraising', 'Customers', 'Campaigns', 'Compliance'];
+const groups = (tiles) => [...new Set([...ORDER, ...tiles.map((t) => t.group)])].filter((g) => tiles.some((t) => t.group === g));
+
 export async function renderOverview(host) {
   const [front, erp] = await Promise.all([
     api.get('/api/overview'),
@@ -14,13 +18,14 @@ export async function renderOverview(host) {
 
   show(
     host,
-    html`<h1>Overview</h1>
+    html`<h1>Executive overview</h1>
       <p class="muted">As of ${dateTime(front.as_of)} UTC</p>
-      <div class="grid cols-3">${front.tiles.map(
-        (t) => html`<a class="metric ${t.alert ? 'alert' : ''}" href="${t.link}">
+      ${groups(front.tiles).map((group) => html`<h2>${group}</h2>
+        <div class="grid cols-3">${front.tiles.filter((t) => t.group === group).map(
+          (t) => html`<a class="metric ${t.alert ? 'alert' : ''}" href="${t.link}">
           <div class="label">${t.label}</div><div class="value">${String(t.value)}</div>
           <div class="sub">${t.sub}</div></a>`,
-      )}</div>
+        )}</div>`)}
       <div class="panel spaced"><h2>Overdue in ERPNext</h2>
         ${late
           ? table(

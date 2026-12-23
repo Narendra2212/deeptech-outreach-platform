@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
+from src.ai_engine.agents.base import AgentRefusalError
 from src.ai_engine.agents.providers import ModelCallError, ModelNotConfiguredError
 from src.automation.errors import AutomationError
 from src.company.profile import ProfileError
@@ -19,6 +20,7 @@ from src.compliance.service import MAX_FILE, ComplianceError
 from src.core.approvals import ApprovalError
 from src.core.audit import json_safe
 from src.core.models import User
+from src.crm.directory import DirectoryError
 from src.database.models import SendLedger
 from src.grants.applications import GrantError
 from src.integrations.gmail import GmailAuthError, GmailTransientError
@@ -31,7 +33,9 @@ from src.utils.site import SiteError
 
 #: Rules that said no. Their own words are shown to the user.
 REFUSALS = (
+    AgentRefusalError,
     AutomationError,
+    DirectoryError,
     SalesError,
     ComplianceError,
     ApprovalError,

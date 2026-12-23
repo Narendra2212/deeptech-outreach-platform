@@ -215,6 +215,28 @@ class Correspondence:
         record(self.session, self.by, "message.left_as_draft", "outreach_message", message.id)
         return entry
 
+    async def withdraw(self, message: OutreachMessage, reason: str) -> None:
+        """Give up a message that has not gone out, so that another can be written."""
+        if message.campaign_recipient_id:
+            raise OutreachGuardError("This belongs to a campaign. Pause or cancel it there.")
+        entry = await self.session.scalar(
+            select(SendLedger).where(SendLedger.message_id == message.id).with_for_update()
+        )
+        await self.session.refresh(message)
+        if message.state not in UNSENT:
+            raise OutreachGuardError(f"It cannot be withdrawn: it is {message.state.value}")
+        if entry and entry.dispatch_status != DispatchStatus.FAILED_PRE_DISPATCH:
+            if entry.provider == DRAFT_PROVIDER:
+                raise OutreachGuardError(
+                    "It is in your Gmail drafts. Delete it there, then say here that it was not sent."
+                )
+            if entry.dispatch_status != DispatchStatus.RESERVED:
+                raise OutreachGuardError("It is being sent, or was. It cannot be withdrawn.")
+            await self.controls.mark_failed(entry, error_code="cancelled", error_detail=reason)
+        message.state = MessageState.CANCELLED
+        record(self.session, self.by, "message.withdrawn", "outreach_message", message.id,
+               reason=reason)  # fmt: skip
+
     async def settle(self, message: OutreachMessage, sent: bool, note: str) -> SendLedger:
         """A person says whether a message went out: a draft, or an unclear send."""
         entry = await self.session.scalar(

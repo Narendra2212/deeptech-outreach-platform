@@ -112,7 +112,9 @@ async def list_runs(
     session: AsyncSession = Depends(get_session),
 ):
     """List agent runs, newest first."""
-    query = select(AgentRun)
+    # Runs of the named agents hold investor and customer records. They are listed
+    # apart, to people who may see those.
+    query = select(AgentRun).where(AgentRun.area.is_(None))
     if agent_name:
         query = query.where(AgentRun.agent_name == agent_name)
     if skill_name:
@@ -136,7 +138,7 @@ async def list_runs(
 async def get_run(run_id: int = Path(ge=1), session: AsyncSession = Depends(get_session)):
     """Return one agent run."""
     run = await session.get(AgentRun, run_id)
-    if run is None:
+    if run is None or run.area:
         raise HTTPException(status_code=404, detail=f"No agent run {run_id}")
     return _run_out(run)
 
@@ -156,7 +158,7 @@ async def _reviewed(
     actor: str,
 ) -> dict[str, Any]:
     run = await session.get(AgentRun, run_id)
-    if run is None:
+    if run is None or run.area:
         raise HTTPException(status_code=404, detail=f"No agent run {run_id}")
     if run.review_status == status:
         raise HTTPException(status_code=409, detail=f"Run {run_id} is already {status}")

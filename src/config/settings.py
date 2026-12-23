@@ -90,6 +90,11 @@ class Settings(BaseSettings):
     # OpenAI
     openai_api_key: str | None = Field(default=None, alias="OPENAI_API_KEY")
     openai_model: str = Field(default="gpt-4-turbo-preview", alias="OPENAI_MODEL")
+    # What the provider charges for a million tokens. Costs stay unknown without them.
+    openai_price_in: Decimal | None = Field(default=None, alias="OPENAI_PRICE_IN", ge=0)
+    openai_price_out: Decimal | None = Field(default=None, alias="OPENAI_PRICE_OUT", ge=0)
+    # Tokens the agents may use in 24 hours. After that they use the platform's own text.
+    agent_tokens: int = Field(default=200_000, alias="AGENT_TOKENS_A_DAY", ge=0)
 
     # Gmail (outreach dispatch). Send-only scope; see
     # src/integrations/gmail/client.py. Unset by default so no deployment can

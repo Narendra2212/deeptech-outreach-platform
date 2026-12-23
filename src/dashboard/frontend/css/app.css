@@ -80,11 +80,14 @@ code { font-family: var(--mono); font-size: 0.9em; }
   padding: 0 12px;
   background: var(--panel);
   border-bottom: 1px solid var(--line);
-  overflow-x: auto;
+  flex-wrap: wrap;
 }
 
+.tabs-more { align-self: center; padding: 0 6px 0 14px; color: var(--muted); font-size: 13px; }
+
 .tabs a {
-  padding: 10px 14px;
+  padding: 7px 11px;
+  font-size: 14px;
   color: var(--muted);
   text-decoration: none;
   border-bottom: 2px solid transparent;
@@ -224,7 +227,9 @@ textarea { min-height: 120px; font-family: var(--mono); font-size: 13px; }
 .empty { color: var(--muted); padding: 18px 0; font-style: italic; }
 .mono { font-family: var(--mono); }
 .stack { display: flex; flex-direction: column; gap: 8px; }
-.inline-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.inline-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.inline-actions + .panel { margin-top: 14px; }
+.panel h2::first-letter { text-transform: uppercase; }
 
 pre.output {
   background: #f4f6f8;
@@ -312,6 +317,7 @@ dialog textarea { min-height: 80px; font-family: inherit; font-size: 15px; }
   #readiness-pill { display: none; }
   .search input, .search ul { width: min(300px, 80vw); }
   .view { padding: 14px; }
+  .tabs { flex-wrap: nowrap; overflow-x: auto; }
 }
 
 .nowrap { white-space: nowrap; }

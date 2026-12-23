@@ -33,6 +33,21 @@ erDiagram
 | compliance_filings | `id`, `obligation_id`, `period`, `due_on`, `due_confirmed`, `state`, `prepared_by`, `prepared_at`, `preparation_note`, `reviewed_by`, `reviewed_at`, `review_note`, `submitted_on`, `reference`, `completed_by`, `completed_at`, `created_at`, `updated_at` |
 | compliance_obligations | `id`, `requirement`, `details`, `category`, `jurisdiction`, `authority`, `rule`, `source_url`, `last_verified_on`, `applicability`, `applicability_reason`, `assessed_by`, `applicability_review`, `applicability_reviewed_by`, `applicability_reviewed_at`, `owner_id`, `reviewer_id`, `profession`, `needs_review`, `next_action`, `recurs_every_months`, `repeats_from`, `notice_days`, `renews_on`, `starter_key`, `version`, `created_at`, `updated_at` |
 
+## Directory
+
+```mermaid
+erDiagram
+  crm_fields ||--o{ crm_values : field_id
+```
+
+| Table | Columns |
+|---|---|
+| crm_fields | `id`, `kind`, `label`, `type`, `options`, `is_active`, `created_at`, `updated_at` |
+| crm_lists | `id`, `kind`, `name`, `query`, `tags`, `created_by`, `created_at`, `updated_at` |
+| crm_separate | `id`, `kind`, `first_id`, `second_id`, `said_by`, `created_at`, `updated_at` |
+| crm_tags | `id`, `kind`, `record_id`, `tag`, `created_at`, `updated_at` |
+| crm_values | `id`, `field_id`, `record_id`, `value`, `created_at`, `updated_at` |
+
 ## Email campaigns
 
 ```mermaid
@@ -181,7 +196,7 @@ erDiagram
 
 | Table | Columns |
 |---|---|
-| agent_runs | `id`, `created_at`, `agent_name`, `skill_name`, `skill_pack`, `actor`, `request`, `output`, `figures_used`, `figures_month`, `figures_basis`, `figures_approved`, `review_status`, `warnings` |
+| agent_runs | `id`, `created_at`, `agent_name`, `skill_name`, `skill_pack`, `actor`, `request`, `output`, `figures_used`, `figures_month`, `figures_basis`, `figures_approved`, `review_status`, `warnings`, `area`, `state`, `inputs`, `result`, `error`, `tools_used`, `attempts`, `seconds`, `model`, `tokens_in`, `tokens_out`, `cost`, `needs_review` |
 | application_history | `id`, `application_id`, `from_status`, `to_status`, `changed_by`, `notes`, `created_at`, `updated_at` |
 | applications | `id`, `opportunity_id`, `status`, `applied_at`, `submitted_by`, `notes`, `documents`, `reminder_date`, `follow_up_date`, `priority`, `created_at`, `updated_at` |
 | cap_table_stakeholders | `id`, `name`, `stakeholder_type`, `shares`, `share_class`, `issued_on`, `review_status`, `notes`, `is_active`, `created_at`, `updated_at` |

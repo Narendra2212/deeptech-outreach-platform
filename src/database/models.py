@@ -815,6 +815,27 @@ class AgentRun(Base):
 
     warnings: Mapped[dict | None] = mapped_column(JSON, default=dict)
 
+    #: Whose records it handled. Empty for the finance skills, which predate this.
+    area: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    state: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="succeeded", server_default="succeeded"
+    )
+    inputs: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    tools_used: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    seconds: Mapped[Decimal | None] = mapped_column(Numeric(8, 2), nullable=True)
+    model: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    tokens_in: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    tokens_out: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    #: In the currency the prices in Settings were entered in.
+    cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 6), nullable=True)
+    #: True while a person must still read what it wrote.
+    needs_review: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+
     __table_args__ = (
         Index("idx_agent_run_agent_skill", "agent_name", "skill_name", "created_at"),
         Index("idx_agent_run_review", "review_status", "created_at"),

@@ -6,31 +6,55 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Query
 from sqlalchemy import func, or_, select
 
+from src.automation.models import AutomationRun, RunState
 from src.compliance.models import FilingState, Obligation
 from src.compliance.service import attention, today as company_today, visible
-from src.config.constants import TERMINAL_TARGET_STAGES, CommitmentStatus, MessageState, RoundStatus
+from src.config.constants import (
+    TERMINAL_TARGET_STAGES,
+    CommitmentStatus,
+    DispatchStatus,
+    MeetingStatus,
+    MessageState,
+    RoundStatus,
+    TargetStage,
+)
+from src.config.settings import get_settings
 from src.core.enums import ApprovalState, WorkState
 from src.core.models import ApprovalRequest, WorkItem
 from src.core.work import CLOSED
 from src.dashboard.backend.deps import Caller, Session
 from src.database.models import (
-    Commitment,
     FundraisingRound,
     InvestorFirm,
+    InvestorMeeting,
     InvestorPerson,
     InvestorTarget,
+    Opportunity,
     OutreachMessage,
+    SendLedger,
 )
 from src.database.types import utcnow
-from src.grants.models import GrantApplication, GrantState
+from src.grants.eligibility import Outcome
+from src.grants.models import GrantApplication, GrantRule, GrantState
+from src.grants.programmes import eligibility_of
+from src.investors.models import InvestorActivity
+from src.investors.pipeline import PipelineService
 from src.outreach.campaigns import AREA
 from src.outreach.models import Campaign, CampaignState
 from src.reports.models import WeeklyReport
-from src.sales.enums import LeadStage, OpportunityStage, OrderState, TenderState
+from src.sales.enums import (
+    DocumentState,
+    LeadStage,
+    OpportunityStage,
+    OrderState,
+    ReplyClass,
+    TenderState,
+)
 from src.sales.models import (
     CustomerOrder,
     Product,
     SalesAccount,
+    SalesActivity,
     SalesContact,
     SalesDocument,
     SalesLead,
@@ -45,16 +69,52 @@ async def _count(session, model, *conditions) -> int:
     return await session.scalar(select(func.count()).select_from(model).where(*conditions)) or 0
 
 
+def _coming(now: Any) -> tuple[Any, ...]:
+    return (InvestorMeeting.starts_at >= now, InvestorMeeting.status != MeetingStatus.CANCELLED)
+
+
+async def _mail(session, tile, who: str, activity: Any, area: str, now: Any) -> None:
+    """What is waiting to be sent, what was sent, and what came back."""
+    link = f"#/{area}/messages"
+    is_sales = OutreachMessage.sales_contact_id.is_not(None)
+    mine = is_sales if area == "sales" else ~is_sales
+    drafts = await _count(
+        session, OutreachMessage, mine, OutreachMessage.state == MessageState.DRAFT
+    )
+    ready = await _count(
+        session, OutreachMessage, mine, OutreachMessage.state == MessageState.APPROVED
+    )
+    tile(f"{who} outreach pending", drafts + ready, link, f"{drafts} not approved yet")
+    month = now - timedelta(days=30)
+    sent = await session.scalar(
+        select(func.count())
+        .select_from(SendLedger)
+        .join(OutreachMessage, OutreachMessage.id == SendLedger.message_id)
+        .where(mine, SendLedger.dispatch_status == DispatchStatus.SENT,
+               SendLedger.completed_at > month)
+    )  # fmt: skip
+    tile(f"{who} outreach sent", sent, link, "in the last 30 days")
+    replies = await _count(
+        session, activity, activity.occurred_at > month,
+        activity.reply_class.is_not(None),
+        activity.reply_class.not_in([ReplyClass.BOUNCE, ReplyClass.OUT_OF_OFFICE]),
+    )  # fmt: skip
+    tile(f"{who} replies", replies, link, "in the last 30 days")
+
+
 @router.get("/overview")
 async def overview(session: Session, caller: Caller):
     """Figures that call for attention, each with a link to the records behind it."""
     today, now = date.today(), utcnow()
     tiles: list[dict[str, Any]] = []
 
+    group = "Today"
+
     def tile(label: str, value: Any, link: str, sub: str = "", *, alert: bool = False) -> None:
         tiles.append(
-            {"label": label, "value": value, "sub": sub, "link": link, "alert": bool(alert)}
-        )
+            {"group": group, "label": label, "value": value, "sub": sub, "link": link,
+             "alert": bool(alert)}
+        )  # fmt: skip
 
     waiting = await _count(
         session,
@@ -82,7 +142,12 @@ async def overview(session: Session, caller: Caller):
     if blocked:
         tile("Blocked tasks", blocked, "#/inbox", alert=True)
 
+    if caller.can("settings.read"):
+        failed = await _count(session, AutomationRun, AutomationRun.state == RunState.DEAD)
+        tile("Automation failures", failed, "#/automations/problems", "waiting for a person",
+             alert=failed)  # fmt: skip
     if caller.can("sales.read"):
+        group = "Customers"
         open_stages = SalesOpportunity.stage.not_in(
             [OpportunityStage.WON, OpportunityStage.LOST, OpportunityStage.NURTURE]
         )
@@ -90,7 +155,7 @@ async def overview(session: Session, caller: Caller):
             session, SalesOpportunity, open_stages, SalesOpportunity.expected_close_on < today
         )
         tile(
-            "Open opportunities",
+            "Open deals",
             await _count(session, SalesOpportunity, open_stages),
             "#/sales/opportunities",
             f"{late} past their expected close",
@@ -112,7 +177,31 @@ async def overview(session: Session, caller: Caller):
         tile("Orders to deliver", await _count(session, CustomerOrder, live), "#/sales/orders",
              f"{late} late", alert=late)  # fmt: skip
 
+        found = await _count(session, SalesLead)
+        week = await _count(session, SalesLead, SalesLead.created_at > now - timedelta(days=7))
+        tile("B2B leads discovered", found, "#/sales/leads", f"{week} in the last 7 days")
+        ready = await _count(session, SalesLead, SalesLead.stage == LeadStage.QUALIFIED)
+        tile("Qualified prospects", ready, "#/sales/leads", "not yet contacted")
+        for currency, total, weighted in await session.execute(
+            select(
+                SalesOpportunity.currency,
+                func.sum(SalesOpportunity.expected_value),
+                func.sum(SalesOpportunity.expected_value * SalesOpportunity.probability / 100),
+            )
+            .where(open_stages, SalesOpportunity.expected_value.is_not(None))
+            .group_by(SalesOpportunity.currency)
+        ):
+            tile("Sales pipeline value", f"{currency} {total:,.0f}", "#/sales/opportunities",
+                 f"{weighted or 0:,.0f} weighted by probability")  # fmt: skip
+        await _mail(session, tile, "Client", SalesActivity, "sales", now)
+        meetings = await _count(session, InvestorMeeting, *_coming(now),
+                                InvestorMeeting.account_id.is_not(None))  # fmt: skip
+        tile("Client meetings scheduled", meetings, "#/meetings")
+        out_now = await _count(session, SalesDocument, SalesDocument.state == DocumentState.ISSUED)
+        tile("Proposals awaiting an answer", out_now, "#/sales/opportunities")
+
     if caller.can("compliance.read"):
+        group = "Compliance"
         items = (await session.scalars(visible(caller))).unique().all()
         flags = [attention(item, company_today()) for item in items]
         late = sum("overdue" in f or "expired" in f for f in flags)
@@ -128,18 +217,46 @@ async def overview(session: Session, caller: Caller):
             tile("Filings to review", reviews, "#/compliance", alert=True)
 
     if caller.can("fundraising.read"):
+        group = "Fundraising"
+        pipeline = PipelineService(session)
         for round_ in await session.scalars(
             select(FundraisingRound).where(FundraisingRound.status == RoundStatus.ACTIVE)
         ):
-            signed = await session.scalar(
-                select(func.sum(Commitment.amount)).where(
-                    Commitment.round_id == round_.id,
-                    Commitment.status.in_([CommitmentStatus.SIGNED, CommitmentStatus.WIRED]),
-                )
+            stands = await pipeline.progress(round_.id)
+            link = f"#/fundraising/rounds/{round_.id}"
+
+            def money(value: Any, currency: str = round_.currency) -> str:
+                return f"{currency} {value or 0:,.0f}"
+
+            tile(f"{round_.name}: target", money(stands.target_amount), link)
+            tile(f"{round_.name}: received", money(stands.received), link, "in the bank")
+            tile(f"{round_.name}: hard commitments", money(stands.promised), link,
+                 "in writing, not yet received")  # fmt: skip
+            tile(f"{round_.name}: soft circles", money(stands.amounts[CommitmentStatus.SOFT_CIRCLED]), link,
+                 "interest, not money")  # fmt: skip
+        first = await _count(
+            session, InvestorTarget, InvestorTarget.stage == TargetStage.PRIORITISED
+        )
+        tile("Priority investors", first, "#/fundraising/rounds", "not yet contacted")
+        await _mail(session, tile, "Investor", InvestorActivity, "fundraising", now)
+        meetings = await _count(session, InvestorMeeting, *_coming(now),
+                                InvestorMeeting.account_id.is_(None))  # fmt: skip
+        tile("Investor meetings scheduled", meetings, "#/meetings")
+        known = list(
+            await session.scalars(
+                select(Opportunity).where(Opportunity.id.in_(select(GrantRule.opportunity_id)))
             )
-            tile(f"{round_.name}: signed", f"{round_.currency} {signed or 0:,.0f}",
-                 f"#/fundraising/rounds/{round_.id}",
-                 f"of {round_.target_amount or 0:,.0f} being raised")  # fmt: skip
+        )
+        fits = await eligibility_of(session, known, get_settings())
+        qualified = sum(e.outcome == Outcome.ELIGIBLE for e in fits.values())
+        possible = sum(e.outcome == Outcome.POTENTIALLY_ELIGIBLE for e in fits.values())
+        tile("Qualified grants", qualified, "#/grants", f"{possible} more are possible")
+        open_now = GrantApplication.state.in_(
+            [GrantState.PREPARING, GrantState.PENDING_APPROVAL, GrantState.SUBMITTED,
+             GrantState.CLARIFICATION]
+        )  # fmt: skip
+        tile("Grant applications in progress", await _count(session, GrantApplication, open_now),
+             "#/grants/applications")  # fmt: skip
         due = await _count(session, InvestorTarget, InvestorTarget.next_action_at <= now,
                            InvestorTarget.stage.not_in(TERMINAL_TARGET_STAGES))  # fmt: skip
         tile("Investor follow-ups due", due, "#/fundraising/rounds", alert=due)
@@ -150,16 +267,10 @@ async def overview(session: Session, caller: Caller):
             GrantApplication.closes_on.between(today, today + timedelta(days=21)),
         )
         tile("Grants closing in 21 days", soon, "#/grants/applications", alert=soon)
-        messages = await _count(
-            session,
-            OutreachMessage,
-            OutreachMessage.sales_contact_id.is_(None),
-            OutreachMessage.state == MessageState.DRAFT,
-        )
-        tile("Investor messages in draft", messages, "#/fundraising/messages")
 
     mine = [a for a, area in AREA.items() if caller.can(f"{area}.read")]
     if mine:
+        group = "Campaigns"
         running = await _count(
             session, Campaign, Campaign.audience.in_(mine), Campaign.state == CampaignState.ACTIVE
         )

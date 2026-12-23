@@ -77,6 +77,11 @@ class RoundProgress:
         return self.amounts[CommitmentStatus.WIRED]
 
     @property
+    def promised(self) -> Decimal:
+        """Firm in writing or signed, and not yet in the bank."""
+        return self.amounts[CommitmentStatus.HARD] + self.amounts[CommitmentStatus.SIGNED]
+
+    @property
     def hard_pct(self) -> Decimal | None:
         """Hard commitments as a fraction of target."""
         if not self.target_amount:

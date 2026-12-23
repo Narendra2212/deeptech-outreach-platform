@@ -21,7 +21,8 @@ from src.core.models import (
     WorkItem,
 )
 from src.core.permissions import ALL_PERMISSIONS, ROLES
-from src.core.work import CLOSED, WorkError, create_task, update_task
+from src.core.work import CLOSED, WorkError, create_task, update_task, visible_tasks
+from src.crm.actions import next_actions
 from src.dashboard.backend.deps import Caller, Session
 from src.database.types import utcnow
 
@@ -386,25 +387,11 @@ def task_out(item: WorkItem) -> dict[str, Any]:
     }
 
 
-def _own_tasks(caller: Principal):
-    """Tasks a caller may see: their own, ones they raised, ones nobody has.
-
-    A founder sees all of them. Unassigned work is for people who can do some,
-    not for outside professionals and others who only read.
-    """
-    if caller.permissions == ALL_PERMISSIONS:
-        return select(WorkItem)
-    if not any(p.endswith(".write") for p in caller.permissions):
-        return select(WorkItem).where(
-            or_(WorkItem.assignee_id == caller.user_id, WorkItem.created_by == caller.name)
-        )
-    return select(WorkItem).where(
-        or_(
-            WorkItem.assignee_id == caller.user_id,
-            WorkItem.created_by == caller.name,
-            WorkItem.assignee_id.is_(None),
-        )
-    )
+@router.get("/tasks/next")
+async def my_next_actions(session: Session, caller: Caller, days: int = Query(14, ge=1, le=90)):
+    """Everything waiting for the caller: approvals, tasks, meetings, drafts, problems."""
+    items = await next_actions(session, caller, days=days)
+    return {"total": len(items), "late": sum(a["late"] for a in items), "items": items}
 
 
 @router.get("/tasks")
@@ -416,7 +403,7 @@ async def list_tasks(
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
 ):
-    query = _own_tasks(caller)
+    query = visible_tasks(caller)
     if mine:
         query = query.where(WorkItem.assignee_id == caller.user_id)
     if not include_closed:
@@ -445,7 +432,7 @@ async def add_task(payload: TaskIn, session: Session, caller: Caller):
 
 @router.patch("/tasks/{task_id}")
 async def change_task(task_id: int, payload: TaskPatch, session: Session, caller: Caller):
-    item = await session.scalar(_own_tasks(caller).where(WorkItem.id == task_id))
+    item = await session.scalar(visible_tasks(caller).where(WorkItem.id == task_id))
     if item is None:
         raise HTTPException(status_code=404, detail=f"No task {task_id}")
     values = payload.model_dump(exclude_unset=True)

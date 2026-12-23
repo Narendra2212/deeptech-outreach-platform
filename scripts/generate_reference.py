@@ -28,6 +28,7 @@ AREAS = {
     ),
     "Grants": ("grant_",),
     "Weekly report": ("weekly_report",),
+    "Directory": ("crm_",),
     "Automation": ("automation_",),
 }  # fmt: skip
 

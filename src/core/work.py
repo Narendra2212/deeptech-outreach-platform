@@ -5,14 +5,14 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.audit import apply_changes, record
 from src.core.enums import WorkPriority, WorkState
 from src.core.identity import Principal
 from src.core.models import Notification, User, WorkItem
-from src.core.permissions import ROLES
+from src.core.permissions import ALL_PERMISSIONS, ROLES
 from src.database.types import utcnow
 
 CLOSED = (WorkState.COMPLETED, WorkState.CANCELLED)
@@ -62,6 +62,27 @@ async def notify_permission(
 async def notify_user_named(session: AsyncSession, email: str, **notice: Any) -> bool:
     user_id = await session.scalar(select(User.id).where(User.email == email))
     return bool(user_id) and await notify(session, user_id, **notice)
+
+
+def visible_tasks(caller: Principal):
+    """Tasks a caller may see: their own, ones they raised, ones nobody has.
+
+    A founder sees all of them. Unassigned work is for people who can do some,
+    not for outside professionals and others who only read.
+    """
+    if caller.permissions == ALL_PERMISSIONS:
+        return select(WorkItem)
+    if not any(p.endswith(".write") for p in caller.permissions):
+        return select(WorkItem).where(
+            or_(WorkItem.assignee_id == caller.user_id, WorkItem.created_by == caller.name)
+        )
+    return select(WorkItem).where(
+        or_(
+            WorkItem.assignee_id == caller.user_id,
+            WorkItem.created_by == caller.name,
+            WorkItem.assignee_id.is_(None),
+        )
+    )
 
 
 async def create_task(

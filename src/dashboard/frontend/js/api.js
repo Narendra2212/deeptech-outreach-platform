@@ -121,7 +121,7 @@ export const api = {
   post: (path, body, query) => request(path, { method: 'POST', body, query }),
   put: (path, body) => request(path, { method: 'PUT', body }),
   patch: (path, body) => request(path, { method: 'PATCH', body }),
-  file: (path) => request(path, { blob: true }),
+  file: (path, method) => request(path, { blob: true, method }),
   upload: (path, file, query) => request(path, { method: 'POST', file, query }),
   del: (path, query) => request(path, { method: 'DELETE', query }),
 };

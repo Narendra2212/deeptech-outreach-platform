@@ -23,6 +23,12 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 |---|---|---|---|
 | POST | `/api/agents/cfo/run` | agents.write | Run a CFO skill and record the result as a draft. |
 | GET | `/api/agents/cfo/skills` | agents.read | Skills the CFO agent may run, excluding restricted ones. |
+| GET | `/api/agents/choices/{kind}` | agents.read | The records an agent can be pointed at. |
+| GET | `/api/agents/history` | agents.read | Runs the caller may read, newest first. |
+| GET | `/api/agents/history/{run_id}` | agents.read | Get History |
+| POST | `/api/agents/history/{run_id}/review` | agents.approve | Say whether what an agent wrote may be used. Sends nothing. |
+| GET | `/api/agents/registry` | agents.read | Every agent, with its tools and limits, and whether the caller may run it. |
+| POST | `/api/agents/registry/{key}/run` | agents.write | Run an agent now. It acts with the caller's permissions and sends nothing. |
 | GET | `/api/agents/runs` | agents.read | List agent runs, newest first. |
 | GET | `/api/agents/runs/{run_id}` | agents.read | Return one agent run. |
 | POST | `/api/agents/runs/{run_id}/approve` | agents.approve | Approve an agent's write-up. |
@@ -119,6 +125,24 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | POST | `/api/crm/applications` | fundraising.write | Create new application tracking entry. |
 | GET | `/api/crm/stats` | fundraising.read | Get CRM dashboard statistics. |
 
+## directory
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/api/directory` | signed in | People on both sides the caller may see, and whether an address is on both. |
+| POST | `/api/directory/fields` | signed in | Add Field |
+| PATCH | `/api/directory/fields/{field_id}` | signed in | Hide a field or show it again. What was written in it is kept. |
+| GET | `/api/directory/kinds` | signed in | The kinds of record the caller may see, with their own fields, tags and lists. |
+| POST | `/api/directory/lists` | signed in | Save List |
+| DELETE | `/api/directory/lists/{list_id}` | signed in | Drop List |
+| GET | `/api/directory/{kind}` | signed in | Find |
+| GET | `/api/directory/{kind}/duplicates` | signed in | Duplicates |
+| POST | `/api/directory/{kind}/export` | signed in | The records found, as CSV. Who exported what is recorded. |
+| POST | `/api/directory/{kind}/merge` | signed in | Move everything to one record and remove the other. Cannot be undone. |
+| POST | `/api/directory/{kind}/separate` | signed in | Say that two records only look alike, so they are not listed again. |
+| PUT | `/api/directory/{kind}/{record_id}/fields` | signed in | Set Values |
+| PUT | `/api/directory/{kind}/{record_id}/tags` | signed in | Set Tags |
+
 ## erp
 
 | Method | Path | Permission | Purpose |
@@ -190,6 +214,7 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | POST | `/api/fundraising/messages/{message_id}/gmail-draft` | fundraising.approve | Put an approved message in Gmail's Drafts, to be sent by hand. |
 | POST | `/api/fundraising/messages/{message_id}/reserve-send` | fundraising.approve | Queue Message |
 | POST | `/api/fundraising/messages/{message_id}/settle` | fundraising.write | Settle Message |
+| POST | `/api/fundraising/messages/{message_id}/withdraw` | fundraising.write | Give up a message that has not gone out. |
 | PATCH | `/api/fundraising/people/{person_id}` | fundraising.write | Change Person |
 | POST | `/api/fundraising/people/{person_id}/replies` | fundraising.write | Record a reply that arrived outside the connected mailbox. |
 | POST | `/api/fundraising/replies/{reply_id}/answer` | fundraising.write | Draft an answer to finish. It needs approval like any other message. |
@@ -365,6 +390,7 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | POST | `/api/sales/messages/{message_id}/gmail-draft` | sales.approve | Put an approved message in Gmail's Drafts, to be sent by hand. |
 | POST | `/api/sales/messages/{message_id}/reserve-send` | sales.approve | Queue an approved message. The worker sends it if Gmail is connected. |
 | POST | `/api/sales/messages/{message_id}/settle` | sales.write | Say whether a draft, or a send nobody confirmed, really went out. |
+| POST | `/api/sales/messages/{message_id}/withdraw` | sales.write | Give up a message that has not gone out. |
 | POST | `/api/sales/needs` | sales.write | Record one thing the customer needs, and who said so. |
 | PATCH | `/api/sales/needs/{need_id}` | sales.write | Change Need |
 | GET | `/api/sales/opportunities` | sales.read | List Opportunities |
@@ -448,4 +474,5 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 |---|---|---|---|
 | GET | `/api/tasks` | signed in | List Tasks |
 | POST | `/api/tasks` | signed in | Add Task |
+| GET | `/api/tasks/next` | signed in | Everything waiting for the caller: approvals, tasks, meetings, drafts, problems. |
 | PATCH | `/api/tasks/{task_id}` | signed in | Change Task |

@@ -120,6 +120,7 @@ export function messageList(items, base, approver, empty) {
       ${single(m) && m.state === 'draft' && approver ? button('approve', 'Approve', { id: m.id }, 'small primary') : ''}
       ${single(m) && m.state === 'approved' && approver ? html`${button('queue', 'Queue to send', { id: m.id }, 'small primary')}
         ${button('toDrafts', 'Put in Gmail drafts', { id: m.id })}` : ''}
+      ${single(m) && ['draft', 'approved', 'reserved'].includes(m.state) && !unsettled(m) ? button('withdraw', 'Withdraw', { id: m.id }) : ''}
       ${unsettled(m) ? button('settle', 'Did it go out?', { id: m.id }) : ''}</div>`)) : html`<p class="empty">${empty}</p>`;
   return {
     markup: html`<p class="muted">Nothing is sent until an approver approves the exact text and queues it.
@@ -149,6 +150,10 @@ export function messageList(items, base, approver, empty) {
       approve: act('approve', 'Approved'),
       queue: act('reserve-send', 'Queued'),
       toDrafts: act('gmail-draft', 'In your Gmail drafts. Send it from there, then say so here.'),
+      withdraw: ({ id }) => ask('Withdraw this message', [{ name: 'reason', label: 'Reason', required: true }], async (v) => {
+        await api.post(`${base}/messages/${id}/withdraw`, v);
+        reload();
+      }, 'Withdraw'),
       settle: ({ id }) => settle(base, id),
     },
   };

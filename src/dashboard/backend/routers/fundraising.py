@@ -858,6 +858,10 @@ class MessagePatch(In):
     body_text: Annotated[str, Field(min_length=1, max_length=50_000)] | None = None
 
 
+class WithdrawIn(In):
+    reason: Annotated[str, Field(min_length=3, max_length=2000)]
+
+
 class SettleIn(In):
     sent: bool
     note: Annotated[str, Field(min_length=1, max_length=2000)]
@@ -1022,6 +1026,17 @@ async def leave_draft(message_id: int, session: Session, caller: Caller):
     message, person = await _message(session, message_id)
     async with refusals():
         await _outreach(session, caller).leave_draft(_person_of(person), message, mailbox())
+        await session.commit()
+        await session.refresh(message)
+    return out(message)
+
+
+@router.post("/messages/{message_id}/withdraw")
+async def withdraw_message(message_id: int, payload: WithdrawIn, session: Session, caller: Caller):
+    """Give up a message that has not gone out."""
+    message, _ = await _message(session, message_id)
+    async with refusals():
+        await _outreach(session, caller).withdraw(message, payload.reason)
         await session.commit()
         await session.refresh(message)
     return out(message)

@@ -27,6 +27,7 @@ from tests.integration.test_fundraising import (
     make_round,
     make_target,
 )
+from tests.integration.test_sales import make_contact, make_lead
 
 pytestmark = [pytest.mark.integration, requires_db]
 
@@ -369,3 +370,31 @@ async def test_a_sequence_on_days_0_4_9_and_16_then_nurture(company, maker):
     await worker_run(maker, mailbox, settings, now=soon)
     async with maker() as s:
         assert (await s.get(InvestorTarget, target["id"])).stage == "nurture"
+
+
+async def test_an_unwanted_draft_can_be_withdrawn_but_a_sent_message_cannot(company, maker):
+    sales, manager = await company("sales"), await company("sales_manager")
+    account, lead = await make_lead(sales)
+    contact = await make_contact(sales, account)
+    draft = {"contact_id": contact["id"], "lead_id": lead["id"], "purpose": "introduction"}
+    url = "/api/sales/messages"
+    first = await ok(sales.post(url, json=draft))
+    await refused(sales.post(url, json=draft), "has not gone out yet")
+    reason = {"reason": "Wrong tone"}
+    shown = await ok(sales.post(f"{url}/{first['id']}/withdraw", json=reason))
+    assert shown["state"] == "cancelled"
+    await refused(sales.post(f"{url}/{first['id']}/withdraw", json=reason), "cannot be withdrawn")
+    # Queued, it can still be stopped, and the worker then leaves it alone.
+    second = await ok(sales.post(url, json=draft))
+    for step in ("approve", "reserve-send"):
+        await ok(manager.post(f"{url}/{second['id']}/{step}"))
+    await ok(sales.post(f"{url}/{second['id']}/withdraw", json=reason))
+    mailbox = Mailbox()
+    await worker_run(maker, mailbox, settings)
+    assert mailbox.sent == []
+    third = await ok(sales.post(url, json=draft))
+    for step in ("approve", "reserve-send"):
+        await ok(manager.post(f"{url}/{third['id']}/{step}"))
+    await worker_run(maker, mailbox, settings)
+    assert len(mailbox.sent) == 1
+    await refused(sales.post(f"{url}/{third['id']}/withdraw", json=reason), "cannot be withdrawn")

@@ -94,8 +94,8 @@ try {
   // An accountant is not offered sales or administration.
   const books = await open();
   await signIn(books, 'books@example.com');
-  assert.equal(await books.locator('#tabs a[data-view=sales]').isVisible(), false);
-  assert.equal(await books.locator('#tabs a[data-view=admin]').isVisible(), false);
+  assert.equal(await books.locator('#tabs a[data-view=sales]:visible').count(), 0);
+  assert.equal(await books.locator('#tabs a[data-view=admin]:visible').count(), 0);
 
   await go(founder, 'sales/products');
   await press(founder, 'Add product');
@@ -199,7 +199,7 @@ try {
 
   const adviser = await open();
   await signIn(adviser, 'adviser@example.com');
-  assert.equal(await adviser.locator('#tabs a[data-view=sales]').isVisible(), false);
+  assert.equal(await adviser.locator('#tabs a[data-view=sales]:visible').count(), 0);
   await go(adviser, 'compliance');
   assert.equal(await adviser.locator('#view tbody tr').count(), 1, 'a professional sees only their own reviews');
   await adviser.getByText(`Return ${tag}`).click();
@@ -251,13 +251,20 @@ try {
   const target = founder.url().split('#/')[1];
   await press(founder, 'Score fit');
   await press(founder, 'Schedule meeting');
-  await fill(founder, { starts_at: '2030-01-10T10:00', ends_at: '2030-01-10T10:30' });
+  await fill(founder, { starts_at: '2030-01-10T10:00', ends_at: '2030-01-10T10:30', agenda: 'Us' });
+  await founder.waitForURL(/meetings\/\d+/);
+  await settled(founder);
+  await shot(founder, 'meeting');
+  await go(founder, target);
   await press(founder, 'Add request');
   await fill(founder, { item: 'Cap table' });
   await press(founder, 'Provided');
   await fill(founder, { where: 'Data room' });
   await press(founder, 'Write');
-  await fill(founder, { purpose: 'introduction' });
+  await founder.locator('dialog[open] [name=purpose]').selectOption('introduction');
+  await founder.locator('dialog[open] [type=submit]').click();
+  await founder.locator('dialog[open] [name=subject_choice]').waitFor();
+  await fill(founder, { subject_choice: { index: 1 }, opening_choice: { index: 1 } });
   await founder.waitForURL(/fundraising\/messages/);
   await settled(founder);
   assert.equal(await founder.locator('#view img').count(), 0, 'text must never become markup');
@@ -403,10 +410,54 @@ try {
   await founder.getByText('Agreed: visit both').waitFor();
   assert.equal(await founder.getByRole('button', { name: 'Read the figures again' }).count(), 0);
 
+  // An agent reads the round, and its run is kept with what it used.
+  await go(founder, 'agents');
+  await shot(founder, 'agents');
+  const runAgent = async (title, values) => {
+    await go(founder, 'agents');
+    await founder.locator('#view tr', { hasText: title }).getByRole('button', { name: 'Run', exact: true }).click();
+    await fill(founder, values);
+    await founder.waitForURL(/agents\/runs\/\d+/);
+    await settled(founder);
+  };
+  await runAgent('Fundraising strategy', { round_id: { index: 1 } });
+  await founder.getByText('Money received').first().waitFor();
+  await founder.getByRole('heading', { name: 'How it ran' }).waitFor();
+  await shot(founder, 'agent-run');
+
+  // The directory: tags, a field of our own, a saved list, duplicates and an export.
+  await go(founder, 'directory/companies');
+  const plant = founder.locator('#view tr', { hasText: `Plant ${tag}` });
+  await plant.getByRole('button', { name: 'Tags', exact: true }).click();
+  await fill(founder, { tags: 'cement, gujarat' });
+  await press(founder, 'Add a field');
+  await fill(founder, { label: `Silos ${tag}`, type: 'number' });
+  await plant.getByRole('button', { name: 'Fields', exact: true }).click();
+  await founder.locator('dialog[open] input').first().fill('4');
+  await fill(founder, {});
+  await press(founder, '#cement (1)');
+  await founder.getByText('tagged cement').waitFor();
+  await press(founder, 'Save this list');
+  await fill(founder, { name: `Cement ${tag}` });
+  await founder.getByRole('heading', { name: 'Saved lists' }).waitFor();
+  await shot(founder, 'directory');
+  const [csv] = await Promise.all([founder.waitForEvent('download'), press(founder, 'Export CSV')]);
+  assert.equal(csv.suggestedFilename(), 'companies.csv');
+
+  // Automations say what they do, and an administrator can switch one off.
+  await go(founder, 'automations');
+  await shot(founder, 'automations');
+  const job = founder.locator('#view tr', { hasText: 'Raise follow-ups' });
+  await job.getByRole('button', { name: 'Switch off' }).click();
+  await job.getByRole('button', { name: 'Switch on' }).click();
+  await job.getByRole('button', { name: 'Switch off' }).waitFor();
+
   // Everything else opens without an error.
   for (const view of ['overview', 'inbox', 'weekly', 'compliance/calendar', 'erp', 'finance', 'fundraising', 'fundraising/investors', 'fundraising/messages',
     'fundraising/data_room', 'campaigns', 'grants', 'grants/applications', 'agents', 'skills', 'settings',
     'admin/approvals', 'admin/audit', 'sales/leads', 'sales/accounts', 'sales/opportunities', 'sales/orders',
+    'agents/runs', 'agents/to_review', 'agents/finance_skills', 'directory', 'directory/investors', 'directory/investor_people',
+    'directory/contacts', 'directory/companies/duplicates', 'automations/history', 'automations/problems', 'company', 'meetings',
     'sales/messages', 'sales/tenders', 'sales/products', 'sales/capabilities', 'sales/segments']) {
     await go(founder, view);
   }

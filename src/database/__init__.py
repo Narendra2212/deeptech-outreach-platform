@@ -7,6 +7,7 @@ import src.automation.models  # noqa: F401, E402, I001
 import src.company.models  # noqa: F401, E402
 import src.compliance.models  # noqa: F401, E402
 import src.core.models  # noqa: F401, E402
+import src.crm.models  # noqa: F401, E402
 import src.erp.models  # noqa: F401, E402
 import src.grants.models  # noqa: F401, E402
 import src.investors.models  # noqa: F401, E402
