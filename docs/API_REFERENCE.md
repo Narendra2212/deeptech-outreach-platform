@@ -44,6 +44,17 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | GET | `/api/auth/me` | signed in | Me |
 | POST | `/api/auth/password` | signed in | Change Password |
 
+## automations
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/api/automations` | signed in | List Automations |
+| GET | `/api/automations/runs` | signed in | List Runs |
+| POST | `/api/automations/runs/{run_id}/again` | signed in | Try once more what gave up, and close the old record. |
+| POST | `/api/automations/runs/{run_id}/close` | signed in | Set aside a run that gave up. |
+| PATCH | `/api/automations/{key}` | signed in | Switch it on or off, or change when it runs. |
+| POST | `/api/automations/{key}/run` | signed in | Run it now, or rehearse it. The result appears in the history. |
+
 ## campaigns
 
 | Method | Path | Permission | Purpose |

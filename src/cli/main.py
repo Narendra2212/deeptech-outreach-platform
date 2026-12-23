@@ -476,13 +476,15 @@ def scheduler(
     from src.scheduler.tasks import celery_app
 
     if action == "schedule":
-        table = Table(title="Celery beat schedule")
-        table.add_column("Entry")
-        table.add_column("Task")
-        table.add_column("Registered", justify="center")
-        for name, config in sorted(celery_app.conf.beat_schedule.items()):
-            task = config["task"]
-            table.add_row(name, task, "yes" if task in celery_app.tasks else "[red]NO[/red]")
+        from src.automation.jobs import JOBS
+        from src.automation.schedule import in_words
+
+        table = Table(title="Built-in schedule, in the company's time zone")
+        table.add_column("Key")
+        table.add_column("Job")
+        table.add_column("When")
+        for job in JOBS.values():
+            table.add_row(job.key, job.title, in_words(job.schedule))
         console.print(table)
         return
 

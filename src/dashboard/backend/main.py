@@ -18,6 +18,7 @@ from src.core.middleware import install as install_guard
 from src.crm.manager import CRMManager
 from src.dashboard.backend.routers import (
     agents as agents_router,
+    automations as automations_router,
     campaigns as campaigns_router,
     company as company_router,
     compliance as compliance_router,
@@ -93,6 +94,7 @@ app.include_router(company_router.router)
 app.include_router(campaigns_router.router)
 app.include_router(settings_router.router)
 app.include_router(meetings_router.router)
+app.include_router(automations_router.router)
 app.include_router(core_router.router)
 app.include_router(sales_router.router)
 app.include_router(erp_router.router)

@@ -1,0 +1,338 @@
+"""The scheduled jobs.
+
+Each is an async function given a :class:`Context`. One that only writes to the
+database can be rehearsed: the runner gives it a session whose work is thrown
+away. One that acts on the outside world needs its own rehearsal, or has none.
+
+A job must be safe to run again after failing half way. The one that sends mail
+is safe because every send is written to the ledger first and an unclear
+outcome is never tried again.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, replace
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from src.config.settings import Settings
+
+
+@dataclass
+class Context:
+    session: AsyncSession
+    settings: Settings
+    #: For the older engines, which open sessions of their own.
+    maker: async_sessionmaker | None = None
+
+
+Work = Callable[[Context], Awaitable[dict[str, Any]]]
+
+
+@dataclass(frozen=True)
+class Job:
+    key: str
+    title: str
+    what: str
+    #: Which side it belongs to: fundraising, sales, or settings for both.
+    area: str
+    schedule: str
+    run: Work
+    #: "rollback" runs the job and keeps nothing. A function is a rehearsal of its own.
+    rehearse: Work | str | None = "rollback"
+    #: What a person must still agree to, in plain words.
+    approval: str | None = None
+    #: Further attempts after a failure, each waiting twice as long as the last.
+    retries: int = 2
+    minutes: int = 30
+
+
+def skipped(reason: str) -> dict[str, Any]:
+    return {"skipped": True, "reason": reason}
+
+
+# -- sending and reading mail --------------------------------------------------
+
+
+async def send_mail(ctx: Context) -> dict[str, Any]:
+    from src.integrations.gmail import (
+        GmailAuthError,
+        GmailClient,
+        GmailCredentials,
+        OutreachDispatcher,
+    )
+    from src.investors.outreach import sync_sent as sync_investors
+    from src.outreach.campaigns import run_due
+    from src.outreach.sending import in_working_hours
+    from src.sales.outreach import sync_sent as sync_customers
+
+    if not in_working_hours(ctx.settings.company_timezone):
+        return skipped("Outside working hours")
+    try:
+        client = GmailClient(GmailCredentials.from_settings())
+    except GmailAuthError as exc:
+        return skipped(str(exc))
+    campaigns = await run_due(ctx.session, ctx.settings)
+    # Queued before any provider call, so a crash cannot send twice.
+    await ctx.session.commit()
+    report = await OutreachDispatcher(ctx.session, client).run(limit=25)
+    await sync_customers(ctx.session)
+    await sync_investors(ctx.session)
+    return {
+        "campaigns": campaigns,
+        "sent": report.sent,
+        "failed": report.failed,
+        # Each needs a person to confirm whether it arrived.
+        "ambiguous": [o.ledger_id for o in report.ambiguous],
+    }
+
+
+async def rehearse_mail(ctx: Context) -> dict[str, Any]:
+    """What would be queued and sent now. Contacts nobody."""
+    from src.config.constants import DispatchStatus
+    from src.database.models import SendLedger
+    from src.outreach.campaigns import run_due
+
+    async def reserved() -> int:
+        await ctx.session.flush()
+        return await ctx.session.scalar(
+            select(func.count(SendLedger.id)).where(
+                SendLedger.dispatch_status == DispatchStatus.RESERVED
+            )
+        )
+
+    approved = await reserved()
+    campaigns = await run_due(ctx.session, ctx.settings)
+    total = await reserved()
+    return {"already_waiting": approved, "campaigns": campaigns, "would_send": min(total, 25)}
+
+
+async def read_replies(ctx: Context) -> dict[str, Any]:
+    from src.integrations.gmail import GmailAuthError, GmailClient, GmailCredentials
+    from src.outreach.inbox import sync_replies
+
+    try:
+        client = GmailClient(GmailCredentials.from_settings())
+        if not await client.able_to("read"):
+            return skipped("Reading the mailbox is not allowed")
+    except GmailAuthError as exc:
+        return skipped(str(exc))
+    return await sync_replies(ctx.session, client, ctx.settings)
+
+
+# -- finding people and money --------------------------------------------------
+
+
+async def find_leads(ctx: Context) -> dict[str, Any]:
+    from src.outreach.people import SYSTEM
+    from src.sales.leadgen import nightly
+    from src.search_engines.manager import licensed_search
+
+    if not ctx.settings.lead_discovery_nightly:
+        return skipped("LEAD_DISCOVERY_NIGHTLY is off")
+    if (search := licensed_search()) is None:
+        return skipped("No search provider is configured")
+    return await nightly(ctx.session, SYSTEM, search)
+
+
+async def rehearse_leads(ctx: Context) -> dict[str, Any]:
+    """Which segments would be searched. Searching costs money, so nothing is."""
+    from src.sales.models import SalesSegment
+
+    names = await ctx.session.scalars(
+        select(SalesSegment.name)
+        .where(SalesSegment.is_active)
+        .order_by(SalesSegment.last_searched_at.asc().nulls_first(), SalesSegment.id)
+        .limit(2)
+    )
+    return {"would_search": list(names), "is_on": ctx.settings.lead_discovery_nightly}
+
+
+async def find_grants(ctx: Context) -> dict[str, Any]:
+    from src.grants.programmes import search_sources
+
+    return await search_sources(ctx.session, ctx.settings)
+
+
+async def grant_deadlines(ctx: Context) -> dict[str, Any]:
+    """A report, never an application: that is weeks of a person's work."""
+    from src.company.profile import load_profile
+    from src.config.constants import OpportunityType
+    from src.database.models import Opportunity
+    from src.grants import Urgency, rank_grants
+    from src.grants.applications import company_profile, grant_of
+
+    rows = await ctx.session.scalars(
+        select(Opportunity).where(
+            Opportunity.is_active, Opportunity.opportunity_type == OpportunityType.GRANT
+        )
+    )
+    grants = [replace(grant_of(o), country=None) for o in rows]
+    profile = await load_profile(ctx.session, ctx.settings)
+    ranked = rank_grants(grants, company_profile(ctx.settings, profile))
+    urgent = [r for r in ranked if r.urgency in (Urgency.CRITICAL, Urgency.URGENT)]
+    return {
+        "assessed": len(ranked),
+        "urgent": len(urgent),
+        "names": [r.grant.name for r in urgent[:20]],
+    }
+
+
+async def crawl(ctx: Context) -> dict[str, Any]:
+    from src.crawler.engine import CrawlerEngine
+
+    return await CrawlerEngine().run_full_crawl()
+
+
+async def deep_crawl(ctx: Context) -> dict[str, Any]:
+    from src.crawler.engine import CrawlerEngine
+
+    return await CrawlerEngine().crawl_opportunities(
+        sectors=["ai", "drone", "robotics", "aerospace", "defence"],
+        countries=["india", "usa", "uk", "israel", "singapore"],
+    )
+
+
+async def check_addresses(ctx: Context) -> dict[str, Any]:
+    from src.database.models import Contact
+    from src.database.types import utcnow
+    from src.email_verification.validator import EmailValidator
+
+    contacts = [
+        c
+        for c in await ctx.session.scalars(
+            select(Contact)
+            .where(Contact.email_status.in_(["unverified", "unknown"]), Contact.email.is_not(None))
+            .limit(100)
+        )
+        if c.email
+    ]
+    results = await EmailValidator().batch_verify_async([c.email for c in contacts])
+    for contact, verification in zip(contacts, results, strict=True):
+        contact.email_status = verification.status
+        contact.email_verified_at = utcnow()
+    return {"verified": len(contacts)}
+
+
+async def deduplicate(ctx: Context) -> dict[str, Any]:
+    from src.deduplication.engine import DeduplicationEngine
+
+    return await DeduplicationEngine().deduplicate_all()
+
+
+async def rank(ctx: Context) -> dict[str, Any]:
+    from src.company.ranking import rank_all
+
+    return {"ranked": await rank_all(ctx.session, ctx.settings)}
+
+
+# -- keeping people on track ---------------------------------------------------
+
+
+async def deadlines(ctx: Context) -> dict[str, Any]:
+    from src.compliance.service import sweep
+    from src.core.work import sweep_deadlines
+
+    raised = await sweep(ctx.session)
+    # Kept even if the second part fails.
+    await ctx.session.commit()
+    return await sweep_deadlines(ctx.session) | {"compliance": raised}
+
+
+async def follow_ups(ctx: Context) -> dict[str, Any]:
+    from src.crm.followups import raise_follow_ups
+
+    return await raise_follow_ups(ctx.session, ctx.settings)
+
+
+async def weekly_report(ctx: Context) -> dict[str, Any]:
+    from src.outreach.people import SYSTEM
+    from src.reports.service import ReportError, prepare_if_due
+
+    try:
+        report = await prepare_if_due(ctx.session, SYSTEM, ctx.settings)
+    except ReportError as exc:
+        # A person prepared it in the same moment.
+        return skipped(str(exc))
+    return {"report": report.id} if report else skipped("Not due")
+
+
+_ALL = (
+    Job(
+        "send-mail", "Send approved email",
+        "Queues campaign steps that are due and delivers approved messages, in working hours.",
+        "settings", "*/15 * * * *", send_mail, rehearse_mail,
+        "Only messages and campaigns a person approved are sent, unless a side was "
+        "deliberately put in controlled sending.",
+        # The next run comes in fifteen minutes; a retry would add nothing.
+        retries=0, minutes=20,
+    ),
+    Job(
+        "read-replies", "Read replies",
+        "Reads answers to our own messages, works out what they mean and stops sequences.",
+        "settings", "5,20,35,50 * * * *", read_replies,
+        approval="Reads the mailbox only if its owner allowed it.", retries=0, minutes=20,
+    ),
+    Job(
+        "raise-follow-ups", "Raise follow-ups",
+        "Turns follow-up dates, unanswered proposals, open diligence requests, grant "
+        "deadlines and stalled deals into tasks for their owners.",
+        "settings", "0 8 * * *", follow_ups,
+    ),
+    Job(
+        "task-deadlines", "Remind about deadlines",
+        "Notifies people whose tasks are due soon or late, and raises compliance tasks.",
+        "settings", "10 * * * *", deadlines,
+    ),
+    Job(
+        "find-leads", "Find new customers",
+        "Searches the market segments that waited longest and reads new company websites.",
+        "sales", "50 1 * * *", find_leads, rehearse_leads,
+        "Searching costs money; it must also be allowed in Settings.", retries=1, minutes=60,
+    ),
+    Job(
+        "find-grants", "Find grants",
+        "Reads the listed official funding pages. Weekly, because they change slowly.",
+        "fundraising", "0 9 * * 2", find_grants, minutes=60,
+    ),
+    Job(
+        "grant-deadlines", "Check grant deadlines",
+        "Lists the grants that close soon, most urgent first.",
+        "fundraising", "30 7 * * *", grant_deadlines,
+    ),
+    Job(
+        "crawl-opportunities", "Crawl funding opportunities",
+        "Reads the configured opportunity sources.",
+        "fundraising", "30 2 * * *", crawl, None, minutes=60,
+    ),
+    Job(
+        "deep-crawl", "Crawl funding opportunities in depth",
+        "A wider weekly search across sectors and countries.",
+        "fundraising", "30 3 * * 0", deep_crawl, None, minutes=60,
+    ),
+    Job(
+        "check-addresses", "Check email addresses",
+        "Checks up to 100 imported addresses that were never verified. Sends nothing.",
+        "fundraising", "30 4 * * *", check_addresses,
+    ),
+    Job(
+        "deduplicate", "Remove duplicate records",
+        "Merges exact duplicates among crawled opportunities, investors and contacts.",
+        "fundraising", "30 5 * * 1", deduplicate, None,
+    ),
+    Job(
+        "rank-opportunities", "Rank opportunities",
+        "Scores each opportunity against the company profile.",
+        "fundraising", "30 6 * * *", rank,
+    ),
+    Job(
+        "weekly-report", "Prepare the weekly report",
+        "Prepares last week's report once, on Monday morning or as soon as possible after.",
+        "settings", "25 * * * *", weekly_report,
+        approval="A person reviews the report before it counts as final.",
+    ),
+)  # fmt: skip
+JOBS: dict[str, Job] = {job.key: job for job in _ALL}

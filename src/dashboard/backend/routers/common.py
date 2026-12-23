@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
 from src.ai_engine.agents.providers import ModelCallError, ModelNotConfiguredError
+from src.automation.errors import AutomationError
 from src.company.profile import ProfileError
 from src.compliance.service import MAX_FILE, ComplianceError
 from src.core.approvals import ApprovalError
@@ -30,6 +31,7 @@ from src.utils.site import SiteError
 
 #: Rules that said no. Their own words are shown to the user.
 REFUSALS = (
+    AutomationError,
     SalesError,
     ComplianceError,
     ApprovalError,

@@ -136,14 +136,19 @@ def test_scheduler_rejects_an_unknown_action():
     assert "celery -A" in result.output
 
 
-def test_scheduler_schedule_reports_registration():
+def test_scheduler_schedule_lists_the_jobs():
     result = runner.invoke(app, ["scheduler", "schedule"])
 
     assert result.exit_code == 0
-    assert "grant-discovery" in result.output
-    assert "outreach-dispatch" in result.output
-    # Every beat entry must resolve to a registered task.
-    assert "NO" not in result.output
+    assert "find-grants" in result.output
+    assert "send-mail" in result.output
+
+
+def test_every_beat_entry_is_a_registered_task():
+    from src.scheduler.tasks import celery_app
+
+    names = {entry["task"] for entry in celery_app.conf.beat_schedule.values()}
+    assert names and names <= set(celery_app.tasks)
 
 
 def test_dashboard_defaults_to_localhost():
