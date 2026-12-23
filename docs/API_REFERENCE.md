@@ -185,7 +185,7 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | GET | `/api/fundraising/rounds/{round_id}/commitments` | fundraising.read | List Commitments |
 | POST | `/api/fundraising/rounds/{round_id}/commitments` | fundraising.write | Record interest. It counts as money only once it is signed. |
 | POST | `/api/fundraising/rounds/{round_id}/discover` | fundraising.write | Search the web for firms that may suit this round. |
-| GET | `/api/fundraising/rounds/{round_id}/progress` | fundraising.read | Soft circles and signed money are separate; only signed money counts. |
+| GET | `/api/fundraising/rounds/{round_id}/progress` | fundraising.read | Each step from interest to money received, on its own. Only signed money counts. |
 | POST | `/api/fundraising/rounds/{round_id}/rank` | fundraising.write | Rank |
 | POST | `/api/fundraising/rounds/{round_id}/status` | fundraising.write | Move Round |
 | GET | `/api/fundraising/rounds/{round_id}/targets` | fundraising.read | List Targets |

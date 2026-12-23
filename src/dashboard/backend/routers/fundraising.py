@@ -5,13 +5,15 @@ sends mail: the worker does, once a message is approved and queued.
 """
 
 from datetime import date, datetime
+from decimal import Decimal
+from enum import StrEnum
 from html import escape
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from pydantic import Field, model_validator
-from sqlalchemy import func, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import undefer
 
 from src.config.constants import (
@@ -24,6 +26,7 @@ from src.config.constants import (
 )
 from src.config.settings import get_settings
 from src.core.audit import apply_changes, json_safe, record
+from src.core.models import User
 from src.dashboard.backend.deps import Caller, Session
 from src.dashboard.backend.routers.common import (
     Currency,
@@ -98,6 +101,21 @@ def _naive(moment: datetime) -> datetime:
 # -- rounds -----------------------------------------------------------------------
 
 
+class Instrument(StrEnum):
+    EQUITY = "equity"
+    CCPS = "ccps"
+    CCD = "ccd"
+    SAFE = "safe"
+    CONVERTIBLE_NOTE = "convertible_note"
+    DEBT = "debt"
+    UNDECIDED = "undecided"
+
+
+class UseOfFunds(In):
+    purpose: Short
+    amount: Annotated[Money, Field(gt=0)]
+
+
 class RoundIn(In):
     name: Short
     stage: InvestmentStage
@@ -108,6 +126,12 @@ class RoundIn(In):
     thesis: Text | None = None
     sectors: Annotated[list[Short], Field(max_length=20)] = []
     country: Annotated[str, Field(max_length=100)] | None = None
+    instrument: Instrument | None = None
+    #: What we assume before talking to investors. Never shown as agreed.
+    valuation_assumption: Annotated[Money, Field(gt=0)] | None = None
+    valuation_basis: Text | None = None
+    use_of_funds: Annotated[list[UseOfFunds], Field(max_length=30)] = []
+    terms: Text | None = None
 
 
 RoundPatch = patch_of(RoundIn, "currency")
@@ -124,6 +148,13 @@ def _check_cheques(low, high) -> None:
         raise HTTPException(status_code=422, detail="minimum_check cannot exceed maximum_check")
 
 
+def _check_plan(target, uses, valuation, basis) -> None:
+    if uses and target is not None and sum(Decimal(str(u["amount"])) for u in uses) > target:
+        raise HTTPException(status_code=422, detail="The uses add up to more than is being raised")
+    if valuation is not None and not basis:
+        raise HTTPException(status_code=422, detail="Say what the valuation assumption rests on")
+
+
 @router.get("/rounds")
 async def list_rounds(session: Session, status: RoundStatus | None = None):
     query = select(FundraisingRound).order_by(FundraisingRound.id.desc())
@@ -136,7 +167,15 @@ async def list_rounds(session: Session, status: RoundStatus | None = None):
 @router.post("/rounds", status_code=201)
 async def add_round(payload: RoundIn, session: Session, caller: Caller):
     _check_cheques(payload.minimum_check, payload.maximum_check)
-    round_ = FundraisingRound(**payload.model_dump(), status=RoundStatus.PLANNING)
+    values = payload.model_dump()
+    values["use_of_funds"] = json_safe(values["use_of_funds"])
+    _check_plan(
+        payload.target_amount,
+        values["use_of_funds"],
+        payload.valuation_assumption,
+        payload.valuation_basis,
+    )
+    round_ = FundraisingRound(**values, status=RoundStatus.PLANNING)
     session.add(round_)
     await session.flush()
     record(session, caller, "round.created", "fundraising_round", round_.id)
@@ -156,6 +195,14 @@ async def change_round(
 ):
     round_ = await find(session, FundraisingRound, round_id)
     values = sent(payload, "name", "stage", "sectors")
+    if values.get("use_of_funds") is not None:
+        values["use_of_funds"] = json_safe(values["use_of_funds"])
+    _check_plan(
+        *(
+            values.get(name, getattr(round_, name))
+            for name in ("target_amount", "use_of_funds", "valuation_assumption", "valuation_basis")
+        )
+    )
     _check_cheques(
         values.get("minimum_check", round_.minimum_check),
         values.get("maximum_check", round_.maximum_check),
@@ -178,15 +225,10 @@ async def move_round(round_id: int, payload: RoundStatusIn, session: Session, ca
 
 @router.get("/rounds/{round_id}/progress")
 async def round_progress(round_id: int, session: Session, caller: Caller):
-    """Soft circles and signed money are separate; only signed money counts."""
+    """Each step from interest to money received, on its own. Only signed money counts."""
     round_ = await find(session, FundraisingRound, round_id)
     desk = _desk(session, caller)
     progress = await desk.pipeline.progress(round_id)
-    received = await session.scalar(
-        select(func.sum(Commitment.amount)).where(
-            Commitment.round_id == round_id, Commitment.status == CommitmentStatus.WIRED
-        )
-    )
     return json_safe(
         {
             "round_id": round_id,
@@ -194,7 +236,15 @@ async def round_progress(round_id: int, session: Session, caller: Caller):
             "target_amount": progress.target_amount,
             "soft_committed": progress.soft_committed,
             "hard_committed": progress.hard_committed,
-            "received": received or 0,
+            "received": progress.received,
+            "amount_requested": progress.amount_requested,
+            "amounts": {
+                "verbal_interest": progress.amounts[CommitmentStatus.VERBAL],
+                "soft_circles": progress.amounts[CommitmentStatus.SOFT_CIRCLED],
+                "hard_commitments": progress.amounts[CommitmentStatus.HARD],
+                "signed_not_received": progress.amounts[CommitmentStatus.SIGNED],
+                "received": progress.received,
+            },
             "remaining_against_hard": progress.remaining,
             "hard_pct": progress.hard_pct,
             "total_targets": progress.total_targets,
@@ -444,6 +494,8 @@ class TargetIn(In):
     person_id: int | None = None
     priority: Annotated[int, Field(ge=0, le=100)] = 50
     owner_note: Text | None = None
+    owner_id: int | None = None
+    amount_requested: Annotated[Money, Field(gt=0)] | None = None
 
     @model_validator(mode="after")
     def _someone(self):
@@ -455,6 +507,9 @@ class TargetIn(In):
 class TargetPatch(In):
     priority: Annotated[int, Field(ge=0, le=100)] | None = None
     owner_note: Text | None = None
+    owner_id: int | None = None
+    amount_requested: Annotated[Money, Field(gt=0)] | None = None
+    next_action_at: datetime | None = None
 
 
 class TransitionIn(In):
@@ -500,6 +555,8 @@ async def add_target(round_id: int, payload: TargetIn, session: Session, caller:
         await find(session, InvestorFirm, payload.firm_id)
     if payload.person_id:
         await find(session, InvestorPerson, payload.person_id)
+    if payload.owner_id:
+        await find(session, User, payload.owner_id)
     async with refusals():
         target = await _desk(session, caller).add_target(round_, **payload.model_dump())
         await session.commit()
@@ -526,7 +583,12 @@ async def get_target(target_id: int, session: Session, caller: Caller):
 @router.patch("/targets/{target_id}")
 async def change_target(target_id: int, payload: TargetPatch, session: Session, caller: Caller):
     target = await find(session, InvestorTarget, target_id)
-    changes = apply_changes(target, sent(payload, "priority"))
+    values = sent(payload, "priority")
+    if values.get("owner_id"):
+        await find(session, User, values["owner_id"])
+    if values.get("next_action_at"):
+        values["next_action_at"] = _naive(values["next_action_at"])
+    changes = apply_changes(target, values)
     record(session, caller, "target.saved", "investor_target", target.id, changes)
     await session.commit()
     await session.refresh(target)
@@ -707,7 +769,8 @@ class CommitmentIn(In):
     investor_name: Short
     amount: Annotated[Money, Field(gt=0)]
     target_id: int | None = None
-    is_verbal: bool = False
+    #: How firm it is today. Signed and received need evidence, so they are recorded afterwards.
+    status: Literal["verbal", "soft_circled"] = "soft_circled"
     note: Text | None = None
 
 
@@ -734,13 +797,12 @@ async def add_commitment(round_id: int, payload: CommitmentIn, session: Session,
     """Record interest. It counts as money only once it is signed."""
     round_ = await find(session, FundraisingRound, round_id)
     values = payload.model_dump()
-    verbal = values.pop("is_verbal")
+    values["status"] = CommitmentStatus(values["status"])
     async with refusals():
         item = await _desk(session, caller).commit_money(
             round_,
             **values,
             currency=round_.currency,
-            status=CommitmentStatus.VERBAL if verbal else CommitmentStatus.SOFT_CIRCLED,
         )
         await session.commit()
         await session.refresh(item)

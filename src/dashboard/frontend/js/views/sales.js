@@ -256,7 +256,7 @@ async function renderLead(host, nav, id) {
 
 /* -- opportunities and documents -------------------------------------------------- */
 
-const STAGES = ['discovery_meeting', 'technical_evaluation', 'pilot_proposal', 'commercial_proposal', 'negotiation'];
+const STAGES = ['discovery_meeting', 'site_assessment', 'technical_evaluation', 'pilot_proposal', 'commercial_proposal', 'negotiation'];
 
 async function renderOpportunities(host, nav) {
   const [{ items }, { stages }] = await Promise.all([

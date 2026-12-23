@@ -55,6 +55,7 @@ class LeadStage(StrEnum):
 
 class OpportunityStage(StrEnum):
     DISCOVERY_MEETING = "discovery_meeting"
+    SITE_ASSESSMENT = "site_assessment"
     TECHNICAL_EVALUATION = "technical_evaluation"
     PILOT_PROPOSAL = "pilot_proposal"
     COMMERCIAL_PROPOSAL = "commercial_proposal"
@@ -70,6 +71,7 @@ class Criterion(StrEnum):
     INDUSTRY = "industry"
     APPLICATION = "application"
     USE_CASE = "use_case"
+    INFRASTRUCTURE_SCALE = "infrastructure_scale"
     PROJECT_VALUE = "project_value"
     GEOGRAPHY = "geography"
     PROCUREMENT_READINESS = "procurement_readiness"

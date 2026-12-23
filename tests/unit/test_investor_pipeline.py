@@ -1,5 +1,6 @@
 """Tests for pipeline transitions, round progress and fit scoring."""
 
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -258,7 +259,11 @@ def test_criteria_weights_sum_to_one_hundred():
 def test_perfect_fit_scores_near_maximum():
     result = score_investor_fit(
         {
-            "sectors": ["drone", "ai"],
+            "sectors": ["drone", "ai", "deep tech", "aerospace", "manufacturing"],
+            "related_portfolio": ["Test Robots", "Test Drones"],
+            "strategic_value": "Customers in infrastructure",
+            "last_investment_on": date.today().isoformat(),
+            "reachable_people": 1,
             "investment_stages": ["seed"],
             "ticket_size_min": 250000,
             "ticket_size_max": 1000000,
@@ -301,9 +306,21 @@ def test_every_contribution_carries_an_explanation():
 
     assert all(c.detail for c in result.contributions)
     assert "Fit score" in result.rationale
-    # Partial sector coverage: 1 of 2 company sectors.
-    sector = next(c for c in result.contributions if c.key == "sector")
-    assert sector.points == D("15.00")
+    points = {c.key: c.points for c in result.contributions}
+    assert (points["ai_vision"], points["drones_robotics"]) == (D("7.00"), D(0))
+
+
+def test_theme_words_are_matched_whole():
+    result = score_investor_fit({"sectors": ["retail", "spacex fans"], "thesis": "Chairs"}, {})
+    assert result.score == D(0)
+
+
+@pytest.mark.parametrize(
+    "last, points", [("2026-06-01", 7), ("2025-06-01", 3.5), ("2020-01-01", 0)]
+)
+def test_an_old_investment_is_not_a_sign_of_activity(last, points):
+    result = score_investor_fit({"last_investment_on": last}, {"today": date(2026, 12, 1)})
+    assert next(c for c in result.contributions if c.key == "activity").points == D(str(points))
 
 
 def test_cheque_size_outside_round_bounds_scores_zero():
@@ -322,8 +339,8 @@ def test_weak_warm_intro_scores_proportionally():
         {"warm_introductions": [{"connector_name": "Dev", "strength": 30}]}, {}
     )
 
-    intro = next(c for c in result.contributions if c.key == "warm_intro")
-    assert intro.points == D("3.00")
+    intro = next(c for c in result.contributions if c.key == "contact")
+    assert intro.points == D("0.72")
 
 
 def test_score_serialises_for_storage():

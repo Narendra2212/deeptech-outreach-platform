@@ -20,6 +20,7 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config.constants import (
+    QUIET_STAGES,
     TARGET_STAGE_ORDER,
     DispatchStatus,
     MessageState,
@@ -345,7 +346,12 @@ class Campaigns:
                 .where(
                     InvestorTarget.round_id == campaign.round_id,
                     InvestorTarget.stage.in_(
-                        stages or [TargetStage.QUALIFIED, TargetStage.READY_TO_CONTACT]
+                        stages
+                        or [
+                            TargetStage.QUALIFIED,
+                            TargetStage.PRIORITISED,
+                            TargetStage.READY_TO_CONTACT,
+                        ]
                     ),
                 )
                 .order_by(InvestorTarget.fit_score.desc().nulls_last(), InvestorTarget.id)
@@ -1013,7 +1019,7 @@ async def _advance(
     closed = about is None or (
         about.stage in (LeadStage.LOST, LeadStage.CONVERTED)
         if campaign.audience == Audience.CUSTOMERS
-        else about.is_terminal
+        else about.stage in QUIET_STAGES
     )
     if closed:
         return await stop("Their lead is closed" if about is None else f"Now {about.stage.value}")

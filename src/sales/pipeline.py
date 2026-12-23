@@ -50,10 +50,11 @@ DEFAULT_WEIGHTS: dict[Criterion, int] = {
     Criterion.INDUSTRY: 10,
     Criterion.APPLICATION: 10,
     Criterion.USE_CASE: 10,
+    Criterion.INFRASTRUCTURE_SCALE: 5,
     Criterion.PROJECT_VALUE: 10,
     Criterion.GEOGRAPHY: 5,
     Criterion.PROCUREMENT_READINESS: 10,
-    Criterion.TECHNICAL_FEASIBILITY: 15,
+    Criterion.TECHNICAL_FEASIBILITY: 10,
     Criterion.PROCUREMENT_CYCLE: 5,
     Criterion.BUDGET_EVIDENCE: 10,
     Criterion.DECISION_MAKER_ACCESS: 10,
@@ -61,7 +62,7 @@ DEFAULT_WEIGHTS: dict[Criterion, int] = {
     Criterion.CONVERSION_PROBABILITY: 0,
 }
 #: A lead qualifies on a good score over enough of the criteria. Coverage is
-#: separate so that one excellent rating cannot stand in for eleven unknowns.
+#: separate so that one excellent rating cannot stand in for many unknowns.
 QUALIFYING_SCORE = Decimal(50)
 QUALIFYING_COVERAGE = Decimal(60)
 

@@ -36,7 +36,7 @@ export const can = (permission) => state.me?.permissions.includes(permission) ??
 
 const TONES = {
   bad: ['expired', 'lost', 'rejected', 'declined', 'cancelled', 'overdue', 'no_bid', 'not_awarded', 'no', 'unverified', 'blocked', 'withdrawn', 'passed', 'negative', 'bounce', 'unsubscribe', 'critical', 'ineligible', 'not_met'],
-  warn: ['to_review', 'due_soon', 'renewal_due', 'pending', 'paused', 'soft_circled', 'verbal', 'preparing', 'clarification', 'in_gmail_drafts', 'sending_unclear', 'queued', 'pending_approval', 'nurture', 'undetermined', 'unknown', 'reserved', 'draft', 'review', 'low', 'potentially_eligible', 'requires_manual_verification', 'insufficient_information', 'assumption', 'plan', 'check', 'forthcoming', 'closed'],
+  warn: ['to_review', 'due_soon', 'renewal_due', 'pending', 'paused', 'soft_circled', 'verbal', 'hard', 'soft_circle', 'preparing', 'clarification', 'in_gmail_drafts', 'sending_unclear', 'queued', 'pending_approval', 'nurture', 'undetermined', 'unknown', 'reserved', 'draft', 'review', 'low', 'potentially_eligible', 'requires_manual_verification', 'insufficient_information', 'assumption', 'plan', 'check', 'forthcoming', 'closed'],
   ok: ['reviewed', 'applies', 'won', 'issued', 'accepted', 'approved', 'executed', 'completed', 'can_bid', 'yes', 'awarded', 'sent', 'qualified', 'engaged', 'confirmed', 'high', 'converted', 'active', 'replied', 'positive', 'signed', 'wired', 'committed', 'investors', 'verified', 'eligible', 'met', 'open'],
 };
 

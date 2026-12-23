@@ -155,41 +155,51 @@ class RoundStatus(StrEnum):
 class TargetStage(StrEnum):
     """Investor pipeline stage.
 
-    Ported verbatim from outreachr ``targets.stage``. The ordering is
-    meaningful: :data:`TARGET_STAGE_ORDER` uses it to distinguish advancement
-    from regression.
+    Extends outreachr ``targets.stage``. The order matters:
+    :data:`TARGET_STAGE_ORDER` tells advancement from regression.
     """
 
+    DISCOVERED = "discovered"
     RESEARCH = "research"
     QUALIFIED = "qualified"
+    PRIORITISED = "prioritised"
     INTRO_REQUESTED = "intro_requested"
     READY_TO_CONTACT = "ready_to_contact"
     CONTACTED = "contacted"
+    ENGAGED = "engaged"
     MEETING = "meeting"
     DILIGENCE = "diligence"
     PARTNER_MEETING = "partner_meeting"
+    NEGOTIATION = "negotiation"
     TERM_SHEET = "term_sheet"
-    PASSED = "passed"
+    SOFT_CIRCLE = "soft_circle"
+    #: A firm commitment in writing.
     COMMITTED = "committed"
+    #: The agreement is signed and the paperwork is being completed.
+    DOCUMENTATION = "documentation"
+    #: The money has arrived.
+    CLOSED = "closed"
+    PASSED = "passed"
+    #: Not now, but worth keeping in touch with. Outreach sequences stop.
+    NURTURE = "nurture"
 
 
-#: Pipeline progression order. ``PASSED`` and ``COMMITTED`` are terminal and sit
-#: outside the ladder, so they are not assigned a rank.
-TARGET_STAGE_ORDER: tuple[TargetStage, ...] = (
-    TargetStage.RESEARCH,
-    TargetStage.QUALIFIED,
-    TargetStage.INTRO_REQUESTED,
-    TargetStage.READY_TO_CONTACT,
-    TargetStage.CONTACTED,
-    TargetStage.MEETING,
-    TargetStage.DILIGENCE,
-    TargetStage.PARTNER_MEETING,
-    TargetStage.TERM_SHEET,
+#: Pipeline progression order. ``PASSED`` and ``NURTURE`` sit outside the ladder.
+TARGET_STAGE_ORDER: tuple[TargetStage, ...] = tuple(
+    s for s in TargetStage if s not in (TargetStage.PASSED, TargetStage.NURTURE)
 )
 
 #: Stages from which no further progression is expected.
-TERMINAL_TARGET_STAGES: frozenset[TargetStage] = frozenset(
-    {TargetStage.PASSED, TargetStage.COMMITTED}
+TERMINAL_TARGET_STAGES: frozenset[TargetStage] = frozenset({TargetStage.PASSED, TargetStage.CLOSED})
+
+#: The investor has said yes in writing. First-contact outreach no longer applies.
+COMMITTED_STAGES: frozenset[TargetStage] = frozenset(
+    {TargetStage.COMMITTED, TargetStage.DOCUMENTATION, TargetStage.CLOSED}
+)
+
+#: Automatic sequences stop here.
+QUIET_STAGES: frozenset[TargetStage] = (
+    TERMINAL_TARGET_STAGES | COMMITTED_STAGES | {TargetStage.NURTURE}
 )
 
 
@@ -295,10 +305,14 @@ class TaskStatus(StrEnum):
 
 
 class CommitmentStatus(StrEnum):
-    """Soft-circle and commitment tracking."""
+    """How firm an investor's money is. Each step is reported on its own."""
 
-    SOFT_CIRCLED = "soft_circled"
+    #: They said they are interested, and an amount.
     VERBAL = "verbal"
+    #: They expect to take part, subject to conditions.
+    SOFT_CIRCLED = "soft_circled"
+    #: A firm commitment in writing, not yet a signed agreement.
+    HARD = "hard"
     SIGNED = "signed"
     WIRED = "wired"
     WITHDRAWN = "withdrawn"

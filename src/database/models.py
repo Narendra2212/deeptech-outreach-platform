@@ -883,6 +883,15 @@ class FundraisingRound(Base, TimestampMixin):
     sectors: Mapped[list | None] = mapped_column(JSON, nullable=True)
     country: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
+    #: equity, ccps, ccd, safe, convertible_note, debt or undecided.
+    instrument: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    #: What we assume, never what an investor has agreed.
+    valuation_assumption: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    valuation_basis: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: ``[{"purpose": "...", "amount": "..."}]``
+    use_of_funds: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    terms: Mapped[str | None] = mapped_column(Text, nullable=True)
+
     opened_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     closed_on: Mapped[date | None] = mapped_column(Date, nullable=True)
 
@@ -1087,7 +1096,7 @@ class InvestorTarget(Base, TimestampMixin):
     )
 
     stage: Mapped[TargetStage] = mapped_column(
-        SQLEnum(TargetStage), nullable=False, default=TargetStage.RESEARCH, index=True
+        str_enum(TargetStage), nullable=False, default=TargetStage.RESEARCH, index=True
     )
     priority: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
     fit_score: Mapped[Decimal | None] = mapped_column(Numeric(6, 2), nullable=True)
@@ -1097,6 +1106,11 @@ class InvestorTarget(Base, TimestampMixin):
     fit_rationale: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     owner_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    owner_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    #: What we asked them for. Not interest, and not money.
+    amount_requested: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
     next_action_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     round: Mapped["FundraisingRound"] = relationship("FundraisingRound", back_populates="targets")
@@ -1132,8 +1146,8 @@ class PipelineEvent(Base):
         index=True,
     )
 
-    from_stage: Mapped[TargetStage | None] = mapped_column(SQLEnum(TargetStage), nullable=True)
-    to_stage: Mapped[TargetStage] = mapped_column(SQLEnum(TargetStage), nullable=False)
+    from_stage: Mapped[TargetStage | None] = mapped_column(str_enum(TargetStage), nullable=True)
+    to_stage: Mapped[TargetStage] = mapped_column(str_enum(TargetStage), nullable=False)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     actor: Mapped[str | None] = mapped_column(String(200), nullable=True)
 
@@ -1457,13 +1471,14 @@ class Commitment(Base, TimestampMixin):
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="INR")
 
     status: Mapped[CommitmentStatus] = mapped_column(
-        SQLEnum(CommitmentStatus),
+        str_enum(CommitmentStatus),
         nullable=False,
         default=CommitmentStatus.SOFT_CIRCLED,
         index=True,
     )
 
     soft_circled_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    committed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     signed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     wired_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
@@ -1477,7 +1492,7 @@ class Commitment(Base, TimestampMixin):
 
     @property
     def is_hard(self) -> bool:
-        """Whether this commitment counts as closed rather than indicated."""
+        """Whether an agreement is signed. Anything less is not counted as raised."""
         return self.status in (CommitmentStatus.SIGNED, CommitmentStatus.WIRED)
 
 

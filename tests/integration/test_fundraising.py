@@ -156,7 +156,7 @@ async def test_the_whole_way_from_research_to_money(company, maker, monkeypatch)
         "provided_at"
     ]
     await refused(
-        team.post(f"{url}/transition", json={"to_stage": "committed"}), "signed commitment first"
+        team.post(f"{url}/transition", json={"to_stage": "committed"}), "written commitment first"
     )
     money = {"investor_name": "Test Ventures", "amount": "20000000.00", "target_id": target["id"]}
     commitment = await ok(team.post(f"{API}/rounds/{round_['id']}/commitments", json=money))
@@ -171,7 +171,7 @@ async def test_the_whole_way_from_research_to_money(company, maker, monkeypatch)
     progress = await ok(team.get(progress_url))
     assert (progress["hard_committed"], progress["received"]) == ("20000000.00", "20000000.00")
     assert progress["analytics"]["answered"] == 1
-    assert (await ok(team.get(url)))["target"]["stage"] == "committed"
+    assert (await ok(team.get(url)))["target"]["stage"] == "closed"
 
 
 # -- rules -----------------------------------------------------------------------
@@ -415,3 +415,57 @@ async def test_an_expired_link_stops_working(company, maker):
         await s.commit()
     path = "/api/public" + url.partition("/api/public")[2]
     assert (await client.get(path)).status_code == 404
+
+
+# -- each kind of money on its own ---------------------------------------------------
+
+
+async def test_interest_is_never_counted_as_money(company):
+    team = await company("fundraising")
+    round_, _, target = await make_target(team)
+    url, progress = f"{API}/targets/{target['id']}", f"{API}/rounds/{round_['id']}/progress"
+    await ok(team.patch(url, json={"amount_requested": "9000000.00"}))
+    money = {"investor_name": "Test Ventures", "amount": "5000000.00", "target_id": target["id"]}
+    item = await ok(
+        team.post(f"{API}/rounds/{round_['id']}/commitments", json={**money, "status": "verbal"})
+    )
+    move = f"{API}/commitments/{item['id']}/status"
+
+    async def where():
+        shown = await ok(team.get(progress))
+        held = {k for k, v in shown["amounts"].items() if v != "0"}
+        return held, shown["hard_committed"], (await ok(team.get(url)))["target"]["stage"]
+
+    assert (await ok(team.get(progress)))["amount_requested"] == "9000000.00"
+    assert await where() == ({"verbal_interest"}, "0", "research")
+    for stage in ("soft_circle", "documentation", "closed"):
+        body = {"to_stage": stage, "reason": "Hopeful"}
+        await refused(team.post(f"{url}/transition", json=body), "first")
+    for status, kind, hard, stage in (
+        ("soft_circled", "soft_circles", "0", "soft_circle"),
+        ("hard", "hard_commitments", "0", "committed"),
+        ("signed", "signed_not_received", "5000000.00", "documentation"),
+        ("wired", "received", "5000000.00", "closed"),
+    ):
+        await ok(team.post(move, json={"status": status, "evidence": "Letter 4"}))
+        assert await where() == ({kind}, hard, stage)
+
+
+async def test_a_round_keeps_assumptions_apart_from_terms(company):
+    team = await company("fundraising")
+    use = [{"purpose": "Certification", "amount": "60000000.00"}]
+    body = {"name": "R", "stage": "seed", "target_amount": "50000000.00", "use_of_funds": use}
+    assert (await team.post(f"{API}/rounds", json=body)).status_code == 422
+    use[0]["amount"] = "20000000.00"
+    body |= {"instrument": "ccps", "valuation_assumption": "200000000.00"}
+    assert (await team.post(f"{API}/rounds", json=body)).status_code == 422
+    made = await ok(team.post(f"{API}/rounds", json={**body, "valuation_basis": "Two offers"}))
+    assert made["use_of_funds"][0]["purpose"] == "Certification"
+
+
+async def test_nurture_is_quiet_but_not_an_end(company):
+    team = await company("fundraising")
+    _, _, target = await make_target(team)
+    move = f"{API}/targets/{target['id']}/transition"
+    await ok(team.post(move, json={"to_stage": "nurture", "reason": "Next year"}))
+    await ok(team.post(move, json={"to_stage": "engaged"}))

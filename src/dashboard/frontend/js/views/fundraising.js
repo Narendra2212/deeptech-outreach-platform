@@ -6,12 +6,15 @@ import {
   basisFields, clearable, EMAIL_HINT, importCsv, mayApprove, messageList, replyFields, sourceFields, timeline,
 } from '../outreach.js';
 import {
-  ask, button, can, download, facts, html, panel, pill, reload, show, sourceLink, subtabs, table, words,
+  ask, button, can, download, facts, html, panel, people, pill, reload, show, sourceLink, subtabs, table, words,
 } from '../ui.js';
 
 const F = '/api/fundraising';
 const TABS = ['rounds', 'investors', 'messages', 'data_room'];
-const STAGES = ['research', 'qualified', 'intro_requested', 'ready_to_contact', 'contacted', 'meeting', 'diligence', 'partner_meeting', 'term_sheet', 'committed'];
+const STAGES = ['discovered', 'research', 'qualified', 'prioritised', 'intro_requested', 'ready_to_contact', 'contacted', 'engaged', 'meeting', 'diligence', 'partner_meeting', 'negotiation', 'term_sheet', 'soft_circle', 'committed', 'documentation', 'closed'];
+// Set by recording the money, not by hand.
+const MONEY_STAGES = ['soft_circle', 'committed', 'documentation', 'closed'];
+const INSTRUMENTS = [['equity', 'Equity'], ['ccps', 'CCPS'], ['ccd', 'CCD'], ['safe', 'SAFE'], ['convertible_note', 'Convertible note'], ['debt', 'Debt'], ['undecided', 'Not decided']];
 const FUNDING = ['pre_seed', 'seed', 'series_a', 'series_b', 'series_c', 'growth', 'late_stage'];
 
 export async function renderFundraising(host, [tab = 'rounds', id] = []) {
@@ -47,9 +50,19 @@ const roundFields = (r = {}) => [
   { name: 'maximum_check', label: 'Largest', value: r.maximum_check },
   { name: 'sectors', label: 'Our sectors, separated by commas', value: r.sectors?.join(', '), hint: 'Used to find and score investors, for example robotics, drones.' },
   { name: 'country', label: 'Country', value: r.country ?? 'India' },
-  { name: 'thesis', label: 'What the money is for', type: 'textarea', value: r.thesis },
+  { name: 'thesis', label: 'Why now', type: 'textarea', value: r.thesis },
+  { name: 'use_of_funds', label: 'Use of funds', type: 'textarea', value: r.use_of_funds?.map((u) => `${u.purpose}: ${u.amount}`).join('\n'), hint: 'One per line, for example Certification: 2500000' },
+  { name: 'instrument', label: 'Instrument', options: INSTRUMENTS, value: r.instrument },
+  { name: 'valuation_assumption', label: 'Valuation we assume', value: r.valuation_assumption },
+  { name: 'valuation_basis', label: 'What that rests on', value: r.valuation_basis },
+  { name: 'terms', label: 'Terms we would propose', type: 'textarea', value: r.terms },
 ];
-const roundValues = (v) => ({ ...v, sectors: list(v.sectors) });
+const uses = (text) => (text ?? '').split('\n').map((x) => x.trim()).filter(Boolean).map((line) => {
+  const at = line.lastIndexOf(':');
+  if (at < 1) throw new Error(`Write "${line}" as purpose: amount`);
+  return { purpose: line.slice(0, at).trim(), amount: line.slice(at + 1).replaceAll(',', '').trim() };
+});
+const roundValues = (v) => ({ ...v, sectors: list(v.sectors), use_of_funds: uses(v.use_of_funds) });
 
 async function renderRounds(host, nav) {
   const { items } = await api.get(`${F}/rounds`);
@@ -79,13 +92,19 @@ async function renderRound(host, nav, id) {
   show(host, html`${nav}
     ${panel(html`${r.name} ${pill(r.status)}`, facts([
       ['Stage', words(r.stage)], ['Raising', cash(r.target_amount)], ['Investment size', [cash(r.minimum_check), cash(r.maximum_check)].filter(Boolean).join(' to ')],
-      ['Sectors', r.sectors?.join(', ')], ['Country', r.country], ['What it is for', r.thesis],
+      ['Sectors', r.sectors?.join(', ')], ['Country', r.country], ['Instrument', Object.fromEntries(INSTRUMENTS)[r.instrument]],
+      ['Valuation we assume', r.valuation_assumption && html`${cash(r.valuation_assumption)}<div class="muted">${r.valuation_basis}</div>`],
+      ['Use of funds', r.use_of_funds?.length ? r.use_of_funds.map((u) => html`<div>${u.purpose}: ${cash(u.amount)}</div>`) : ''],
+      ['Terms we would propose', r.terms], ['Why now', r.thesis],
     ]), writer ? html`<div class="inline-actions">${button('edit', 'Edit')}
       ${ROUND_MOVES[r.status].map((s) => button('move', `Mark ${s}`, { status: s }, s === 'active' ? 'small primary' : 'small'))}</div>` : '')}
     <div class="grid cols-3">${[
+      ['Asked for', cash(p.amount_requested), 'from investors who have not passed'],
+      ['Verbal interest', cash(p.amounts.verbal_interest), 'does not count'],
+      ['Soft circles', cash(p.amounts.soft_circles), 'does not count'],
+      ['Hard commitments', cash(p.amounts.hard_commitments), 'in writing, not signed'],
       ['Signed', cash(p.hard_committed), p.hard_pct ? `${(Number(p.hard_pct) * 100).toFixed(1)}% of the round` : 'counts towards the round'],
       ['Received', cash(p.received), 'with a bank reference'],
-      ['Interested, not signed', cash(p.soft_committed), 'does not count'],
       ['Investors', String(p.total_targets), `${p.active_targets} active, ${p.passed} passed`],
       ['Written to', String(a.written_to), `${a.answered} answered`],
       ['Days to a meeting', a.median_days_to_meeting === null ? '—' : String(a.median_days_to_meeting), 'median, from first contact'],
@@ -93,7 +112,8 @@ async function renderRound(host, nav, id) {
     <div class="spaced"></div>
     ${panel('Investors in this round', table([
       ['Investor', (t) => link('targets', t.id, t.name)], ['Stage', (t) => pill(t.stage)],
-      ['Fit', (t) => t.fit_score !== null && String(t.fit_score), 'num'], ['Next step', (t) => day(t.next_action_at)], ['Note', (t) => t.owner_note],
+      ['Fit', (t) => t.fit_score !== null && String(t.fit_score), 'num'],
+      ['Asked for', (t) => t.amount_requested && cash(t.amount_requested), 'num'], ['Next step', (t) => day(t.next_action_at)], ['Note', (t) => t.owner_note],
     ], targets.items, 'None yet. Find investors, import a list, or add one from Investors.'), writer ? html`<div class="inline-actions">
       ${button('find', 'Find investors')}${button('import', 'Import CSV')}${button('rank', 'Score all')}
       ${button('addTarget', 'Add investor', {}, 'primary')}</div>` : '')}
@@ -105,7 +125,9 @@ async function renderRound(host, nav, id) {
       ['Investor', (c) => c.investor_name], ['Amount', (c) => money(c.amount, c.currency), 'num'], ['State', (c) => pill(c.status)],
       ['Proof', (c) => [c.agreement, c.bank_reference].filter(Boolean).join('; ')],
       ['', (c) => writer && html`<div class="inline-actions">
-        ${['soft_circled', 'verbal'].includes(c.status) ? button('commit', 'Signed', { id: c.id, status: 'signed' }, 'small primary') : ''}
+        ${c.status === 'verbal' ? button('commit', 'Soft circle', { id: c.id, status: 'soft_circled' }) : ''}
+        ${['soft_circled', 'verbal'].includes(c.status) ? button('commit', 'Committed in writing', { id: c.id, status: 'hard' }) : ''}
+        ${['soft_circled', 'verbal', 'hard'].includes(c.status) ? button('commit', 'Signed', { id: c.id, status: 'signed' }, 'small primary') : ''}
         ${c.status === 'signed' ? button('commit', 'Money received', { id: c.id, status: 'wired' }, 'small primary') : ''}
         ${['wired', 'withdrawn'].includes(c.status) ? '' : button('commit', 'Withdrawn', { id: c.id, status: 'withdrawn' })}</div>`],
     ], commitments.items, 'None yet.'), writer && r.status !== 'closed' ? button('addCommitment', 'Add commitment') : '')}`, {
@@ -142,11 +164,11 @@ async function renderRound(host, nav, id) {
     addCommitment: () => form('Add commitment', [
       { name: 'investor_name', label: 'Investor', required: true }, { name: 'amount', label: 'Amount', required: true },
       { name: 'target_id', label: 'In the pipeline as', options: names, whole: true },
-      { name: 'is_verbal', label: 'They have agreed verbally', type: 'checkbox' }, { name: 'note', label: 'Note' },
+      { name: 'status', label: 'How firm', required: true, value: 'verbal', options: [['verbal', 'They said they are interested'], ['soft_circled', 'They expect to take part']] }, { name: 'note', label: 'Note' },
     ], 'post', `/rounds/${id}/commitments`),
     commit: ({ id: cid, status }) => ask(`Mark ${words(status)}`, [
-      { name: 'evidence', required: true, label: { signed: 'Where the signed agreement is filed', wired: 'Bank reference', withdrawn: 'Reason' }[status] },
-      ...(status === 'signed' ? [{ name: 'amount', label: 'Amount signed, if different' }] : []),
+      { name: 'evidence', required: true, label: { soft_circled: 'What they said, and when', hard: 'Where the written commitment is', signed: 'Where the signed agreement is filed', wired: 'Bank reference', withdrawn: 'Reason' }[status] },
+      ...(['hard', 'signed'].includes(status) ? [{ name: 'amount', label: 'Amount, if different' }] : []),
     ], (v) => change('post', `/commitments/${cid}/status`, { ...v, status })),
   });
 }
@@ -189,7 +211,7 @@ const personFields = (p = {}) => [
   ...basisFields(p), ...sourceFields(p).filter((f) => f.name !== 'confidence'),
 ];
 
-const FACTS = [['sectors', 'Sectors'], ['stages', 'Stages'], ['geographies', 'Places'], ['cheque_min', 'Smallest investment'], ['cheque_max', 'Largest investment'], ['portfolio', 'Companies they own part of'], ['thesis', 'What they say they look for']];
+const FACTS = [['sectors', 'Sectors'], ['stages', 'Stages'], ['geographies', 'Places'], ['cheque_min', 'Smallest investment'], ['cheque_max', 'Largest investment'], ['portfolio', 'Companies they own part of'], ['thesis', 'What they say they look for'], ['related_portfolio', 'Related companies they back'], ['strategic_value', 'What they bring besides money'], ['last_investment_on', 'Last known investment, year-month-day'], ['contact_route', 'How they prefer to be approached'], ['application_process', 'How to apply']];
 const factText = (f) => (Array.isArray(f.value) ? f.value.map(words).join(', ') : f.value);
 const factTable = (known, writer) => table([
   ['Fact', (f) => Object.fromEntries(FACTS)[f.field] ?? words(f.field)], ['Value', factText],
@@ -242,6 +264,7 @@ async function renderTarget(host, nav, id) {
   const b = await api.get(`${F}/targets/${id}`);
   const { target: t, firm } = b;
   const writer = can('fundraising.write') && !t.is_terminal;
+  const owners = await people();
   const next = STAGES[STAGES.indexOf(t.stage) + 1];
   const name = firm?.name ?? b.people[0]?.full_name ?? 'Investor';
   const url = `/targets/${id}`;
@@ -249,12 +272,13 @@ async function renderTarget(host, nav, id) {
   show(host, html`${nav}
     ${panel(html`${name} ${pill(t.stage)}`, html`${facts([
       ['Round', link('rounds', t.round_id, b.round.name)], ['Investor', firm && link('investors', firm.id, firm.name)],
-      ['Fit', t.fit_score !== null && String(t.fit_score)], ['Next step', day(t.next_action_at)], ['Note', t.owner_note],
+      ['Fit', t.fit_score !== null && String(t.fit_score)], ['Asked for', t.amount_requested && money(t.amount_requested, b.round.currency)],
+      ['Investor owner', owners.find(([o]) => o === t.owner_id)?.[1]], ['Next step', day(t.next_action_at)], ['Note', t.owner_note],
     ])}${t.fit_rationale ? html`<p class="pre muted">${t.fit_rationale}</p>` : ''}
     ${b.gaps.length ? html`<h3>Missing</h3><ul class="gaps">${b.gaps.map((g) => html`<li>${g}</li>`)}</ul>` : ''}`,
-    writer ? html`<div class="inline-actions">${button('score', 'Score fit')}
-      ${next && next !== 'committed' ? button('move', `Mark ${words(next)}`, { to_stage: next }, 'small primary') : ''}
-      ${button('jump', 'Other stage')}${button('passed', 'Passed')}</div>` : '')}
+    writer ? html`<div class="inline-actions">${button('score', 'Score fit')}${button('plan', 'Edit')}
+      ${next && !MONEY_STAGES.includes(next) ? button('move', `Mark ${words(next)}`, { to_stage: next }, 'small primary') : ''}
+      ${button('jump', 'Other stage')}${t.stage === 'nurture' ? '' : button('nurture', 'Not now')}${button('passed', 'Passed')}</div>` : '')}
     ${panel('What they invest in', factTable(b.facts, writer))}
     ${panel('People', peopleTable(b.people, (p) => writer && html`<div class="inline-actions">
       ${p.work_email ? button('write', 'Write', { id: p.id }) : ''}${button('reply', 'Log reply', { id: p.id })}</div>`),
@@ -288,6 +312,13 @@ async function renderTarget(host, nav, id) {
       { name: 'to_stage', label: 'Stage', required: true, options: STAGES.filter((s) => s !== t.stage) },
       { name: 'reason', label: 'Why' }, { name: 'allow_regression', label: 'This is a step back', type: 'checkbox' },
     ], 'post', `${url}/transition`),
+    plan: () => form('Edit', clearable([
+      { name: 'amount_requested', label: 'Amount we are asking them for', value: t.amount_requested },
+      { name: 'owner_id', label: 'Investor owner', options: owners, whole: true, value: t.owner_id },
+      { name: 'priority', label: 'Priority, 0 to 100', type: 'number', whole: true, required: true, value: t.priority },
+      { name: 'owner_note', label: 'Note', type: 'textarea', value: t.owner_note },
+    ]), 'patch', url),
+    nurture: () => ask('Keep in touch, not now', [{ name: 'reason', label: 'Why, and when to try again', required: true }], (v) => change('post', `${url}/transition`, { ...v, to_stage: 'nurture' })),
     passed: () => ask('They passed', [{ name: 'reason', label: 'Their reason', required: true }], (v) => change('post', `${url}/transition`, { ...v, to_stage: 'passed' })),
     write: ({ id: pid }) => ask('Draft a message', [
       { name: 'purpose', label: 'Purpose', required: true, options: ['introduction', 'meeting_request', 'follow_up', 'post_meeting', 'update'] },

@@ -7,7 +7,12 @@ from enum import StrEnum
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.config.constants import TARGET_STAGE_ORDER, DispatchStatus, TargetStage
+from src.config.constants import (
+    TARGET_STAGE_ORDER,
+    TERMINAL_TARGET_STAGES,
+    DispatchStatus,
+    TargetStage,
+)
 from src.core.audit import record
 from src.database.models import (
     FundraisingRound,
@@ -175,7 +180,11 @@ async def sync_sent(session: AsyncSession) -> int:
             )
         )
         target = await session.get(InvestorTarget, message.target_id or 0)
-        if target and _RANK.get(target.stage, 99) < _RANK[TargetStage.CONTACTED]:
+        if (
+            target
+            and target.stage not in TERMINAL_TARGET_STAGES
+            and _RANK.get(target.stage, 0) < _RANK[TargetStage.CONTACTED]
+        ):
             await PipelineService(session).transition(
                 target, TargetStage.CONTACTED, actor=SYSTEM.name, reason=message.subject
             )

@@ -113,6 +113,7 @@ erDiagram
   investor_targets |o--o{ investor_meetings : target_id
   investor_firms |o--o{ investor_people : firm_id
   investor_firms |o--o{ investor_targets : firm_id
+  users |o--o{ investor_targets : owner_id
   investor_people |o--o{ investor_targets : person_id
   fundraising_rounds ||--o{ investor_targets : round_id
   investor_targets ||--o{ pipeline_events : target_id
@@ -121,19 +122,19 @@ erDiagram
 
 | Table | Columns |
 |---|---|
-| commitments | `id`, `round_id`, `target_id`, `investor_name`, `amount`, `currency`, `status`, `soft_circled_at`, `signed_at`, `wired_at`, `note`, `agreement`, `bank_reference`, `created_at`, `updated_at` |
+| commitments | `id`, `round_id`, `target_id`, `investor_name`, `amount`, `currency`, `status`, `soft_circled_at`, `committed_at`, `signed_at`, `wired_at`, `note`, `agreement`, `bank_reference`, `created_at`, `updated_at` |
 | data_room_files | `id`, `title`, `category`, `access`, `cleared_by`, `filename`, `size`, `sha256`, `content`, `uploaded_by`, `withdrawn_at`, `created_at`, `updated_at` |
 | data_room_link_files | `id`, `link_id`, `file_id` |
 | data_room_links | `id`, `target_id`, `recipient`, `valid_days`, `requested_by`, `token_sha256`, `issued_at`, `expires_at`, `revoked_at`, `created_at`, `updated_at` |
 | data_room_views | `id`, `link_id`, `file_id`, `viewed_at` |
 | diligence_requests | `id`, `target_id`, `item`, `description`, `category`, `requested_at`, `due_at`, `provided_at`, `artifact_uri`, `status`, `created_at`, `updated_at` |
-| fundraising_rounds | `id`, `name`, `stage`, `status`, `target_amount`, `minimum_check`, `maximum_check`, `currency`, `thesis`, `sectors`, `country`, `opened_on`, `closed_on`, `created_at`, `updated_at` |
+| fundraising_rounds | `id`, `name`, `stage`, `status`, `target_amount`, `minimum_check`, `maximum_check`, `currency`, `thesis`, `sectors`, `country`, `instrument`, `valuation_assumption`, `valuation_basis`, `use_of_funds`, `terms`, `opened_on`, `closed_on`, `created_at`, `updated_at` |
 | fundraising_tasks | `id`, `round_id`, `target_id`, `title`, `description`, `assignee`, `due_at`, `status`, `created_at`, `updated_at` |
 | investor_activities | `id`, `occurred_at`, `kind`, `firm_id`, `person_id`, `target_id`, `summary`, `actor`, `reply_class`, `external_id` |
 | investor_firms | `id`, `name`, `normalized_name`, `website`, `investor_type`, `headquarters`, `description`, `source_url`, `evidence`, `last_verified_on`, `confidence`, `investor_id`, `created_at`, `updated_at` |
 | investor_meetings | `id`, `round_id`, `target_id`, `external_calendar_id`, `title`, `starts_at`, `ends_at`, `location`, `attendees`, `status`, `outcome_note`, `created_at`, `updated_at` |
 | investor_people | `id`, `firm_id`, `full_name`, `normalized_name`, `title`, `city`, `bio`, `work_email`, `linkedin_url`, `is_investor`, `source_url`, `evidence`, `last_verified_on`, `lawful_basis`, `lawful_basis_note`, `email_invalid_at`, `created_at`, `updated_at` |
-| investor_targets | `id`, `round_id`, `firm_id`, `person_id`, `stage`, `priority`, `fit_score`, `fit_rationale`, `owner_note`, `next_action_at`, `created_at`, `updated_at` |
+| investor_targets | `id`, `round_id`, `firm_id`, `person_id`, `stage`, `priority`, `fit_score`, `fit_rationale`, `owner_note`, `owner_id`, `amount_requested`, `next_action_at`, `created_at`, `updated_at` |
 | pipeline_events | `id`, `target_id`, `from_stage`, `to_stage`, `reason`, `actor`, `occurred_at` |
 | warm_introductions | `id`, `target_id`, `connector_name`, `connector_email`, `relationship_note`, `strength`, `requested_at`, `introduced_at`, `declined_at`, `created_at`, `updated_at` |
 

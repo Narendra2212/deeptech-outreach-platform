@@ -17,8 +17,10 @@ without touching the arithmetic.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import re
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
@@ -44,47 +46,40 @@ class FitCriterion:
     explanation: str
 
 
+def _criterion(key: str, label: str, weight: int, explanation: str) -> FitCriterion:
+    return FitCriterion(key, label, Decimal(weight), explanation)
+
+
+#: What an investor has to say it looks for, in each area this company works in.
+THEMES: dict[str, tuple[str, ...]] = {
+    "deep_tech": ("deep tech", "deeptech", "deep technology", "frontier", "hardware", "hard tech"),
+    "drones_robotics": ("drone", "drones", "uav", "uas", "robotics", "robots", "autonomous"),
+    "aerospace": ("aerospace", "aviation", "space", "defence", "defense", "spacetech"),
+    "industrial": (
+        "industrial", "industrial automation", "automation", "manufacturing", "industry 4.0",
+        "infrastructure", "construction",
+    ),
+    "ai_vision": (
+        "ai", "artificial intelligence", "machine learning", "computer vision", "vision",
+    ),
+}  # fmt: skip
+
 #: Scoring dimensions, weighted to sum to 100.
 FIT_CRITERIA: tuple[FitCriterion, ...] = (
-    FitCriterion(
-        key="sector",
-        label="Sector match",
-        weight=Decimal(30),
-        explanation="Investor states a thesis in the company's sector",
-    ),
-    FitCriterion(
-        key="stage",
-        label="Stage match",
-        weight=Decimal(25),
-        explanation="Investor writes cheques at the round's stage",
-    ),
-    FitCriterion(
-        key="check_size",
-        label="Cheque size fit",
-        weight=Decimal(20),
-        explanation="Typical cheque falls within the round's min and max",
-    ),
-    FitCriterion(
-        key="geography",
-        label="Geography",
-        weight=Decimal(10),
-        explanation="Investor invests in the company's region",
-    ),
-    FitCriterion(
-        key="warm_intro",
-        label="Warm introduction",
-        weight=Decimal(10),
-        explanation="A credible mutual connection can introduce",
-    ),
-    FitCriterion(
-        key="evidence",
-        label="Evidence quality",
-        weight=Decimal(5),
-        explanation="Profile facts are backed by retrievable sources",
-    ),
+    _criterion("deep_tech", "Deep technology", 8, "They say they invest in deep technology"),
+    _criterion("drones_robotics", "Drones and robotics", 12, "They say they invest in it"),
+    _criterion("aerospace", "Aerospace", 5, "They say they invest in it"),
+    _criterion("industrial", "Industrial automation", 8, "They say they invest in it"),
+    _criterion("ai_vision", "AI and computer vision", 7, "They say they invest in it"),
+    _criterion("stage", "Stage", 12, "They invest at the round's stage"),
+    _criterion("geography", "Geography", 8, "They invest in the company's country"),
+    _criterion("check_size", "Investment size", 10, "Their usual amount fits the round"),
+    _criterion("portfolio", "Related investments", 6, "They already back related companies"),
+    _criterion("strategic", "Strategic value", 5, "What they bring besides money"),
+    _criterion("activity", "Investing now", 7, "A dated recent investment shows they are active"),
+    _criterion("contact", "Way in", 6, "A person we may write to, or an introduction"),
+    _criterion("evidence", "Confidence", 6, "How much of this a person has checked"),
 )
-
-_WEIGHT_TOTAL = sum((c.weight for c in FIT_CRITERIA), ZERO)
 
 
 @dataclass(frozen=True)
@@ -141,19 +136,62 @@ def _quantize(value: Decimal) -> Decimal:
     return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
-def _sector_ratio(investor: Mapping[str, Any], company: Mapping[str, Any]) -> tuple[Decimal, str]:
-    investor_sectors = _norm(investor.get("sectors"))
-    company_sectors = _norm(company.get("sectors"))
-    if not investor_sectors or not company_sectors:
-        return ZERO, "No sector data on one side"
+def _themes_in(texts: Sequence[str]) -> dict[str, set[str]]:
+    """Which themes the words name. Whole words only: "ai" is not in "retail"."""
+    text = " | ".join(str(t).lower() for t in texts)
+    return {
+        theme: {w for w in words if re.search(rf"(?<![a-z]){re.escape(w)}(?![a-z])", text)}
+        for theme, words in THEMES.items()
+    }
 
-    overlap = investor_sectors & company_sectors
-    if not overlap:
-        return ZERO, "No overlapping sectors"
 
-    # Scored against the company's sectors: covering all of them is a full match.
-    ratio = Decimal(len(overlap)) / Decimal(len(company_sectors))
-    return min(ratio, Decimal(1)), f"Matches {', '.join(sorted(overlap))}"
+def _theme(theme: str) -> Callable[..., tuple[Decimal, str]]:
+    def ratio(investor: Mapping[str, Any], _company: Mapping[str, Any]) -> tuple[Decimal, str]:
+        sectors = investor.get("sectors") or []
+        stated = _themes_in([*sectors, investor.get("thesis") or ""])[theme]
+        if stated:
+            return Decimal(1), f"They name {', '.join(sorted(stated))}"
+        return ZERO, "Not something they name" if sectors else "What they invest in is unknown"
+
+    return ratio
+
+
+def _portfolio_ratio(
+    investor: Mapping[str, Any], _company: Mapping[str, Any]
+) -> tuple[Decimal, str]:
+    related = {str(n).strip() for n in investor.get("related_portfolio") or [] if str(n).strip()}
+    for name in investor.get("portfolio") or []:
+        if any(_themes_in([name]).values()):
+            related.add(str(name).strip())
+    if related:
+        ratio = Decimal(1) if len(related) > 1 else Decimal("0.6")
+        return ratio, f"Backs {', '.join(sorted(related))}"
+    if investor.get("portfolio"):
+        return ZERO, "No related company among those recorded"
+    return ZERO, "Their investments are not recorded"
+
+
+def _strategic_ratio(
+    investor: Mapping[str, Any], _company: Mapping[str, Any]
+) -> tuple[Decimal, str]:
+    if investor.get("strategic_value"):
+        return Decimal(1), str(investor["strategic_value"])
+    if investor.get("investor_type") in ("corporate_vc", "government_fund"):
+        return Decimal("0.4"), "The kind of investor that can bring more than money; not detailed"
+    return ZERO, "Nothing recorded"
+
+
+def _activity_ratio(investor: Mapping[str, Any], company: Mapping[str, Any]) -> tuple[Decimal, str]:
+    recorded = investor.get("last_investment_on")
+    if not recorded:
+        return ZERO, "No dated investment recorded"
+    last = date.fromisoformat(str(recorded))
+    months = ((company.get("today") or date.today()) - last).days // 30
+    if months <= 12:
+        return Decimal(1), f"Last recorded investment on {last}"
+    if months <= 24:
+        return Decimal("0.5"), f"Last recorded investment on {last}, over a year ago"
+    return ZERO, f"Last recorded investment on {last}, over two years ago"
 
 
 def _stage_ratio(investor: Mapping[str, Any], company: Mapping[str, Any]) -> tuple[Decimal, str]:
@@ -227,36 +265,25 @@ def _geography_ratio(
     return ZERO, f"Does not list {company_country}"
 
 
-def _warm_intro_ratio(
-    investor: Mapping[str, Any], _company: Mapping[str, Any]
-) -> tuple[Decimal, str]:
-    """Score the best available introduction path.
-
-    ``strength`` is 0-100 confidence that the connector can actually make the
-    introduction; a weak path scores proportionally rather than counting as a
-    warm intro.
-    """
-    intros = investor.get("warm_introductions") or []
-    if not intros:
-        return ZERO, "No known introduction path"
-
-    best = 0
-    name = ""
-    for intro in intros:
-        strength = intro.get("strength") or 0
-        if strength > best:
-            best, name = strength, intro.get("connector_name", "")
-
-    if best <= 0:
-        return ZERO, "Introduction paths exist but strength is unrated"
-    ratio = Decimal(best) / HUNDRED
-    return min(ratio, Decimal(1)), f"Via {name or 'a mutual connection'} (strength {best})"
+def _contact_ratio(investor: Mapping[str, Any], _company: Mapping[str, Any]) -> tuple[Decimal, str]:
+    """A usable address, plus the best introduction in proportion to its strength."""
+    ratio, said = ZERO, []
+    if investor.get("reachable_people"):
+        ratio += Decimal("0.6")
+        said.append("someone we may write to")
+    intros = [i for i in investor.get("warm_introductions") or [] if i.get("strength")]
+    if intros:
+        best = max(intros, key=lambda i: i["strength"])
+        ratio += Decimal("0.4") * min(Decimal(best["strength"]) / HUNDRED, Decimal(1))
+        name = best.get("connector_name") or "a mutual connection"
+        said.append(f"an introduction via {name} (strength {best['strength']})")
+    return ratio, f"We have {' and '.join(said)}" if said else "No way in is recorded"
 
 
 def _evidence_ratio(
     investor: Mapping[str, Any], _company: Mapping[str, Any]
 ) -> tuple[Decimal, str]:
-    """Reward profiles whose facts are backed by retrievable sources."""
+    """Reward facts a person has compared with their source."""
     total = investor.get("claim_count") or 0
     evidenced = investor.get("evidenced_claim_count") or 0
     if not total:
@@ -264,16 +291,19 @@ def _evidence_ratio(
     ratio = Decimal(evidenced) / Decimal(total)
     return (
         min(ratio, Decimal(1)),
-        f"{evidenced} of {total} profile facts have a source",
+        f"{evidenced} of {total} recorded facts checked by a person",
     )
 
 
 _SCORERS = {
-    "sector": _sector_ratio,
+    **{theme: _theme(theme) for theme in THEMES},
     "stage": _stage_ratio,
-    "check_size": _check_ratio,
     "geography": _geography_ratio,
-    "warm_intro": _warm_intro_ratio,
+    "check_size": _check_ratio,
+    "portfolio": _portfolio_ratio,
+    "strategic": _strategic_ratio,
+    "activity": _activity_ratio,
+    "contact": _contact_ratio,
     "evidence": _evidence_ratio,
 }
 
@@ -282,12 +312,12 @@ def score_investor_fit(investor: Mapping[str, Any], company: Mapping[str, Any]) 
     """Score how well an investor fits a round, with reasoning.
 
     Args:
-        investor: Investor attributes — ``sectors``, ``investment_stages``,
-            ``ticket_size_min`` / ``ticket_size_max``, ``geographies`` or
-            ``country``, ``warm_introductions``, ``claim_count`` and
-            ``evidenced_claim_count``.
-        company: Round and company attributes — ``sectors``, ``stage``,
-            ``minimum_check``, ``maximum_check``, ``country``.
+        investor: What is recorded: ``sectors``, ``thesis``, ``investment_stages``,
+            ``ticket_size_min`` / ``ticket_size_max``, ``geographies`` or ``country``,
+            ``portfolio``, ``related_portfolio``, ``strategic_value``, ``investor_type``,
+            ``last_investment_on``, ``reachable_people``, ``warm_introductions``,
+            ``claim_count`` and ``evidenced_claim_count``.
+        company: The round: ``stage``, ``minimum_check``, ``maximum_check``, ``country``.
 
     Returns:
         A score out of 100 with per-criterion contributions. Missing data scores

@@ -57,9 +57,12 @@ from src.sales.pipeline import normalize_domain, normalize_name
 from src.startups.collector import _host, _is_publisher
 from src.utils.site import around, published_emails, read_site
 
-LISTS = {"sectors", "stages", "geographies", "portfolio"}
+LISTS = {"sectors", "stages", "geographies", "portfolio", "related_portfolio"}
 AMOUNTS = {"cheque_min", "cheque_max"}
-FACTS = LISTS | AMOUNTS | {"thesis"}
+FACTS = (
+    LISTS | AMOUNTS
+    | {"thesis", "strategic_value", "last_investment_on", "contact_route", "application_process"}
+)  # fmt: skip
 
 _SECTOR_WORDS = (
     "drones", "drone", "robotics", "deep tech", "deeptech", "artificial intelligence", "hardware",
@@ -82,16 +85,38 @@ _INVESTOR_RE = re.compile(
 
 #: Commitments move forward one way. Money received is never un-received here.
 _COMMITMENT_MOVES = {
-    CommitmentStatus.SOFT_CIRCLED: {
-        CommitmentStatus.VERBAL,
+    CommitmentStatus.VERBAL: {
+        CommitmentStatus.SOFT_CIRCLED,
+        CommitmentStatus.HARD,
         CommitmentStatus.SIGNED,
         CommitmentStatus.WITHDRAWN,
     },
-    CommitmentStatus.VERBAL: {CommitmentStatus.SIGNED, CommitmentStatus.WITHDRAWN},
+    CommitmentStatus.SOFT_CIRCLED: {
+        CommitmentStatus.HARD,
+        CommitmentStatus.SIGNED,
+        CommitmentStatus.WITHDRAWN,
+    },
+    CommitmentStatus.HARD: {CommitmentStatus.SIGNED, CommitmentStatus.WITHDRAWN},
     CommitmentStatus.SIGNED: {CommitmentStatus.WIRED, CommitmentStatus.WITHDRAWN},
     CommitmentStatus.WIRED: set(),
     CommitmentStatus.WITHDRAWN: set(),
 }
+#: Where an investor stands once their money reaches each step.
+_STAGE_OF = {
+    CommitmentStatus.SOFT_CIRCLED: TargetStage.SOFT_CIRCLE,
+    CommitmentStatus.HARD: TargetStage.COMMITTED,
+    CommitmentStatus.SIGNED: TargetStage.DOCUMENTATION,
+    CommitmentStatus.WIRED: TargetStage.CLOSED,
+}
+#: Stages that claim something about money, and the records that would show it.
+_NEEDS = {
+    TargetStage.SOFT_CIRCLE: (
+        {"soft_circled", "hard", "signed", "wired"}, "Record the amount they expect to invest first"
+    ),
+    TargetStage.COMMITTED: ({"hard", "signed", "wired"}, "Record their written commitment first"),
+    TargetStage.DOCUMENTATION: ({"signed", "wired"}, "Record their signed agreement first"),
+    TargetStage.CLOSED: ({"wired"}, "Record the money received first"),
+}  # fmt: skip
 _ROUND_MOVES = {
     RoundStatus.PLANNING: {RoundStatus.ACTIVE, RoundStatus.CLOSED},
     RoundStatus.ACTIVE: {RoundStatus.PAUSED, RoundStatus.CLOSED},
@@ -154,7 +179,7 @@ def _clean(field: str, value: Any) -> Any:
     if field in LISTS:
         items = value.split(",") if isinstance(value, str) else value
         items = [str(v).strip() for v in items if str(v).strip()]
-        if field != "portfolio":
+        if field not in ("portfolio", "related_portfolio"):
             items = [v.lower() for v in items]
         if field == "stages":
             items = [v.replace(" ", "_").replace("-", "_") for v in items]
@@ -172,6 +197,14 @@ def _clean(field: str, value: Any) -> Any:
         if not amount.is_finite() or amount < 0:
             raise InvestorError("The amount must be zero or more")
         return str(amount)
+    if field == "last_investment_on":
+        try:
+            day = date.fromisoformat(str(value).strip())
+        except ValueError as exc:
+            raise InvestorError("Give the date as year-month-day") from exc
+        if day > date.today():
+            raise InvestorError("That date has not happened yet")
+        return day.isoformat()
     if not str(value).strip():
         raise InvestorError("Give the text")
     return str(value).strip()
@@ -445,7 +478,7 @@ class InvestorDesk:
                     evidence=f"Search result for {query!r}: {hit.snippet or hit.title}",
                     confidence=Confidence.UNVERIFIED,
                 )
-                await self.add_target(round_, firm_id=firm.id)
+                await self.add_target(round_, firm_id=firm.id, stage=TargetStage.DISCOVERED)
                 created.append({"id": firm.id, "name": firm.name, "source_url": hit.url})
         return {
             "queries": queries[:max_queries],
@@ -611,8 +644,7 @@ class InvestorDesk:
             round_id=round_.id,
             firm_id=firm_id,
             person_id=person_id,
-            stage=TargetStage.RESEARCH,
-            **values,
+            **{"stage": TargetStage.RESEARCH, **values},
         )
         self.session.add(target)
         await self.session.flush()
@@ -627,13 +659,14 @@ class InvestorDesk:
         *,
         allow_regression: bool = False,
     ) -> PipelineEvent:
-        if stage == TargetStage.COMMITTED and not await self.session.scalar(
-            select(Commitment.id).where(
-                Commitment.target_id == target.id,
-                Commitment.status.in_([CommitmentStatus.SIGNED, CommitmentStatus.WIRED]),
-            )
-        ):
-            raise InvestorError("Record their signed commitment first")
+        if stage in _NEEDS:
+            states, missing = _NEEDS[stage]
+            if not await self.session.scalar(
+                select(Commitment.id).where(
+                    Commitment.target_id == target.id, Commitment.status.in_(states)
+                )
+            ):
+                raise InvestorError(missing)
         event = await self.pipeline.transition(
             target, stage, actor=self.by.name, reason=reason, allow_regression=allow_regression
         )
@@ -652,7 +685,7 @@ class InvestorDesk:
         """Move forward if that is forward. Never back, and never out of an end."""
         if target is None or target.is_terminal:
             return
-        if TARGET_STAGE_ORDER.index(target.stage) < TARGET_STAGE_ORDER.index(stage):
+        if _rank(target.stage) < _rank(stage):
             await self.move(target, stage, why)
 
     async def score(self, target: InvestorTarget) -> dict[str, Any]:
@@ -668,9 +701,29 @@ class InvestorDesk:
                 WarmIntroduction.target_id == target.id, WarmIntroduction.declined_at.is_(None)
             )
         )
+        people = await self.session.scalars(
+            select(InvestorPerson).where(
+                InvestorPerson.id == target.person_id
+                if target.person_id
+                else InvestorPerson.firm_id == firm_id
+            )
+        )
+        firm = await self.session.get(InvestorFirm, firm_id or 0)
         value = {k: f.value for k, f in facts.items()}
         result = score_investor_fit(
             {
+                "investor_type": firm.investor_type if firm else "angel",
+                "thesis": value.get("thesis"),
+                "portfolio": value.get("portfolio"),
+                "related_portfolio": value.get("related_portfolio"),
+                "strategic_value": value.get("strategic_value"),
+                "last_investment_on": value.get("last_investment_on"),
+                "reachable_people": sum(
+                    bool(p.work_email)
+                    and p.email_invalid_at is None
+                    and p.lawful_basis != LawfulBasis.NONE
+                    for p in people
+                ),
                 "sectors": value.get("sectors"),
                 "investment_stages": value.get("stages"),
                 "geographies": value.get("geographies"),
@@ -684,7 +737,6 @@ class InvestorDesk:
                 ],
             },
             {
-                "sectors": round_.sectors,
                 "stage": round_.stage.value,
                 "country": round_.country,
                 "minimum_check": round_.minimum_check,
@@ -904,6 +956,8 @@ class InvestorDesk:
             item.id,
             {"amount": {"to": item.amount}, "status": {"to": item.status}},
         )
+        if target and item.status in _STAGE_OF:
+            await self.advance(found, _STAGE_OF[item.status], "Expects to invest")
         return item
 
     async def move_commitment(
@@ -914,7 +968,7 @@ class InvestorDesk:
         evidence: str,
         amount: Decimal | None = None,
     ) -> Commitment:
-        """Signed needs the agreement; received needs the bank's reference."""
+        """A signature needs the agreement; receipt needs the bank's reference."""
         if status not in _COMMITMENT_MOVES[item.status]:
             raise InvestorError(
                 f"A commitment that is {item.status.value} cannot become {status.value}"
@@ -930,16 +984,18 @@ class InvestorDesk:
             item.amount = amount
         item.status = status
         target = await self.session.get(InvestorTarget, item.target_id or 0)
+        now = utcnow()
         if status == CommitmentStatus.SIGNED:
-            item.signed_at, item.agreement = utcnow(), evidence
-            await self.session.flush()
-            if target and not target.is_terminal:
-                await self.move(target, TargetStage.COMMITTED, f"Signed: {evidence}")
+            item.signed_at, item.agreement = now, evidence
         elif status == CommitmentStatus.WIRED:
-            item.wired_at, item.bank_reference = utcnow(), evidence[:300]
+            item.wired_at, item.bank_reference = now, evidence[:300]
         else:
+            if status == CommitmentStatus.HARD:
+                item.committed_at = now
             item.note = "\n".join(filter(None, [item.note, evidence]))
         await self.session.flush()
+        if status in _STAGE_OF:
+            await self.advance(target, _STAGE_OF[status], evidence)
         record(
             self.session,
             self.by,
@@ -1034,7 +1090,7 @@ class InvestorDesk:
                 "reached": sum(r >= i for r in reached.values()),
                 "now": sum(t.stage == stage for t in targets),
             }
-            for i, stage in enumerate(_LADDER)
+            for i, stage in enumerate(TARGET_STAGE_ORDER)
         ]
         waits = sorted((met_at[i] - contacted_at[i]).days for i in met_at if i in contacted_at)
         wrote = await self.session.scalar(
@@ -1069,12 +1125,9 @@ class InvestorDesk:
         )
 
 
-#: The ladder, ending in a signed commitment. Passing is an exit, not progress.
-_LADDER = (*TARGET_STAGE_ORDER, TargetStage.COMMITTED)
-
-
 def _rank(stage: TargetStage | None) -> int:
-    return _LADDER.index(stage) if stage in _LADDER else 0
+    """Passed and nurture are exits, not progress, so they rank with the start."""
+    return TARGET_STAGE_ORDER.index(stage) if stage in TARGET_STAGE_ORDER else 0
 
 
 IMPORT_COLUMNS = {

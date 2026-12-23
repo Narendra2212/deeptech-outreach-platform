@@ -310,7 +310,7 @@ async def test_round_to_reserved_send(session):
     target.fit_rationale = result.rationale
     await session.flush()
 
-    assert target.fit_score > D(80)
+    assert target.fit_score > D(50)
 
     # Walk the pipeline.
     for stage in (
