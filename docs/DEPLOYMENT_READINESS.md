@@ -18,6 +18,11 @@ Branch: `feat/upstream-integration` · Reviewed: **2026-12-19**
 > 5. Schedule backups ([BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md)).
 > 6. Decide where ERPNext runs. It does not fit beside the platform on a t3.medium.
 >
+> A deploy that fails on the server now fails in GitHub too, and the last healthy
+> version is kept for `./deploy.sh rollback`. Both need the new `deploy.sh` on the
+> server first. On 2026-12-23 the production database held no records, and a rebuilt
+> copy of its structure upgraded to release 1 without errors.
+>
 > Merging to `main` deploys automatically. The rest of this review dates from
 > 2026-12-19 and is kept as evidence.
 
@@ -283,7 +288,7 @@ through the API.
 | Metrics and alerting | None. Minimum: ambiguous-send count, failed dispatch rate, unapproved-period age |
 | Rate limiting on the API | None |
 | Dependency upper bounds / lockfile | **Missing.** Unbounded `>=` ranges already broke the build once; a fresh resolve can break it again silently |
-| GitHub Actions repo variables | **Not set.** `build` reaches OIDC and fails. The AWS role and trust policy are correct |
+| GitHub sign-in to AWS | Refused on 2026-12-23. CloudTrail shows why: GitHub sends the owner and repository ids in the subject (repositories created after 15 July 2026), and the role trusts the name without them. The role also did not allow the `production` environment, which the deploy job uses. Both are corrected in `infra/aws`, **not yet applied in AWS** |
 | Root user for AWS access | In use. Create an IAM user or Identity Center principal and stop using root |
 | CORS | Wildcard in development, fixed origin in production. Verify before exposure |
 | Celery worker deployment | Declared; dispatch worker not yet scheduled |

@@ -2,6 +2,10 @@
 # Deploy script for the DeepTech Outreach single-EC2 stack.
 # Run automatically on first boot (via user-data) and re-run on every
 # CI/CD deploy via `aws ssm send-command`. Idempotent: safe to re-run.
+# Exits non-zero unless the new version is up and answering.
+#
+# `./deploy.sh rollback` starts the last healthy version again. It needs no
+# variables and does not touch the database.
 #
 # Required environment variables (passed in by the caller):
 #   AWS_REGION           - e.g. us-east-1
@@ -13,6 +17,29 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 IMAGE_TAG="${IMAGE_TAG:-latest}"
+PREVIOUS="deeptech-outreach:previous"
+COMPOSE="docker compose -f docker-compose.prod.yml --env-file .env"
+
+healthy() { curl -fsS -m 5 -o /dev/null http://localhost:8000/health; }
+
+# Container logs are not printed: this output ends up in public CI logs.
+start() {
+  if $COMPOSE up -d --remove-orphans --wait --wait-timeout 300 && healthy \
+    && [ -z "$($COMPOSE ps -q --status restarting)" ]; then
+    return 0
+  fi
+  $COMPOSE ps -a || true
+  echo "ERROR: the stack did not become healthy. Read the logs on the server." >&2
+  return 1
+}
+
+if [ "${1:-}" = "rollback" ]; then
+  docker image inspect "$PREVIOUS" >/dev/null || { echo "ERROR: no previous version is kept here." >&2; exit 1; }
+  sed -i "s|^ECR_IMAGE=.*|ECR_IMAGE=$PREVIOUS|" .env
+  start
+  echo "=== Rolled back ==="
+  exit 0
+fi
 
 echo "=== Fetching secrets from Secrets Manager ==="
 DB_SECRET_JSON=$(aws secretsmanager get-secret-value --region "$AWS_REGION" --secret-id "$DB_SECRET_ARN" --query SecretString --output text)
@@ -75,14 +102,27 @@ EOF
 echo "=== Logging in to ECR ==="
 aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "${ECR_REPOSITORY_URL%%/*}"
 
-echo "=== Pulling image $ECR_REPOSITORY_URL:$IMAGE_TAG ==="
-docker pull "$ECR_REPOSITORY_URL:$IMAGE_TAG"
+NEW="$ECR_REPOSITORY_URL:$IMAGE_TAG"
+echo "=== Pulling image $NEW ==="
+docker pull -q "$NEW"
+NEW_ID=$(docker image inspect -f '{{.Id}}' "$NEW")
+
+# Keep the running version for a rollback, but only if it works: after a failed
+# deploy, the last good one must stay.
+RUNNING=$($COMPOSE ps -q api || true)
+if [ -n "$RUNNING" ] && healthy; then
+  RUNNING_ID=$(docker inspect -f '{{.Image}}' "$RUNNING")
+  if [ "$RUNNING_ID" != "$NEW_ID" ]; then docker tag "$RUNNING_ID" "$PREVIOUS"; fi
+fi
 
 echo "=== Starting/updating stack ==="
-docker compose -f docker-compose.prod.yml --env-file .env up -d --remove-orphans
+start
 
-echo "=== Pruning old images ==="
-docker image prune -af --filter "until=72h"
+echo "=== Removing versions older than the previous one ==="
+KEEP=$(docker image inspect -f '{{.Id}}' "$PREVIOUS" 2>/dev/null || true)
+for id in $(docker images -q --no-trunc "$ECR_REPOSITORY_URL" | sort -u); do
+  if [ "$id" != "$NEW_ID" ] && [ "$id" != "$KEEP" ]; then docker rmi "$id" || true; fi
+done
 
 echo "=== Deploy complete ==="
-docker compose -f docker-compose.prod.yml ps
+$COMPOSE ps

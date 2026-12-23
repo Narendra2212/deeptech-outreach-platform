@@ -35,6 +35,17 @@ Start the API; it applies any newer migrations. If the platform backup is older
 than ERPNext, record numbers can be issued twice. The platform refuses to link
 such a pair, so compare recent ERPNext orders with the platform before creating new ones.
 
+## Going back to the previous version
+
+A deploy keeps the version it replaces, if that one was healthy. On the server:
+
+```bash
+cd /opt/deeptech-outreach && sudo ./deploy.sh rollback
+```
+
+The database stays as it is. If the newer version changed its structure, restore the
+backup taken before the deploy as well.
+
 ## Rehearsed
 
 On 2026-12-23 a platform database was dumped and restored; row counts, order

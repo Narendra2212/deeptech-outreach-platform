@@ -36,8 +36,10 @@ same — nothing in the app needs to change).
 - 1x IAM role for the instance itself (pull from this project's ECR repo,
   read this project's 2 secrets, use SSM Session Manager)
 - 1x GitHub OIDC provider + 1x IAM role that only your configured
-  `github_repository`, on `main`, can assume (no long-lived AWS keys in
-  GitHub)
+  `github_repository` can assume, from `main` or from its `production`
+  environment (no long-lived AWS keys in GitHub). **Limit that environment to
+  `main`**: GitHub > Settings > Environments > production > Deployment branches.
+  Otherwise a workflow on any branch that names it could deploy.
 - 1x security group with **no open inbound ports by default** (shell
   access and API access both go through SSM, not open SSH/HTTP) unless
   you set `api_public = true`

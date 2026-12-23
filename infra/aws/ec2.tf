@@ -4,8 +4,10 @@ data "aws_ami" "al2023" {
   owners      = ["amazon"]
 
   filter {
-    name   = "name"
-    values = ["al2023-ami-*-x86_64"]
+    name = "name"
+    # "al2023-ami-*" also matches the ECS edition, whose agent restarted for ever
+    # on the first server because there is no ECS cluster for it to join.
+    values = ["al2023-ami-2023.*-kernel-6.1-x86_64"]
   }
 
   filter {
@@ -28,6 +30,9 @@ resource "aws_instance" "app" {
   subnet_id              = data.aws_subnets.default.ids[0]
   vpc_security_group_ids = [aws_security_group.app.id]
   iam_instance_profile   = aws_iam_instance_profile.app.name
+
+  # The database is on this server's own disk.
+  disable_api_termination = true
 
   root_block_device {
     volume_size           = var.root_volume_size_gb
