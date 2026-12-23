@@ -141,11 +141,16 @@ jobs:
           ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY_NAME }}
           IMAGE_TAG: ${{ github.sha }}
         run: |
-          docker tag deeptech-outreach:latest "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
-          docker tag deeptech-outreach:latest "$ECR_REGISTRY/$ECR_REPOSITORY:latest"
-          docker push "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
-          docker push "$ECR_REGISTRY/$ECR_REPOSITORY:latest"
-          echo "uri=$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" >> "$GITHUB_OUTPUT"
+          # Tags cannot be overwritten in this repository, so there is no moving
+          # `latest`, and a re-run of a commit uses the image already there.
+          URI="$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
+          if docker manifest inspect "$URI" >/dev/null 2>&1; then
+            echo "Already pushed: $URI"
+          else
+            docker tag deeptech-outreach:latest "$URI"
+            docker push "$URI"
+          fi
+          echo "uri=$URI" >> "$GITHUB_OUTPUT"
 
   deploy:
     needs: build

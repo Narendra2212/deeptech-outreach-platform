@@ -164,3 +164,24 @@ def test_no_service_switches_its_health_check_off():
     compose = yaml.safe_load((ROOT / "docker/docker-compose.prod.yml").read_text())
     off = [n for n, s in compose["services"].items() if (s.get("healthcheck") or {}).get("disable")]
     assert off == []
+
+
+@pytest.mark.parametrize("there,pushes", [("0", 0), ("1", 1)])
+def test_an_image_is_pushed_once_under_its_commit(run, tmp_path, there, pushes):
+    """Tags in the registry are immutable; pushing ``latest`` failed the second release."""
+    docker = '#!/bin/bash\necho "docker $*" >> "$LOG"\n[ "$1" != manifest ] || exit "$MISSING"\n'
+    (tmp_path / "bin" / "docker").write_text(docker)
+    steps = yaml.safe_load(WORKFLOW.read_text())["jobs"]["build"]["steps"]
+    script = next(s["run"] for s in steps if s.get("id") == "image")
+    out = tmp_path / "output"
+    done, log = run(
+        ["bash", "-e", "-c", script],
+        MISSING=there,
+        ECR_REGISTRY="registry",
+        ECR_REPOSITORY="app",
+        IMAGE_TAG="abc",
+        GITHUB_OUTPUT=str(out),
+    )
+    assert done.returncode == 0, done.stderr
+    assert re.findall(r"docker push (\S+)", log) == ["registry/app:abc"] * pushes
+    assert out.read_text() == "uri=registry/app:abc\n"
