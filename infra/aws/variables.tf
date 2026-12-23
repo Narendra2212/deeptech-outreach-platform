@@ -53,8 +53,13 @@ variable "key_pair_name" {
 }
 
 variable "github_repository" {
-  description = "GitHub repo allowed to assume the deploy role via OIDC, in 'owner/repo' form. Required for the CI/CD pipeline to authenticate without long-lived AWS keys."
+  description = "GitHub repo allowed to assume the deploy role via OIDC, with GitHub's numeric ids: 'owner@owner_id/repo@repo_id'. GitHub sends the ids for every repository created after 15 July 2026, and a name without them is refused. Find them with: gh api repos/OWNER/REPO --jq '.owner.id, .id'"
   type        = string
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9-]+@[0-9]+/[A-Za-z0-9._-]+@[0-9]+$", var.github_repository))
+    error_message = "Write github_repository as owner@owner_id/repo@repo_id, for example octo-org@123456/octo-repo@456789."
+  }
 }
 
 variable "ecr_repository_name" {

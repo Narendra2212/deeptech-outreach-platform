@@ -33,7 +33,7 @@ resource "aws_iam_role" "github_deploy" {
       Condition = {
         StringEquals = {
           "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-          # Exactly this repository, and case matters. GitHub names the branch
+          # Exactly this repository, ids included, and case matters. GitHub names the branch
           # for the build job, but names the environment instead of the branch
           # for the deploy job, because that job uses `environment: production`.
           # The second subject says nothing about the branch, so limit the

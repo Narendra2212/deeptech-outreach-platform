@@ -8,7 +8,8 @@ environment  = "production"
 project_name = "deeptech-outreach"
 
 # REQUIRED: which GitHub repo is allowed to deploy via OIDC.
-github_repository = "your-org/your-repo"
+# With GitHub's numeric ids: gh api repos/OWNER/REPO --jq '.owner.id, .id'
+github_repository = "your-org@123456/your-repo@456789"
 
 # Networking / access. Defaults to fully closed inbound (SSM only).
 # api_public       = false

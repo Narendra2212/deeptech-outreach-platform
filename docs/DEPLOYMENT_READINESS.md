@@ -283,7 +283,7 @@ through the API.
 | Metrics and alerting | None. Minimum: ambiguous-send count, failed dispatch rate, unapproved-period age |
 | Rate limiting on the API | None |
 | Dependency upper bounds / lockfile | **Missing.** Unbounded `>=` ranges already broke the build once; a fresh resolve can break it again silently |
-| GitHub sign-in to AWS | Repository variables are set, but AWS refused the role on 2026-12-23. The trust policy did not allow the `production` environment, which the deploy job uses; corrected in `infra/aws/iam_github_oidc.tf`, **not yet applied in AWS**. Compare the subject in CloudTrail with the policy if `build` is still refused |
+| GitHub sign-in to AWS | Refused on 2026-12-23. CloudTrail shows why: GitHub sends the owner and repository ids in the subject (repositories created after 15 July 2026), and the role trusts the name without them. The role also did not allow the `production` environment, which the deploy job uses. Both are corrected in `infra/aws`, **not yet applied in AWS** |
 | Root user for AWS access | In use. Create an IAM user or Identity Center principal and stop using root |
 | CORS | Wildcard in development, fixed origin in production. Verify before exposure |
 | Celery worker deployment | Declared; dispatch worker not yet scheduled |
