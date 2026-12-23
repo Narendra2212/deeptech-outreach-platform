@@ -116,7 +116,8 @@ MANAGED_SECRETS: tuple[SecretDescriptor, ...] = (
         help_text=(
             "Obtained once through the consent flow. The gmail.send scope is enough to "
             "send. Add gmail.compose to leave drafts in Gmail, and gmail.readonly to bring "
-            "replies in by themselves; that lets this service read the mailbox."
+            "replies in by themselves; that lets this service read the mailbox. Add "
+            "calendar.events and calendar.freebusy to put meetings in Google Calendar when asked."
         ),
         required_for="Sending outreach",
     ),

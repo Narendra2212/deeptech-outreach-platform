@@ -8,7 +8,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.responses import HTMLResponse
 from pydantic import Field, create_model
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from src.config.settings import get_settings
 from src.core.audit import apply_changes, json_safe, record
@@ -35,7 +35,7 @@ from src.dashboard.backend.routers.common import (
     sent,
 )
 from src.dashboard.backend.routers.core import approval_out
-from src.database.models import OutreachMessage
+from src.database.models import InvestorMeeting, OutreachMessage
 from src.database.types import utcnow
 from src.outreach.people import opt_out
 from src.outreach.replies import address_from_token
@@ -44,6 +44,7 @@ from src.sales.enums import (
     AccountKind,
     ActivityKind,
     BuyingRole,
+    CanMeet,
     Criterion,
     DocumentKind,
     Feasibility,
@@ -53,6 +54,7 @@ from src.sales.enums import (
     OrderState,
     ReplyClass,
     RequirementKind,
+    SiteOutcome,
     TenderState,
 )
 from src.sales.errors import SalesError
@@ -61,6 +63,7 @@ from src.sales.models import (
     AccountFinding,
     CompanyCapability,
     CustomerOrder,
+    CustomerRequirement,
     Product,
     ProductClaim,
     SalesAccount,
@@ -70,10 +73,12 @@ from src.sales.models import (
     SalesLead,
     SalesOpportunity,
     SalesSegment,
+    SiteAssessment,
     Tender,
     TenderRequirement,
 )
 from src.sales.pipeline import Pipeline
+from src.sales.sites import Sites
 
 router = APIRouter(prefix="/api/sales", tags=["sales"])
 public_router = APIRouter(prefix="/api/public", tags=["public"])
@@ -582,7 +587,144 @@ async def get_opportunity(opportunity_id: int, session: Session):
         .where(SalesDocument.opportunity_id == opportunity_id)
         .order_by(SalesDocument.id.desc())
     )
-    return opportunity_out(item) | {"documents": [document_out(d) for d in docs.unique()]}
+
+    async def mine(model):
+        # What was recorded while this was still a lead belongs to it too.
+        about = model.opportunity_id == opportunity_id
+        if hasattr(model, "lead_id") and item.lead_id:
+            about = or_(about, model.lead_id == item.lead_id)
+        rows = await session.scalars(select(model).where(about).order_by(model.id.desc()))
+        return [out(r) for r in rows]
+
+    return opportunity_out(item) | {
+        "documents": [document_out(d) for d in docs.unique()],
+        "requirement_records": await mine(CustomerRequirement),
+        "site_assessments": await mine(SiteAssessment),
+        "meetings": await mine(InvestorMeeting),
+    }
+
+
+class NeedIn(In):
+    category: Annotated[str, Field(min_length=1, max_length=60)] = "general"
+    description: Annotated[str, Field(min_length=1, max_length=5000)]
+    is_essential: bool = True
+    source: Annotated[str, Field(min_length=1, max_length=2000)]
+    can_meet: CanMeet = CanMeet.TO_CHECK
+    basis: Text | None = None
+
+
+NeedPatch = patch_of(NeedIn)
+
+
+class NewNeedIn(NeedIn):
+    lead_id: int | None = None
+    opportunity_id: int | None = None
+
+
+class SiteIn(In):
+    site_name: Short
+    address: Text | None = None
+    planned_on: date | None = None
+    assessed_on: date | None = None
+    assessor: Annotated[str, Field(max_length=200)] | None = None
+    structure: Annotated[str, Field(max_length=300)] | None = None
+    material: Annotated[str, Field(max_length=300)] | None = None
+    height_m: Annotated[Decimal, Field(gt=0, le=2000, decimal_places=2)] | None = None
+    area_sqm: Annotated[Decimal, Field(gt=0, le=10**9, decimal_places=2)] | None = None
+    surface_condition: Text | None = None
+    existing_coating: Text | None = None
+    access_note: Text | None = None
+    utilities_note: Text | None = None
+    obstacles: Text | None = None
+    hazards: Text | None = None
+    airspace_note: Text | None = None
+    airspace_source: Annotated[str, Field(max_length=1000)] | None = None
+    permissions_needed: Text | None = None
+    customer_rules: Text | None = None
+    notes: Text | None = None
+
+
+SitePatch = patch_of(SiteIn)
+
+
+class SiteOutcomeIn(In):
+    outcome: SiteOutcome
+    note: Annotated[str, Field(min_length=1, max_length=5000)]
+
+
+def _check_basis(can_meet: CanMeet, basis: str | None) -> None:
+    if can_meet != CanMeet.TO_CHECK and not (basis or "").strip():
+        raise SalesError("Say why you believe we can or cannot meet this")
+
+
+@router.post("/needs", status_code=201)
+async def add_need(payload: NewNeedIn, session: Session, caller: Caller):
+    """Record one thing the customer needs, and who said so."""
+    if payload.opportunity_id:
+        await find(session, SalesOpportunity, payload.opportunity_id)
+    elif payload.lead_id:
+        await find(session, SalesLead, payload.lead_id)
+    else:
+        raise HTTPException(status_code=422, detail="Say which lead or opportunity")
+    async with refusals():
+        _check_basis(payload.can_meet, payload.basis)
+        item = await Sites(session, caller).save(
+            CustomerRequirement(), payload.model_dump(), "requirement"
+        )
+        await session.commit()
+        await session.refresh(item)
+    return out(item)
+
+
+@router.patch("/needs/{need_id}")
+async def change_need(
+    need_id: int, payload: NeedPatch, session: Session, caller: Caller  # type: ignore
+):
+    item = await find(session, CustomerRequirement, need_id)
+    values = sent(payload, "category", "description", "is_essential", "source", "can_meet")
+    async with refusals():
+        _check_basis(values.get("can_meet", item.can_meet), values.get("basis", item.basis))
+        await Sites(session, caller).save(item, values, "requirement")
+        await session.commit()
+        await session.refresh(item)
+    return out(item)
+
+
+@router.post("/opportunities/{opportunity_id}/sites", status_code=201)
+async def add_site(opportunity_id: int, payload: SiteIn, session: Session, caller: Caller):
+    opportunity = await find(session, SalesOpportunity, opportunity_id)
+    async with refusals():
+        item = await Sites(session, caller).save(
+            SiteAssessment(account_id=opportunity.account_id, opportunity_id=opportunity.id),
+            payload.model_dump(),
+            "site",
+        )
+        await session.commit()
+        await session.refresh(item)
+    return out(item)
+
+
+@router.patch("/sites/{site_id}")
+async def change_site(
+    site_id: int, payload: SitePatch, session: Session, caller: Caller  # type: ignore
+):
+    item = await find(session, SiteAssessment, site_id)
+    async with refusals():
+        await Sites(session, caller).save(item, sent(payload, "site_name"), "site")
+        await session.commit()
+        await session.refresh(item)
+    return out(item)
+
+
+@router.post("/sites/{site_id}/outcome")
+async def conclude_site(site_id: int, payload: SiteOutcomeIn, session: Session, caller: Caller):
+    """Say whether the site can be worked on. Refused until enough is recorded."""
+    item = await find(session, SiteAssessment, site_id)
+    async with refusals():
+        await Sites(session, caller).finish(item, payload.outcome, payload.note)
+        await session.commit()
+        await session.refresh(item)
+    return out(item)
 
 
 @router.patch("/opportunities/{opportunity_id}")

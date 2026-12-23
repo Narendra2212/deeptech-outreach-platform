@@ -251,6 +251,18 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 |---|---|---|---|
 | GET | `/api/investors` | fundraising.read | List investors with filters. |
 
+## meetings
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/api/meetings` | signed in | Coming meetings and those without a recorded outcome, or all of them. |
+| POST | `/api/meetings` | signed in | Record a meeting that was agreed. This puts nothing in a calendar. |
+| GET | `/api/meetings/free-times` | signed in | Open times in working hours, from Google Calendar and our own meetings. |
+| GET | `/api/meetings/{meeting_id}` | signed in | The meeting, and a preparation sheet made of recorded facts. |
+| PATCH | `/api/meetings/{meeting_id}` | signed in | Change Meeting |
+| POST | `/api/meetings/{meeting_id}/calendar` | signed in | Put it in Google Calendar. Inviting anyone needs approval rights. |
+| POST | `/api/meetings/{meeting_id}/outcome` | signed in | What was said, and a task for each thing agreed. |
+
 ## notifications
 
 | Method | Path | Permission | Purpose |
@@ -342,10 +354,13 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | POST | `/api/sales/messages/{message_id}/gmail-draft` | sales.approve | Put an approved message in Gmail's Drafts, to be sent by hand. |
 | POST | `/api/sales/messages/{message_id}/reserve-send` | sales.approve | Queue an approved message. The worker sends it if Gmail is connected. |
 | POST | `/api/sales/messages/{message_id}/settle` | sales.write | Say whether a draft, or a send nobody confirmed, really went out. |
+| POST | `/api/sales/needs` | sales.write | Record one thing the customer needs, and who said so. |
+| PATCH | `/api/sales/needs/{need_id}` | sales.write | Change Need |
 | GET | `/api/sales/opportunities` | sales.read | List Opportunities |
 | GET | `/api/sales/opportunities/{opportunity_id}` | sales.read | Get Opportunity |
 | PATCH | `/api/sales/opportunities/{opportunity_id}` | sales.write | Change Opportunity |
 | POST | `/api/sales/opportunities/{opportunity_id}/documents` | sales.write | Add Document |
+| POST | `/api/sales/opportunities/{opportunity_id}/sites` | sales.write | Add Site |
 | POST | `/api/sales/opportunities/{opportunity_id}/stage` | sales.write | Move Opportunity |
 | GET | `/api/sales/orders` | sales.read | List Orders |
 | POST | `/api/sales/orders/{order_id}/state` | sales.write | Advance Order |
@@ -363,6 +378,8 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | POST | `/api/sales/segments/starters` | sales.write | Add the ready-made industrial segments that are not there yet. |
 | PATCH | `/api/sales/segments/{segment_id}` | sales.write | Change Segment |
 | POST | `/api/sales/segments/{segment_id}/discover` | sales.write | Search the web for organisations in this segment. |
+| PATCH | `/api/sales/sites/{site_id}` | sales.write | Change Site |
+| POST | `/api/sales/sites/{site_id}/outcome` | sales.write | Say whether the site can be worked on. Refused until enough is recorded. |
 | GET | `/api/sales/tenders` | sales.read | List Tenders |
 | POST | `/api/sales/tenders` | sales.write | Add Tender |
 | POST | `/api/sales/tenders/read` | sales.write | Suggest fields from pasted tender text. Saves nothing. |

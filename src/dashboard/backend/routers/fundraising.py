@@ -732,6 +732,8 @@ async def close_meeting(
     meeting_id: int, payload: MeetingOutcomeIn, session: Session, caller: Caller
 ):
     meeting = await find(session, InvestorMeeting, meeting_id)
+    if meeting.account_id:
+        raise HTTPException(status_code=404, detail=f"No meeting {meeting_id}")
     async with refusals():
         await _desk(session, caller).close_meeting(meeting, **payload.model_dump())
         await session.commit()

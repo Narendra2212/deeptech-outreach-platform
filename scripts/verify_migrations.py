@@ -40,7 +40,7 @@ NEW_SINCE = {
     "grant_applications", "grant_requirements", "grant_budget_lines", "grant_milestones",
     "grant_expenses", "sales_account_findings", "weekly_reports", "weekly_report_comments",
     "company_facts", "grant_details", "grant_rules", "grant_sources",
-    "sending_policies", "customer_orders", "company_capabilities", "tenders", "tender_requirements",
+    "sending_policies", "sales_requirements", "sales_site_assessments", "customer_orders", "company_capabilities", "tenders", "tender_requirements",
 }  # fmt: skip
 
 

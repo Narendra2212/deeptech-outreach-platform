@@ -449,6 +449,7 @@ class Builder:
             await self._count(
                 InvestorMeeting,
                 week.holds(InvestorMeeting.starts_at),
+                InvestorMeeting.account_id.is_(None),
                 InvestorMeeting.status != MeetingStatus.CANCELLED,
                 InvestorMeeting.outcome_note.is_not(None),
             ),
@@ -485,6 +486,7 @@ class Builder:
             select(InvestorMeeting)
             .where(
                 InvestorMeeting.starts_at.between(week.now, week.now + timedelta(days=7)),
+                InvestorMeeting.account_id.is_(None),
                 InvestorMeeting.status != MeetingStatus.CANCELLED,
             )
             .order_by(InvestorMeeting.starts_at)

@@ -5,6 +5,7 @@ import { toast } from '../app.js';
 import {
   basisFields, clearable, EMAIL_HINT, importCsv, mayApprove, draftMessage, messageList, replyActions, replyFields, sourceFields, timeline,
 } from '../outreach.js';
+import { addMeeting } from './meetings.js';
 import {
   ask, button, can, download, facts, html, panel, people, pill, reload, show, sourceLink, subtabs, table, words,
 } from '../ui.js';
@@ -228,6 +229,7 @@ async function renderLead(host, nav, id) {
       ${next ? button('move', `Mark ${next}`, { stage: next }, 'small primary') : ''}
       ${l.stage === 'engaged' ? button('convert', 'Convert to opportunity', {}, 'small primary') : ''}
       ${l.stage === 'converted' ? '' : html`${button('close', 'Nurture', { stage: 'nurture' })}${button('close', 'Lost', { stage: 'lost' })}`}</div>`)}
+    ${can('sales.write') ? button('meeting', 'Add meeting') : ''}
     ${panel(`Qualification: ${l.score ?? 'no score'}${l.score_detail ? `, ${l.score_detail.coverage}% assessed` : ''}`, table([
       ['Criterion', ([c]) => words(c)],
       ['Weight', ([, w]) => String(w), 'num'],
@@ -235,6 +237,7 @@ async function renderLead(host, nav, id) {
       ['Based on', ([c]) => rated[c] && html`${rated[c].basis}<div class="muted">${rated[c].assessed_by}</div>`],
       ['', ([c]) => button('rate', rated[c] ? 'Change' : 'Rate', { criterion: c })],
     ], Object.entries(weights)))}`, {
+    meeting: () => addMeeting({ lead_id: Number(id) }, `Meeting with ${l.account_name}`),
     edit: () => form('Edit lead', clearable(leadFields(l, owners)), 'patch', `/leads/${id}`),
     move: (v) => change('post', `/leads/${id}/stage`, v),
     close: ({ stage }) => ask(`Move to ${stage}`, [{ name: 'reason', label: 'Reason', required: true }],
@@ -272,11 +275,23 @@ async function renderOpportunities(host, nav) {
     ], items, 'None yet. Convert an engaged lead.'))}`);
 }
 
+const siteFields = (v = {}) => [
+  ['site_name', 'Site', {}], ['address', 'Address', {}], ['planned_on', 'Visit planned for', { type: 'date' }], ['assessed_on', 'Visited on', { type: 'date' }],
+  ['assessor', 'Assessed by', {}], ['structure', 'Structure, for example a silo or a bridge', {}], ['material', 'Material', {}],
+  ['height_m', 'Height in metres', {}], ['area_sqm', 'Surface to paint, in square metres', {}], ['surface_condition', 'Condition of the surface', { type: 'textarea' }],
+  ['existing_coating', 'Existing coating', {}], ['access_note', 'How it is reached', { type: 'textarea' }], ['utilities_note', 'Power and water', {}],
+  ['obstacles', 'Obstacles', { type: 'textarea' }], ['hazards', 'Hazards, or that none were found', { type: 'textarea' }],
+  ['airspace_note', 'Is flying allowed here, and under what rule?', { type: 'textarea' }],
+  ['airspace_source', 'Where that was looked up, and when', { hint: 'For example the official airspace map. A person must check this for each site.' }],
+  ['permissions_needed', 'Permissions still needed', { type: 'textarea' }], ['customer_rules', "The customer's own site rules", { type: 'textarea' }], ['notes', 'Notes', { type: 'textarea' }],
+].map(([name, label, more]) => ({ name, label, value: v[name], required: name === 'site_name', ...more }));
+
 async function renderOpportunity(host, nav, id) {
   const [o, { items: products }, owners] = await Promise.all([
     api.get(`${S}/opportunities/${id}`), api.get(`${S}/products`), people(),
   ]);
   const options = products.filter((p) => p.is_active && p.currency === o.currency).map((p) => [p.id, `${p.sku} ${p.name}`]);
+  const writer = can('sales.write');
   const doc = (did) => o.documents.find((d) => d.id === did);
   const open = !['won', 'lost'].includes(o.stage);
 
@@ -312,6 +327,21 @@ async function renderOpportunity(host, nav, id) {
       ['Technical feasibility', words(o.feasibility)], ['Feasibility note', o.feasibility_note], ['Site survey', o.site_survey],
       ['Pilot', o.pilot_requirements], ['Competitors', o.competitors], ['Closed because', o.closed_reason],
     ])}`, html`<div class="inline-actions">${button('edit', 'Edit')}${open ? button('stage', 'Move stage', {}, 'small primary') : ''}</div>`)}
+    ${panel('What they need', table([
+      ['Requirement', (r) => html`${r.description}<div class="muted">${words(r.category)}${r.is_essential ? ', essential' : ''} · ${r.source}</div>`],
+      ['Can we?', (r) => html`${pill(r.can_meet)}<div class="muted">${r.basis}</div>`],
+      ['', (r) => writer && button('requirement', 'Edit', { id: r.id })],
+    ], o.requirement_records, 'Nothing recorded.'), writer ? button('requirement', 'Add requirement') : '')}
+    ${panel('Site assessments', table([
+      ['Site', (x) => html`${x.site_name}<div class="muted">${x.address}</div>`],
+      ['Visit', (x) => x.assessed_on ?? (x.planned_on && `planned ${x.planned_on}`)],
+      ['Structure', (x) => [x.structure, x.height_m && `${Number(x.height_m)} m high`, x.area_sqm && `${Number(x.area_sqm)} sq m`].filter(Boolean).join(', ')],
+      ['Conclusion', (x) => html`${pill(x.outcome)}<div class="muted">${x.outcome_note}</div>`],
+      ['', (x) => writer && !x.outcome && html`<div class="inline-actions">${button('site', 'Edit', { id: x.id })}${button('conclude', 'Conclude', { id: x.id })}</div>`],
+    ], o.site_assessments, 'None.'), writer ? button('site', 'Add site') : '')}
+    ${panel('Meetings', table([
+      ['When', (m) => `${dateTime(m.starts_at)} UTC`], ['Meeting', (m) => html`<a href="#/meetings/${String(m.id)}">${m.title}</a>`], ['Outcome', (m) => m.outcome_note],
+    ], o.meetings, 'None.'), writer ? button('meeting', 'Add meeting') : '')}
     ${o.documents.map((d) => panel(html`${d.number} ${pill(d.state)}`, html`
       <p>${d.title} <span class="muted">${words(d.kind)}${d.valid_until ? `, valid until ${d.valid_until}` : ''}</span></p>
       ${d.below_floor.length ? html`<div class="banner bad">Below the floor price: ${d.below_floor.join(', ')}</div>` : ''}
@@ -324,6 +354,24 @@ async function renderOpportunity(host, nav, id) {
       <p><strong>Total ${money(d.grand_total, d.currency)}</strong> <span class="muted">net ${money(d.net_total)}, tax ${money(d.tax_total)}</span></p>`,
     docButtons(d)))}
     ${open ? button('newDoc', 'New proposal or quotation', {}, 'primary') : ''}`, {
+    meeting: () => addMeeting({ opportunity_id: Number(id) }, `Meeting with ${o.account_name}`),
+    requirement: ({ id: rid }) => {
+      const r = o.requirement_records.find((x) => x.id === rid) ?? {};
+      ask('What they need', clearable([
+        { name: 'description', label: 'Requirement', type: 'textarea', required: true, value: r.description },
+        { name: 'category', label: 'About', required: true, value: r.category ?? 'general', options: ['general', 'technical', 'safety', 'regulatory', 'commercial', 'schedule', 'quality', 'documentation'] },
+        { name: 'is_essential', label: 'Essential', type: 'checkbox', value: r.is_essential ?? true },
+        { name: 'source', label: 'Who said so, and where', required: true, value: r.source },
+        { name: 'can_meet', label: 'Can we meet it?', required: true, value: r.can_meet ?? 'to_check', options: ['to_check', 'yes', 'partly', 'no'] },
+        { name: 'basis', label: 'Why we believe that', type: 'textarea', value: r.basis, hint: 'Needed for every answer except to check.' },
+      ]), (v) => (rid ? change('patch', `/needs/${rid}`, v) : change('post', '/needs', { ...v, opportunity_id: Number(id) })));
+    },
+    site: ({ id: sid }) => ask('Site assessment', clearable(siteFields(o.site_assessments.find((x) => x.id === sid))),
+      (v) => (sid ? change('patch', `/sites/${sid}`, v) : change('post', `/opportunities/${id}/sites`, v))),
+    conclude: ({ id: sid }) => form('Can this site be worked on?', [
+      { name: 'outcome', label: 'Conclusion', required: true, options: ['suitable', 'suitable_with_conditions', 'not_suitable'] },
+      { name: 'note', label: 'Reasons and conditions', type: 'textarea', required: true },
+    ], 'post', `/sites/${sid}/outcome`),
     edit: () => ask('Edit opportunity', clearable([
       { name: 'name', label: 'Name', required: true, value: o.name },
       { name: 'owner_id', label: 'Owner', options: owners, whole: true, value: o.owner_id },

@@ -109,6 +109,10 @@ erDiagram
   investor_people |o--o{ investor_activities : person_id
   investor_targets |o--o{ investor_activities : target_id
   investors |o--o{ investor_firms : investor_id
+  sales_accounts |o--o{ investor_meetings : account_id
+  data_room_files |o--o{ investor_meetings : deck_file_id
+  sales_leads |o--o{ investor_meetings : lead_id
+  sales_opportunities |o--o{ investor_meetings : opportunity_id
   fundraising_rounds |o--o{ investor_meetings : round_id
   investor_targets |o--o{ investor_meetings : target_id
   investor_firms |o--o{ investor_people : firm_id
@@ -132,7 +136,7 @@ erDiagram
 | fundraising_tasks | `id`, `round_id`, `target_id`, `title`, `description`, `assignee`, `due_at`, `status`, `created_at`, `updated_at` |
 | investor_activities | `id`, `occurred_at`, `kind`, `firm_id`, `person_id`, `target_id`, `summary`, `actor`, `reply_class`, `external_id` |
 | investor_firms | `id`, `name`, `normalized_name`, `website`, `investor_type`, `headquarters`, `description`, `source_url`, `evidence`, `last_verified_on`, `confidence`, `investor_id`, `created_at`, `updated_at` |
-| investor_meetings | `id`, `round_id`, `target_id`, `external_calendar_id`, `title`, `starts_at`, `ends_at`, `location`, `attendees`, `status`, `outcome_note`, `created_at`, `updated_at` |
+| investor_meetings | `id`, `round_id`, `target_id`, `external_calendar_id`, `title`, `starts_at`, `ends_at`, `location`, `attendees`, `account_id`, `lead_id`, `opportunity_id`, `agenda`, `notes`, `action_items`, `deck_file_id`, `calendar_link`, `invited`, `status`, `outcome_note`, `created_at`, `updated_at` |
 | investor_people | `id`, `firm_id`, `full_name`, `normalized_name`, `title`, `city`, `bio`, `work_email`, `linkedin_url`, `is_investor`, `source_url`, `evidence`, `last_verified_on`, `lawful_basis`, `lawful_basis_note`, `email_invalid_at`, `created_at`, `updated_at` |
 | investor_targets | `id`, `round_id`, `firm_id`, `person_id`, `stage`, `priority`, `fit_score`, `fit_rationale`, `owner_note`, `owner_id`, `amount_requested`, `next_action_at`, `created_at`, `updated_at` |
 | pipeline_events | `id`, `target_id`, `from_stage`, `to_stage`, `reason`, `actor`, `occurred_at` |
@@ -218,6 +222,10 @@ erDiagram
   sales_leads |o--o{ sales_opportunities : lead_id
   users |o--o{ sales_opportunities : owner_id
   sales_products ||--o{ sales_product_claims : product_id
+  sales_leads |o--o{ sales_requirements : lead_id
+  sales_opportunities |o--o{ sales_requirements : opportunity_id
+  sales_accounts ||--o{ sales_site_assessments : account_id
+  sales_opportunities |o--o{ sales_site_assessments : opportunity_id
   company_capabilities |o--o{ tender_requirements : capability_id
   tenders ||--o{ tender_requirements : tender_id
 ```
@@ -238,7 +246,9 @@ erDiagram
 | sales_product_claims | `id`, `product_id`, `statement`, `evidence`, `verified_by`, `verified_at`, `created_at`, `updated_at` |
 | sales_products | `id`, `sku`, `name`, `is_service`, `description`, `unit`, `hsn_sac`, `currency`, `list_price`, `floor_price`, `tax_rate`, `is_active`, `created_at`, `updated_at` |
 | sales_qualification_weights | `criterion`, `weight`, `updated_by` |
+| sales_requirements | `id`, `lead_id`, `opportunity_id`, `category`, `description`, `is_essential`, `source`, `can_meet`, `basis`, `created_at`, `updated_at` |
 | sales_segments | `id`, `name`, `application`, `search_terms`, `geographies`, `is_active`, `next_query`, `last_searched_at`, `last_result`, `created_at`, `updated_at` |
+| sales_site_assessments | `id`, `account_id`, `opportunity_id`, `site_name`, `address`, `planned_on`, `assessed_on`, `assessor`, `structure`, `material`, `height_m`, `area_sqm`, `surface_condition`, `existing_coating`, `access_note`, `utilities_note`, `obstacles`, `hazards`, `airspace_note`, `airspace_source`, `permissions_needed`, `customer_rules`, `notes`, `outcome`, `outcome_note`, `concluded_by`, `created_at`, `updated_at` |
 | tender_requirements | `id`, `tender_id`, `kind`, `text`, `is_mandatory`, `capability_id`, `ruled_out` |
 | tenders | `id`, `reference`, `title`, `buyer`, `scope`, `currency`, `estimated_value`, `emd_amount`, `tender_fee`, `bid_security`, `submission_route`, `clarification_by`, `closes_on`, `award_information`, `state`, `created_at`, `updated_at`, `source_url`, `evidence`, `last_verified_on`, `confidence` |
 

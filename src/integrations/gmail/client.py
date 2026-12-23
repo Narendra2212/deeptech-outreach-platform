@@ -57,11 +57,14 @@ REQUIRED_SCOPE = "https://www.googleapis.com/auth/gmail.send"
 #: What each ability needs. Reading replies and leaving drafts are extras the
 #: owner grants by consenting to a wider scope; without them the rest works.
 _SCOPE = "https://www.googleapis.com/auth/gmail."
+_CALENDAR = "https://www.googleapis.com/auth/calendar"
 _ALL_MAIL = "https://mail.google.com/"
 ABILITIES = {
     "send": {REQUIRED_SCOPE, f"{_SCOPE}compose", f"{_SCOPE}modify", _ALL_MAIL},
     "draft": {f"{_SCOPE}compose", f"{_SCOPE}modify", _ALL_MAIL},
     "read": {f"{_SCOPE}readonly", f"{_SCOPE}modify", _ALL_MAIL},
+    "calendar": {f"{_CALENDAR}.events", _CALENDAR},
+    "freebusy": {f"{_CALENDAR}.freebusy", f"{_CALENDAR}.readonly", _CALENDAR},
 }
 
 
@@ -261,7 +264,7 @@ class GmailClient:
                 async with httpx.AsyncClient(timeout=self.timeout) as client:
                     response = await client.request(
                         method,
-                        f"{API_URL}{path}",
+                        path if path.startswith("https:") else f"{API_URL}{path}",
                         headers={"Authorization": f"Bearer {token}"},
                         **options,
                     )

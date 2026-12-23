@@ -1406,6 +1406,27 @@ class InvestorMeeting(Base, TimestampMixin):
     location: Mapped[str | None] = mapped_column(String(500), nullable=True)
     attendees: Mapped[dict | None] = mapped_column(JSON, default=dict)
 
+    #: Set for a meeting with a customer, which sales sees and fundraising does not.
+    account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sales_accounts.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    lead_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sales_leads.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    opportunity_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sales_opportunities.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    agenda: Mapped[str | None] = mapped_column(Text, nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    action_items: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    #: The version of the presentation that was, or will be, shown.
+    deck_file_id: Mapped[int | None] = mapped_column(
+        ForeignKey("data_room_files.id", ondelete="SET NULL"), nullable=True
+    )
+    calendar_link: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    #: Addresses that were sent an invitation.
+    invited: Mapped[list | None] = mapped_column(JSON, nullable=True)
+
     status: Mapped[MeetingStatus] = mapped_column(
         SQLEnum(MeetingStatus), nullable=False, default=MeetingStatus.CONFIRMED
     )

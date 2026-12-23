@@ -31,6 +31,7 @@ from src.sales.enums import (
     AccountKind,
     ActivityKind,
     BuyingRole,
+    CanMeet,
     Confidence,
     Criterion,
     DocumentKind,
@@ -43,6 +44,7 @@ from src.sales.enums import (
     OrderState,
     ReplyClass,
     RequirementKind,
+    SiteOutcome,
     TenderState,
 )
 
@@ -298,6 +300,77 @@ class SalesOpportunity(Base, Stamped):
     __table_args__ = (
         CheckConstraint("probability BETWEEN 0 AND 100", name="ck_opportunity_probability"),
     )
+
+
+class CustomerRequirement(Base, Stamped):
+    """One thing a customer said they need, and whether we can do it."""
+
+    __tablename__ = "sales_requirements"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    lead_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sales_leads.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    opportunity_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sales_opportunities.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    category: Mapped[str] = mapped_column(String(60), nullable=False, default="general")
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    is_essential: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    #: Who said so and where: an email, a call, a tender clause.
+    source: Mapped[str] = mapped_column(Text, nullable=False)
+    can_meet: Mapped[CanMeet] = mapped_column(
+        str_enum(CanMeet), nullable=False, default=CanMeet.TO_CHECK
+    )
+    #: Why we believe that. Needed for every answer but "to check".
+    basis: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(
+            "lead_id IS NOT NULL OR opportunity_id IS NOT NULL", name="ck_requirement_about"
+        ),
+        CheckConstraint("can_meet = 'to_check' OR basis IS NOT NULL", name="ck_requirement_basis"),
+    )
+
+
+class SiteAssessment(Base, Stamped):
+    """A visit to decide whether a site can be worked on, and how."""
+
+    __tablename__ = "sales_site_assessments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(
+        ForeignKey("sales_accounts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    opportunity_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sales_opportunities.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    site_name: Mapped[str] = mapped_column(String(300), nullable=False)
+    address: Mapped[str | None] = mapped_column(Text, nullable=True)
+    planned_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    assessed_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    assessor: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+    structure: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    material: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    height_m: Mapped[Decimal | None] = mapped_column(Numeric(8, 2), nullable=True)
+    area_sqm: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    surface_condition: Mapped[str | None] = mapped_column(Text, nullable=True)
+    existing_coating: Mapped[str | None] = mapped_column(Text, nullable=True)
+    access_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    utilities_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    obstacles: Mapped[str | None] = mapped_column(Text, nullable=True)
+    hazards: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: What applies at this site, where that was looked up, and when.
+    airspace_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    airspace_source: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    permissions_needed: Mapped[str | None] = mapped_column(Text, nullable=True)
+    customer_rules: Mapped[str | None] = mapped_column(Text, nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    outcome: Mapped[SiteOutcome | None] = mapped_column(str_enum(SiteOutcome), nullable=True)
+    outcome_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    concluded_by: Mapped[str | None] = mapped_column(String(320), nullable=True)
 
 
 class SalesActivity(Base):

@@ -5,6 +5,7 @@ import { toast } from '../app.js';
 import {
   basisFields, clearable, EMAIL_HINT, importCsv, mayApprove, draftMessage, messageList, replyActions, replyFields, sourceFields, timeline,
 } from '../outreach.js';
+import { addMeeting } from './meetings.js';
 import {
   ask, button, can, download, facts, html, panel, people, pill, reload, show, sourceLink, subtabs, table, words,
 } from '../ui.js';
@@ -294,9 +295,8 @@ async function renderTarget(host, nav, id) {
         ${i.requested_at ? '' : button('askIntro', 'Ask them', { id: i.id })}${button('intro', 'Record answer', { id: i.id })}</div>`],
     ], b.introductions, 'None.'), writer ? button('addIntro', 'Add introduction') : '')}
     ${panel('Meetings', table([
-      ['When', (m) => `${dateTime(m.starts_at)} UTC`], ['Meeting', (m) => html`${m.title}<div class="muted">${m.location}</div>`],
+      ['When', (m) => `${dateTime(m.starts_at)} UTC`], ['Meeting', (m) => html`<a href="#/meetings/${String(m.id)}">${m.title}</a><div class="muted">${m.location}</div>`],
       ['Outcome', (m) => m.outcome_note && html`<div class="pre">${m.outcome_note}</div>`],
-      ['', (m) => can('fundraising.write') && !m.outcome_note && button('outcome', 'Record outcome', { id: m.id })],
     ], b.meetings, 'None.'), writer ? button('meeting', 'Schedule meeting') : '')}
     ${panel('Due diligence', table([
       ['Asked for', (d) => html`${d.item}<div class="muted">${words(d.category)}</div>`], ['Due', (d) => html`${day(d.due_at)} ${d.is_overdue ? pill('overdue') : ''}`],
@@ -340,16 +340,7 @@ async function renderTarget(host, nav, id) {
     intro: ({ id: iid }) => ask('Their answer', [
       { name: 'made', label: 'Did they introduce us?', required: true, options: [['yes', 'Yes'], ['no', 'No']] }, { name: 'note', label: 'Note', required: true },
     ], (v) => change('post', `/introductions/${iid}/answer`, { note: v.note, introduced: v.made === 'yes' })),
-    meeting: () => ask('Schedule meeting', [
-      { name: 'title', label: 'Title', required: true, value: `Meeting with ${name}` },
-      { name: 'starts_at', label: 'Starts', type: 'datetime-local', required: true }, { name: 'ends_at', label: 'Ends', type: 'datetime-local', required: true },
-      { name: 'location', label: 'Place or link' },
-    ], (v) => change('post', `${url}/meetings`, { ...v, starts_at: utc(v.starts_at), ends_at: utc(v.ends_at) })),
-    outcome: ({ id: mid }) => ask('Outcome', [
-      { name: 'held', label: 'Did it take place?', required: true, options: [['yes', 'Yes'], ['no', 'No']] },
-      { name: 'outcome', label: 'What was said', type: 'textarea', required: true },
-      { name: 'next_step', label: 'Next step, added as your task' }, { name: 'next_step_on', label: 'By', type: 'date' },
-    ], (v) => change('post', `/meetings/${mid}/outcome`, { ...v, held: v.held === 'yes' })),
+    meeting: () => addMeeting({ target_id: Number(id) }, `Meeting with ${name}`),
     diligence: () => ask('What they asked for', [
       { name: 'item', label: 'Document or answer', required: true },
       { name: 'category', label: 'Area', required: true, value: 'general', options: ['general', 'legal', 'financial', 'technical', 'commercial', 'team', 'intellectual_property'] },

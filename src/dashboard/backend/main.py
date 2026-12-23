@@ -26,6 +26,7 @@ from src.dashboard.backend.routers import (
     finance as finance_router,
     fundraising as fundraising_router,
     grants as grants_router,
+    meetings as meetings_router,
     overview as overview_router,
     reports as reports_router,
     sales as sales_router,
@@ -91,6 +92,7 @@ app.include_router(grants_router.router)
 app.include_router(company_router.router)
 app.include_router(campaigns_router.router)
 app.include_router(settings_router.router)
+app.include_router(meetings_router.router)
 app.include_router(core_router.router)
 app.include_router(sales_router.router)
 app.include_router(erp_router.router)

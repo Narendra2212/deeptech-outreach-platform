@@ -83,6 +83,19 @@ class Criterion(StrEnum):
     CONVERSION_PROBABILITY = "conversion_probability"
 
 
+class SiteOutcome(StrEnum):
+    SUITABLE = "suitable"
+    WITH_CONDITIONS = "suitable_with_conditions"
+    NOT_SUITABLE = "not_suitable"
+
+
+class CanMeet(StrEnum):
+    TO_CHECK = "to_check"
+    YES = "yes"
+    PARTLY = "partly"
+    NO = "no"
+
+
 class Feasibility(StrEnum):
     NOT_ASSESSED = "not_assessed"
     FEASIBLE = "feasible"
