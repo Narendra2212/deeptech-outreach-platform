@@ -21,6 +21,12 @@ AREAS = {
     ),
     "Compliance": ("compliance_",),
     "Sales": ("sales_", "customer_orders", "company_capabilities", "tender", "product_claims"),
+    "Email campaigns": ("campaign",),
+    "Investors and data room": (
+        "fundraising_", "investor_", "pipeline_events", "commitments", "diligence_", "warm_",
+        "data_room_",
+    ),
+    "Grants": ("grant_",),
 }  # fmt: skip
 
 
@@ -56,7 +62,7 @@ def _group(path: str) -> str:
 def _area(table: str) -> str:
     return next(
         (area for area, starts in AREAS.items() if table.startswith(starts)),
-        "Fundraising, grants, finance and discovery",
+        "Messages, finance and discovery",
     )
 
 

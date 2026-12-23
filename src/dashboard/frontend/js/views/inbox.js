@@ -4,6 +4,15 @@ import { api, date, dateTime, money } from '../api.js';
 import { state, toast } from '../app.js';
 import { ask, button, html, people, pill, reload, show, table } from '../ui.js';
 
+/** Where the records behind an approval or a task are shown. */
+const PAGES = {
+  campaign: 'campaigns', grant_application: 'grants/applications', investor_target: 'fundraising/targets',
+  investor_firm: 'fundraising/investors', sales_account: 'sales/accounts', sales_lead: 'sales/leads',
+  sales_opportunity: 'sales/opportunities',
+};
+const about = (item, text) => (PAGES[item.subject_type]
+  ? html`<a href="#/${PAGES[item.subject_type]}/${item.subject_id}"><strong>${text}</strong></a>` : html`<strong>${text}</strong>`);
+
 export async function renderInbox(host) {
   const [approvals, tasks, notices, colleagues] = await Promise.all([
     api.get('/api/approvals'),
@@ -33,7 +42,7 @@ export async function renderInbox(host) {
       <div class="panel"><h2>Approvals</h2>
         ${table(
           [
-            ['Request', (r) => html`<strong>${r.summary}</strong><div class="muted">asked by ${r.requested_by}, ${dateTime(r.requested_at)}</div>`],
+            ['Request', (r) => html`${about(r, r.summary)}<div class="muted">asked by ${r.requested_by}, ${dateTime(r.requested_at)}</div>`],
             ['Amount', (r) => r.amount && money(r.amount, r.currency), 'num'],
             ['Approvals', (r) => `${r.decisions.filter((d) => d.approved).length} of ${r.approvals_required}`],
             ['', (r) => r.can_decide
@@ -47,7 +56,7 @@ export async function renderInbox(host) {
       <div class="panel"><div class="panel-head"><h2>Tasks</h2>${button('add', 'New task', {}, 'primary')}</div>
         ${table(
           [
-            ['Task', (t) => html`<strong>${t.title}</strong><div class="muted pre">${t.description}</div>`],
+            ['Task', (t) => html`${about(t, t.title)}<div class="muted pre">${t.description}</div>`],
             ['State', (t) => html`${pill(t.state)} ${t.is_overdue ? pill('overdue') : ''}`],
             ['Priority', (t) => t.priority],
             ['Assigned to', (t) => names[t.assignee_id]],

@@ -53,6 +53,15 @@ async function fill(page, values) {
   });
   await settled(page);
 }
+/** Approve one request, found by its words, from the inbox. */
+async function approve(page, text) {
+  // Going to the address already shown would not load it again.
+  await go(page, 'overview');
+  await go(page, 'inbox');
+  const row = page.locator('#view tr', { hasText: text });
+  await row.getByRole('button', { name: 'Approve', exact: true }).click();
+  await row.getByRole('button', { name: 'Approve', exact: true }).waitFor({ state: 'detached' });
+}
 async function signIn(page, email) {
   await page.fill('#gate-email', email);
   await page.fill('#gate-password', PASSWORD);
@@ -212,8 +221,170 @@ try {
   await go(founder, 'compliance');
   await shot(founder, 'compliance-register');
 
+  // Raising money: a round, an investor, a message, a commitment.
+  await go(founder, 'fundraising');
+  await press(founder, 'Add round');
+  await fill(founder, { name: `Round ${tag}`, target_amount: '50000000', sectors: 'robotics, drones' });
+  await founder.waitForURL(/rounds\/\d+/);
+  await settled(founder);
+  const round = founder.url().split('#/')[1];
+  await press(founder, 'Mark active');
+  await founder.locator('#view .pill', { hasText: 'active' }).first().waitFor();
+  await go(founder, 'fundraising/investors');
+  await press(founder, 'Add investor');
+  await fill(founder, { name: `Fund ${tag}`, website: 'fund.example', source_url: 'https://fund.example/' });
+  await founder.waitForURL(/investors\/\d+/);
+  await settled(founder);
+  await press(founder, 'Add fact');
+  await fill(founder, { field: 'sectors', value: 'robotics', source_url: 'https://fund.example/thesis' });
+  await press(founder, 'Correct');
+  await founder.locator('#view .pill', { hasText: 'verified' }).last().waitFor();
+  await press(founder, 'Add person');
+  await fill(founder, { full_name: `Partner ${hostile}`, work_email: 'partner@fund.example', lawful_basis: 'published_business_contact',
+    source_url: 'https://fund.example/team', last_verified_on: '2026-12-01' });
+  await go(founder, round);
+  await press(founder, 'Add investor');
+  await fill(founder, { firm_id: { label: `Fund ${tag}` } });
+  await founder.locator('#view').getByRole('link', { name: `Fund ${tag}` }).click();
+  await founder.waitForURL(/targets\/\d+/);
+  await settled(founder);
+  const target = founder.url().split('#/')[1];
+  await press(founder, 'Score fit');
+  await press(founder, 'Schedule meeting');
+  await fill(founder, { starts_at: '2030-01-10T10:00', ends_at: '2030-01-10T10:30' });
+  await press(founder, 'Add request');
+  await fill(founder, { item: 'Cap table' });
+  await press(founder, 'Provided');
+  await fill(founder, { where: 'Data room' });
+  await press(founder, 'Write');
+  await fill(founder, { purpose: 'introduction' });
+  await founder.waitForURL(/fundraising\/messages/);
+  await settled(founder);
+  assert.equal(await founder.locator('#view img').count(), 0, 'text must never become markup');
+  await press(founder, 'Approve');
+  await founder.getByRole('button', { name: 'Queue to send', exact: true }).waitFor();
+  await go(founder, target);
+  await shot(founder, 'investor');
+  await go(founder, round);
+  await press(founder, 'Add commitment');
+  await fill(founder, { investor_name: `Fund ${tag}`, amount: '10000000', target_id: { label: `Fund ${tag}` } });
+  await press(founder, 'Signed');
+  await fill(founder, { evidence: 'Agreements folder' });
+  await press(founder, 'Money received');
+  await fill(founder, { evidence: 'Bank reference 1' });
+  await founder.locator('.metric', { hasText: 'Received' }).getByText('10,000,000').waitFor();
+  await founder.getByText('20.0% of the round').waitFor();
+  await shot(founder, 'round');
+
+  // Files are shown to one named person, after two decisions.
+  await go(founder, 'fundraising/data_room');
+  await press(founder, 'Add file');
+  await founder.locator('dialog[open] [name=file]').setInputFiles({ name: 'plan.txt', mimeType: 'text/plain', buffer: Buffer.from('The plan') });
+  await fill(founder, { title: `Plan ${hostile}`, category: 'Business' });
+  await press(founder, 'Clear for investors');
+  await press(founder, 'Share files');
+  await founder.locator('dialog[open] input[name=file_ids]').check();
+  await fill(founder, { target_id: { index: 1 }, recipient: 'Partner' });
+  const second = await open();
+  await signIn(second, 'second@example.com');
+  await approve(second, `Plan ${hostile}`);
+  await press(founder, 'Create link');
+  const address = await founder.locator('dialog[open] [name=url]').inputValue();
+  await fill(founder, {});
+  const visitor = await (await browser.newContext()).newPage();
+  await visitor.goto(address);
+  assert.equal(await visitor.locator('img').count(), 0, 'text must never become markup');
+  const [plan] = await Promise.all([visitor.waitForEvent('download'), visitor.locator('li a').click()]);
+  assert.equal(plan.suggestedFilename(), 'plan.txt');
+  await founder.reload();
+  await settled(founder);
+  await founder.getByText('2 times').waitFor();
+  await shot(founder, 'data-room');
+
+  // A campaign: text, people, approval by someone else, start and pause.
+  await go(seller, 'sales/segments');
+  await press(seller, 'Add ready-made segments');
+  await fill(seller, { geographies: 'India' });
+  await seller.getByText('Cement plants').waitFor();
+  await shot(seller, 'segments');
+  await go(seller, 'sales/accounts');
+  await press(seller, 'Add account');
+  await fill(seller, { name: `Plant ${tag}`, domain: 'plant.example', source_url: 'https://plant.example/' });
+  await press(seller, 'Add person');
+  await fill(seller, { full_name: 'Purchase team', email: `purchase.${tag.toLowerCase()}@plant.example`, source_url: 'https://plant.example/contact', last_verified_on: '2026-12-01' });
+  await press(seller, 'Confirm basis for all');
+  await fill(seller, { note: 'Purchase address on their contact page' });
+  await press(seller, 'Add lead');
+  await fill(seller, { title: 'Silo coating', source_url: 'https://plant.example/' });
+  await go(seller, 'campaigns');
+  await press(seller, 'New campaign');
+  await fill(seller, { name: `Plants ${tag}`, start: { index: 1 } });
+  await seller.waitForURL(/campaigns\/\d+/);
+  await settled(seller);
+  await press(seller, 'Edit');
+  await fill(seller, { subject_0: 'Coating at {{organisation}}', daily_limit: '5' });
+  await press(seller, 'Add people');
+  await seller.locator('dialog[open]').getByText(`Purchase team, Plant ${tag}`).click();
+  await fill(seller, {});
+  await seller.getByText(`Coating at Plant ${tag}`).first().click();
+  await shot(seller, 'campaign-draft');
+  await press(seller, 'Request approval');
+  await seller.getByRole('button', { name: 'Start', exact: true }).waitFor();
+  await go(founder, 'inbox');
+  await founder.getByRole('link', { name: new RegExp(`Plants ${tag}`) }).click();
+  await founder.waitForURL(/campaigns\/\d+/);
+  await settled(founder);
+  await approve(founder, `Plants ${tag}`);
+  await press(seller, 'Start');
+  await seller.getByRole('button', { name: 'Pause', exact: true }).waitFor();
+  await shot(seller, 'campaign');
+  await press(seller, 'Pause');
+  await fill(seller, { reason: 'Checking the text' });
+  await seller.getByText('Paused: Checking the text').waitFor();
+  assert.equal(await seller.getByRole('button', { name: 'Resume', exact: true }).count(), 0, 'only an approver resumes');
+  await go(seller, 'campaigns/do_not_contact');
+  await press(seller, 'Add');
+  await fill(seller, { scope: 'domain', value: 'competitor.example', reason: 'Not a customer' });
+  await seller.getByText('competitor.example').waitFor();
+
+  // A grant, from its page to its submission.
+  await go(founder, 'grants');
+  await press(founder, 'Read a page');
+  await fill(founder, { name: `Challenge ${tag}`, source_url: 'https://funder.example/challenge',
+    text: 'Funding up to Rs. 50 lakh for robotics.\nEligibility: 1. The applicant must be incorporated in India.\n\nApplication deadline: 15 March 2030' });
+  await founder.getByText('2030-03-15').waitFor();
+  await shot(founder, 'grants');
+  await press(founder, 'Apply');
+  await founder.waitForURL(/applications\/\d+/);
+  await settled(founder);
+  await press(founder, 'Show');
+  await fill(founder, { evidence: 'Certificate of incorporation' });
+  await press(founder, 'Set budget');
+  await fill(founder, { lines: 'Prototype parts 3,000,000\nTesting 1000000' });
+  await press(founder, 'Edit');
+  await fill(founder, { funder: 'Test Funder', amount_requested: '4000000', last_verified_on: new Date().toISOString().slice(0, 10) });
+  await press(founder, 'Prepare a first draft');
+  await founder.getByText('Fill in the parts of the text in square brackets').waitFor();
+  await shot(founder, 'grant');
+  await founder.locator('.panel', { hasText: 'Application text' }).getByRole('button', { name: 'Edit', exact: true }).click();
+  await fill(founder, { draft: 'What we will build.' });
+  await press(founder, 'Request approval');
+  await founder.getByRole('button', { name: 'Record submission', exact: true }).waitFor();
+  await approve(second, `Challenge ${tag}`);
+  await founder.reload();
+  await settled(founder);
+  await press(founder, 'Record submission');
+  await fill(founder, { reference: 'APP-1', acknowledgement: 'Portal receipt' });
+  await press(founder, 'Record outcome');
+  await fill(founder, { outcome: 'awarded', note: 'Letter', amount_awarded: '4000000', agreement: 'Agreements folder' });
+  await press(founder, 'Record spending');
+  await fill(founder, { budget_line_id: { index: 1 }, amount: '1000', document: 'PINV-1' });
+  await founder.getByText('PINV-1').waitFor();
+  await founder.getByText('2,999,000').first().waitFor();
+
   // Everything else opens without an error.
-  for (const view of ['overview', 'inbox', 'compliance/calendar', 'erp', 'finance', 'fundraising', 'grants', 'agents', 'skills', 'settings',
+  for (const view of ['overview', 'inbox', 'compliance/calendar', 'erp', 'finance', 'fundraising', 'fundraising/investors', 'fundraising/messages',
+    'fundraising/data_room', 'campaigns', 'grants', 'grants/applications', 'agents', 'skills', 'settings',
     'admin/approvals', 'admin/audit', 'sales/leads', 'sales/accounts', 'sales/opportunities', 'sales/orders',
     'sales/messages', 'sales/tenders', 'sales/products', 'sales/capabilities', 'sales/segments']) {
     await go(founder, view);
@@ -227,7 +398,7 @@ try {
   assert.match(founder.url(), /sales\//);
 
   await founder.setViewportSize({ width: 390, height: 800 });
-  await go(founder, 'sales/leads');
+  for (const view of ['campaigns', 'fundraising/investors', 'sales/leads']) await go(founder, view);
   await shot(founder, 'phone');
   const overflow = await founder.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert.ok(overflow <= 0, `the page is ${overflow}px wider than a phone`);

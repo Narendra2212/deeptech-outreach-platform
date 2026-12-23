@@ -38,6 +38,7 @@ from src.dashboard.backend.routers.common import (
     as_download,
     find,
     mailbox,
+    messages_out,
     out,
     page,
     patch_of,
@@ -817,7 +818,7 @@ async def list_messages(
     if state:
         query = query.where(OutreachMessage.state == state)
     total, rows = await page(session, query, [OutreachMessage.id.desc()], limit, offset)
-    return {"total": total, "items": [out(m) for m in rows]}
+    return {"total": total, "items": await messages_out(session, rows)}
 
 
 @router.post("/messages", status_code=201)

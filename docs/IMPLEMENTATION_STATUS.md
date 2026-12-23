@@ -3,8 +3,8 @@
 Updated 2026-12-23. Earlier work is described in
 [history/STATUS_2026-12-20.md](history/STATUS_2026-12-20.md).
 
-**The company platform is partly built.** Identity, approvals, B2B sales and the
-ERPNext connection work end to end. Several modules in the specification have not
+**The company platform is partly built.** Identity, approvals, fundraising, email
+campaigns, grants, B2B sales and the ERPNext connection work end to end. Several modules in the specification have not
 been started; they are listed below as such. Sections 1 to 5 of the
 specification were not in the text received, so nothing here was checked against
 them.
@@ -17,13 +17,14 @@ ERPNext, exercised against a running instance), **Blocked**, **Not started**.
 
 | § | Feature | State | Where | Tests | Limits |
 |---|---|---|---|---|---|
-| 5 | Fundraising rounds, investor pipeline, scoring | Verified | `src/investors`, `/api/fundraising` | `test_investor_pipeline`, `test_fundraising_api` | Meetings and diligence can be read but not created over the API |
-| 5 | Investor outreach with approval and send-once | Verified | `src/outreach`, `src/integrations/gmail` | `test_outreach_sending`, `test_gmail_dispatch` | No message has been sent through a real Gmail account |
-| 5 | Grant discovery and eligibility | Verified | `src/grants` | `test_grants` | No application drafting workflow or submission tracking |
-| 6.1 | Segments, search, sourced leads | New | `src/sales/pipeline.py`, Sales › Segments | `test_sales` | Search needs a provider key; procurement portals are not integrated |
+| 5 | Rounds, investors with sourced facts, scoring, introductions, meetings, diligence, commitments, received funds, analytics | New | `src/investors`, Fundraising | `test_fundraising`, `test_investor_pipeline`, UI walkthrough | Investor search needs a provider key |
+| 5 | Investor messages: approval of the exact text, send once, Gmail drafts, replies | New | `src/investors/outreach.py`, `src/outreach` | `test_fundraising`, `test_outreach_sending`, `test_gmail_dispatch` | Tested against a stand-in mailbox. Drafts and automatic replies need wider Gmail permissions; without them replies are logged by hand |
+| 5, 6.4 | Email campaigns to customers or investors: up to several timed messages, approval of every text, daily limits, working hours, stop on reply, bounce or opt-out, results up to orders and commitments | New | `src/outreach/campaigns.py`, Campaigns | `test_campaigns`, UI walkthrough | Same stand-in mailbox. No open or click tracking, by design |
+| 5 | Grants: discovery, eligibility, application, checklist with evidence, budget, approval, submission, questions, award, milestones, instalments, spending | New | `src/grants`, Grants | `test_grants`, UI walkthrough | A person submits on the funder's portal. Spending is entered with its invoice number, not read from ERPNext |
+| 6.1 | Segments, search, sourced leads, reading a company's website for published addresses, tender and vendor pages | New | `src/sales`, Sales › Segments | `test_leadgen`, `test_sales`, UI walkthrough | Search needs a provider key. Names are never worked out from an address. Procurement portals are not integrated |
 | 6.2 | Qualification, separate estimate and budget | New | `src/sales/pipeline.py` | `test_sales`, UI walkthrough | |
 | 6.3 | Accounts, people, timeline, opportunities, forecast | New | `/api/sales`, Sales | `test_sales`, UI walkthrough | |
-| 6.4 | Sales email sequences, basis, unsubscribe, suppression | New | `src/sales/outreach.py` | `test_sales` | Replies are logged by hand: reading the mailbox needs a wider Gmail permission. LinkedIn is a manual task list by design |
+| 6.4 | Single sales messages, basis, unsubscribe, do-not-contact list | New | `src/sales/outreach.py` | `test_sales`, `test_campaigns` | LinkedIn is a manual task list by design |
 | 6.5 | Proposals and quotations with approval, PDF, versions | New | `src/sales/documents.py` | `test_sales`, UI walkthrough | No e-signature |
 | 6.6 | Tenders, requirements, bid decision | New | `src/sales/tenders.py` | `test_sales` | Notices are entered or pasted; bids are submitted by a person |
 | 7 | Double-entry ledger, invoices, payments, statements | External | ERPNext, `src/erp` | `test_erpnext_live` | GST is held in one unclassified account; sales invoices are refused until it is split |
@@ -40,7 +41,8 @@ ERPNext, exercised against a running instance), **Blocked**, **Not started**.
 | 15 | HR | Not started | | | |
 | 16 | Compliance register: applicability, dates, evidence, professional review, reminders, handoff pack | New | `src/compliance`, Compliance | `test_compliance`, UI walkthrough | Holds no rules or dates until people enter them. Files are kept in the database, up to 15 MB each, and are not virus-scanned |
 | 17 | Document extraction | Incomplete | `src/documents` | `test_document_and_crawler_adapters` | Docling is not installed |
-| 17 | Document store and data room | Not started | | | Only a checklist audit exists |
+| 17 | Investor data room: clearance, links for one named person, expiry, visit log | New | `src/investors`, Fundraising › Data room | `test_fundraising`, UI walkthrough | Kept in the database, up to 15 MB each, not virus-scanned or watermarked |
+| 17 | General document store | Not started | | | |
 | 18 | Links between lead, quotation, order and ERP records | New | `erp_links`, foreign keys | `test_sales`, `test_erpnext_live` | |
 | 19 | Drafting agents, 70 skills, review | Verified | `src/ai_engine` | `test_agents_api`, `test_cfo_agent` | Never run against a real model |
 | 19 | Agent registry and command centre | Not started | | | |
@@ -56,8 +58,8 @@ ERPNext, exercised against a running instance), **Blocked**, **Not started**.
 
 | Check | Result |
 |---|---|
-| Unit tests | 669 passed |
-| Integration tests, PostgreSQL | 106 passed |
+| Unit tests | 644 passed |
+| Integration tests, PostgreSQL | 163 passed |
 | ERPNext 16.64.0, running instance | 8 passed |
 | Interface walkthrough in Chromium, including ERPNext | passed |
 | Migrations: empty, adopted, concurrent, reversed | passed |
@@ -65,7 +67,10 @@ ERPNext, exercised against a running instance), **Blocked**, **Not started**.
 | Static security scan, high severity | none |
 | `mypy` | not run in this work; previously 271 errors, advisory in CI |
 
-Not verified: real email delivery, a real language model, production deployment
+Fewer unit tests than before: the old fundraising API tests ran on SQLite and were
+replaced by integration tests on PostgreSQL.
+
+Not verified: real email delivery or mailbox reading, a real search provider, a real language model, production deployment
 of this version, load, and use by actual staff.
 
 ## Known limits
@@ -83,14 +88,13 @@ of this version, load, and use by actual staff.
 1. **Weekly company report** (§20 F). *Next task.* From the overview figures,
    the compliance register and ERPNext reports.
 2. Feed approved ERPNext months into finance periods as drafts (§7).
-3. Document store with access levels, then the investor data room (§17).
-   Move compliance evidence into it.
+3. General document store with access levels (§17). Move compliance evidence and
+   data-room files into it.
 4. Engineering change requests and test records (§11).
 5. RFQ and quotation comparison, quality inspection, serial numbers (§8, 9, 12).
-6. Grant application workflow, meeting and diligence entry (§5).
-7. After-sales, HR, marketing (§13, 15, 14).
-8. Agent registry and workflow screens (§19, 20, 26).
-9. Second factor, then customer and vendor portals (§24).
+6. After-sales, HR, marketing (§13, 15, 14).
+7. Agent registry and workflow screens (§19, 20, 26).
+8. Second factor, then customer and vendor portals (§24).
 
 ## Decisions only the company can make
 
@@ -99,5 +103,9 @@ of this version, load, and use by actual staff.
 - **GST and TDS treatment**, from an accountant.
 - **Compliance rules and dates**, from the CA, company secretary, lawyer and drone
   consultant. The register starts empty of them on purpose.
-- **Gmail mailbox reading**, a wider permission than sending.
+- **Gmail permissions.** `gmail.send` sends. `gmail.compose` adds drafts and
+  `gmail.readonly` adds automatic replies; both are wider.
+- **A search provider key**, and whether to search every night. It may be charged per search.
+- **Technology readiness level and verified product claims.** Grant drafts leave them
+  blank until recorded.
 - **Release.** Nothing here has been deployed.

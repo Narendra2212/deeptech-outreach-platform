@@ -44,6 +44,27 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | GET | `/api/auth/me` | signed in | Me |
 | POST | `/api/auth/password` | signed in | Change Password |
 
+## campaigns
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/api/campaigns` | signed in | List Campaigns |
+| POST | `/api/campaigns` | signed in | Add Campaign |
+| GET | `/api/campaigns/templates` | signed in | Starting texts, and the fields each audience's text can use. |
+| GET | `/api/campaigns/{campaign_id}` | signed in | The campaign, each person with their exact messages, and the results. |
+| PATCH | `/api/campaigns/{campaign_id}` | signed in | Change Campaign |
+| POST | `/api/campaigns/{campaign_id}/cancel` | signed in | Cancel |
+| GET | `/api/campaigns/{campaign_id}/candidates` | signed in | Who could be added, and what stands in the way for the others. |
+| POST | `/api/campaigns/{campaign_id}/pause` | signed in | Pause |
+| POST | `/api/campaigns/{campaign_id}/people` | signed in | Add People |
+| DELETE | `/api/campaigns/{campaign_id}/people/{recipient_id}` | signed in | Remove Person |
+| PUT | `/api/campaigns/{campaign_id}/people/{recipient_id}/note` | signed in | Set Note |
+| POST | `/api/campaigns/{campaign_id}/people/{recipient_id}/suggest-note` | signed in | One sentence from the language model, using recorded facts only. |
+| POST | `/api/campaigns/{campaign_id}/reopen` | signed in | Reopen |
+| POST | `/api/campaigns/{campaign_id}/resume` | signed in | Resume |
+| POST | `/api/campaigns/{campaign_id}/start` | signed in | Begin an approved campaign. The worker sends a few messages each day. |
+| POST | `/api/campaigns/{campaign_id}/submit` | signed in | Write out every message and ask for approval of exactly those. |
+
 ## compliance
 
 | Method | Path | Permission | Purpose |
@@ -115,25 +136,87 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 
 | Method | Path | Permission | Purpose |
 |---|---|---|---|
-| POST | `/api/fundraising/messages` | fundraising.write | Draft an outreach message. Always created as a draft. |
-| PATCH | `/api/fundraising/messages/{message_id}` | fundraising.write | Edit a message. |
-| POST | `/api/fundraising/messages/{message_id}/approve` | fundraising.approve | Record human approval, bound to the message's exact current content. |
-| POST | `/api/fundraising/messages/{message_id}/reserve-send` | fundraising.approve | Reserve a send after checking every guard. |
-| GET | `/api/fundraising/rounds` | fundraising.read | List fundraising rounds, newest first. |
-| POST | `/api/fundraising/rounds` | fundraising.write | Create a round. |
+| POST | `/api/fundraising/commitments/{commitment_id}/status` | fundraising.write | Move Commitment |
+| POST | `/api/fundraising/diligence/{item_id}/provided` | fundraising.write | Answer Diligence |
+| POST | `/api/fundraising/facts/{fact_id}/judge` | fundraising.write | Confirm a fact against its source, or reject it. |
+| GET | `/api/fundraising/files` | fundraising.read | List Files |
+| POST | `/api/fundraising/files` | fundraising.write | Store a file. The request body is the file itself. Internal by default. |
+| POST | `/api/fundraising/files/{file_id}/access` | fundraising.approve | Clear File |
+| GET | `/api/fundraising/files/{file_id}/content` | fundraising.read | Download File |
+| POST | `/api/fundraising/files/{file_id}/withdraw` | fundraising.write | Withdraw File |
+| POST | `/api/fundraising/introductions/{intro_id}/answer` | fundraising.write | Answer Introduction |
+| POST | `/api/fundraising/introductions/{intro_id}/ask` | fundraising.write | Create the task to ask for the introduction by hand. |
+| GET | `/api/fundraising/investors` | fundraising.read | List Firms |
+| POST | `/api/fundraising/investors` | fundraising.write | Add Firm |
+| POST | `/api/fundraising/investors/imports` | fundraising.write | Preview a CSV of investors, or with ``commit`` add its valid rows. |
+| GET | `/api/fundraising/investors/{firm_id}` | fundraising.read | Get Firm |
+| PATCH | `/api/fundraising/investors/{firm_id}` | fundraising.write | Change Firm |
+| POST | `/api/fundraising/investors/{firm_id}/facts` | fundraising.write | Add Fact |
+| POST | `/api/fundraising/investors/{firm_id}/people` | fundraising.write | Add Person |
+| POST | `/api/fundraising/investors/{firm_id}/research` | fundraising.write | Read the firm's own website for its thesis and published addresses. |
+| GET | `/api/fundraising/links` | fundraising.read | List Links |
+| POST | `/api/fundraising/links` | fundraising.write | Ask for approval to show these files to one named investor. |
+| POST | `/api/fundraising/links/{link_id}/issue` | fundraising.write | Make an approved link work. The address is shown here once and not stored. |
+| POST | `/api/fundraising/links/{link_id}/revoke` | fundraising.write | Revoke Link |
+| POST | `/api/fundraising/meetings/{meeting_id}/outcome` | fundraising.write | Close Meeting |
+| GET | `/api/fundraising/messages` | fundraising.read | List Messages |
+| POST | `/api/fundraising/messages` | fundraising.write | Draft Message |
+| PATCH | `/api/fundraising/messages/{message_id}` | fundraising.write | Edit Message |
+| POST | `/api/fundraising/messages/{message_id}/approve` | fundraising.approve | Approve this exact text. Editing it afterwards withdraws the approval. |
+| POST | `/api/fundraising/messages/{message_id}/gmail-draft` | fundraising.approve | Put an approved message in Gmail's Drafts, to be sent by hand. |
+| POST | `/api/fundraising/messages/{message_id}/reserve-send` | fundraising.approve | Queue Message |
+| POST | `/api/fundraising/messages/{message_id}/settle` | fundraising.write | Settle Message |
+| PATCH | `/api/fundraising/people/{person_id}` | fundraising.write | Change Person |
+| POST | `/api/fundraising/people/{person_id}/replies` | fundraising.write | Record a reply that arrived outside the connected mailbox. |
+| GET | `/api/fundraising/rounds` | fundraising.read | List Rounds |
+| POST | `/api/fundraising/rounds` | fundraising.write | Add Round |
 | GET | `/api/fundraising/rounds/{round_id}` | fundraising.read | Get Round |
+| PATCH | `/api/fundraising/rounds/{round_id}` | fundraising.write | Change Round |
 | GET | `/api/fundraising/rounds/{round_id}/commitments` | fundraising.read | List Commitments |
-| POST | `/api/fundraising/rounds/{round_id}/commitments` | fundraising.write | Record a soft circle or firm commitment. |
-| GET | `/api/fundraising/rounds/{round_id}/progress` | fundraising.read | Round progress. |
-| GET | `/api/fundraising/rounds/{round_id}/targets` | fundraising.read | Targets in a round, highest priority first. |
-| POST | `/api/fundraising/rounds/{round_id}/targets` | fundraising.write | Add an investor to a round's pipeline. |
-| GET | `/api/fundraising/rounds/{round_id}/tasks` | fundraising.read | List Tasks |
-| POST | `/api/fundraising/suppressions` | fundraising.write | Add a do-not-contact entry, or reactivate an existing one. |
-| GET | `/api/fundraising/targets/{target_id}/diligence` | fundraising.read | Diligence requests for a target, with overdue items flagged. |
-| GET | `/api/fundraising/targets/{target_id}/history` | fundraising.read | Pipeline history for a target, oldest first. |
-| GET | `/api/fundraising/targets/{target_id}/meetings` | fundraising.read | List Meetings |
-| POST | `/api/fundraising/targets/{target_id}/score` | fundraising.write | Score a target's fit and store the explanation. |
-| POST | `/api/fundraising/targets/{target_id}/transition` | fundraising.write | Move a target to a new pipeline stage. |
+| POST | `/api/fundraising/rounds/{round_id}/commitments` | fundraising.write | Record interest. It counts as money only once it is signed. |
+| POST | `/api/fundraising/rounds/{round_id}/discover` | fundraising.write | Search the web for firms that may suit this round. |
+| GET | `/api/fundraising/rounds/{round_id}/progress` | fundraising.read | Soft circles and signed money are separate; only signed money counts. |
+| POST | `/api/fundraising/rounds/{round_id}/rank` | fundraising.write | Rank |
+| POST | `/api/fundraising/rounds/{round_id}/status` | fundraising.write | Move Round |
+| GET | `/api/fundraising/rounds/{round_id}/targets` | fundraising.read | List Targets |
+| POST | `/api/fundraising/rounds/{round_id}/targets` | fundraising.write | Add Target |
+| GET | `/api/fundraising/targets/{target_id}` | fundraising.read | The investor brief: everything recorded, and what is missing. |
+| PATCH | `/api/fundraising/targets/{target_id}` | fundraising.write | Change Target |
+| POST | `/api/fundraising/targets/{target_id}/diligence` | fundraising.write | Ask Diligence |
+| POST | `/api/fundraising/targets/{target_id}/introductions` | fundraising.write | Add Introduction |
+| POST | `/api/fundraising/targets/{target_id}/meetings` | fundraising.write | Schedule Meeting |
+| POST | `/api/fundraising/targets/{target_id}/notes` | fundraising.write | Add Note |
+| POST | `/api/fundraising/targets/{target_id}/score` | fundraising.write | Score fit from the recorded facts, keeping the explanation. |
+| POST | `/api/fundraising/targets/{target_id}/transition` | fundraising.write | Transition |
+
+## grants
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/api/grants/applications` | fundraising.read | List Applications |
+| POST | `/api/grants/applications` | fundraising.write | Start |
+| GET | `/api/grants/applications/{application_id}` | fundraising.read | Get Application |
+| PATCH | `/api/grants/applications/{application_id}` | fundraising.write | Change |
+| POST | `/api/grants/applications/{application_id}/answers` | fundraising.write | Answer |
+| PUT | `/api/grants/applications/{application_id}/budget` | fundraising.write | Set Budget |
+| POST | `/api/grants/applications/{application_id}/close` | fundraising.write | Close |
+| POST | `/api/grants/applications/{application_id}/draft` | fundraising.write | Write a first draft from recorded facts, marking what is missing. |
+| POST | `/api/grants/applications/{application_id}/expenses` | fundraising.write | Spend |
+| POST | `/api/grants/applications/{application_id}/milestones` | fundraising.write | Add Milestone |
+| POST | `/api/grants/applications/{application_id}/milestones/{milestone_id}/complete` | fundraising.write | Complete Milestone |
+| POST | `/api/grants/applications/{application_id}/milestones/{milestone_id}/received` | fundraising.write | Receive |
+| POST | `/api/grants/applications/{application_id}/outcome` | fundraising.write | Decide |
+| POST | `/api/grants/applications/{application_id}/questions` | fundraising.write | Ask |
+| POST | `/api/grants/applications/{application_id}/reopen` | fundraising.write | Reopen |
+| POST | `/api/grants/applications/{application_id}/request-approval` | fundraising.write | Request Approval |
+| POST | `/api/grants/applications/{application_id}/requirements` | fundraising.write | Add Requirement |
+| DELETE | `/api/grants/applications/{application_id}/requirements/{requirement_id}` | fundraising.write | Remove Requirement |
+| PUT | `/api/grants/applications/{application_id}/requirements/{requirement_id}` | fundraising.write | Meet Requirement |
+| POST | `/api/grants/applications/{application_id}/submission` | fundraising.write | Record that a person submitted it. The platform never submits. |
+| GET | `/api/grants/found` | fundraising.read | Programmes found on funders' sites, best fit first. None is confirmed. |
+| POST | `/api/grants/found` | fundraising.write | Read a pasted programme page the way the weekly search does. |
+| POST | `/api/grants/found/{opportunity_id}/dismiss` | fundraising.write | Dismiss |
+| GET | `/api/grants/summary` | fundraising.read | Grant Summary |
 
 ## investors
 
@@ -172,6 +255,8 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 
 | Method | Path | Permission | Purpose |
 |---|---|---|---|
+| GET | `/api/public/data-room/{token}` | public | Room |
+| GET | `/api/public/data-room/{token}/{file_id}` | public | Room File |
 | GET | `/api/public/unsubscribe` | public | Ask before acting: mail scanners open every link in a message. |
 | POST | `/api/public/unsubscribe` | public | Unsubscribe |
 
@@ -185,10 +270,12 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | PATCH | `/api/sales/accounts/{account_id}` | sales.write | Change Account |
 | POST | `/api/sales/accounts/{account_id}/activities` | sales.write | Add Activity |
 | POST | `/api/sales/accounts/{account_id}/contacts` | sales.write | Add Contact |
+| POST | `/api/sales/accounts/{account_id}/research` | sales.write | Read the organisation's own website for published contacts and tenders. |
 | GET | `/api/sales/capabilities` | sales.read | List Capabilities |
 | POST | `/api/sales/capabilities` | sales.write | Add Capability |
 | POST | `/api/sales/capabilities/{capability_id}/verify` | sales.write | Verify Capability |
 | POST | `/api/sales/claims/{claim_id}/verify` | sales.write | Vouch for a claim. Only verified claims appear in anything customers see. |
+| POST | `/api/sales/contacts/confirm-basis` | sales.write | Confirm that these addresses are published for business enquiries. |
 | PATCH | `/api/sales/contacts/{contact_id}` | sales.write | Change Contact |
 | POST | `/api/sales/contacts/{contact_id}/replies` | sales.write | Log Reply |
 | PATCH | `/api/sales/documents/{document_id}` | sales.write | Change Document |
@@ -197,6 +284,8 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | POST | `/api/sales/documents/{document_id}/order` | sales.write | Record Order |
 | GET | `/api/sales/documents/{document_id}/pdf` | sales.read | Document Pdf |
 | POST | `/api/sales/documents/{document_id}/request-issue` | sales.write | Request Issue |
+| POST | `/api/sales/findings/{finding_id}/contact` | sales.write | Make a contact from an address the organisation publishes. |
+| POST | `/api/sales/findings/{finding_id}/dismiss` | sales.write | Dismiss Finding |
 | GET | `/api/sales/forecast` | sales.read | Forecast |
 | POST | `/api/sales/imports/accounts` | sales.write | Preview a CSV of accounts, or with ``commit`` create its valid rows. |
 | POST | `/api/sales/imports/{import_id}/undo` | sales.write | Undo Import |
@@ -212,7 +301,9 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | POST | `/api/sales/messages` | sales.write | Draft Message |
 | PATCH | `/api/sales/messages/{message_id}` | sales.write | Edit a draft. Any approval it had is withdrawn. |
 | POST | `/api/sales/messages/{message_id}/approve` | sales.approve | Approve Message |
+| POST | `/api/sales/messages/{message_id}/gmail-draft` | sales.approve | Put an approved message in Gmail's Drafts, to be sent by hand. |
 | POST | `/api/sales/messages/{message_id}/reserve-send` | sales.approve | Queue an approved message. The worker sends it if Gmail is connected. |
+| POST | `/api/sales/messages/{message_id}/settle` | sales.write | Say whether a draft, or a send nobody confirmed, really went out. |
 | GET | `/api/sales/opportunities` | sales.read | List Opportunities |
 | GET | `/api/sales/opportunities/{opportunity_id}` | sales.read | Get Opportunity |
 | PATCH | `/api/sales/opportunities/{opportunity_id}` | sales.write | Change Opportunity |
@@ -229,6 +320,8 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | PATCH | `/api/sales/requirements/{requirement_id}` | sales.write | Change Requirement |
 | GET | `/api/sales/segments` | sales.read | List Segments |
 | POST | `/api/sales/segments` | sales.write | Add Segment |
+| POST | `/api/sales/segments/starters` | sales.write | Add the ready-made industrial segments that are not there yet. |
+| PATCH | `/api/sales/segments/{segment_id}` | sales.write | Change Segment |
 | POST | `/api/sales/segments/{segment_id}/discover` | sales.write | Search the web for organisations in this segment. |
 | GET | `/api/sales/tenders` | sales.read | List Tenders |
 | POST | `/api/sales/tenders` | sales.write | Add Tender |
@@ -264,6 +357,14 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | GET | `/api/skills` | signed in | List available skills. |
 | GET | `/api/skills/graph` | signed in | Return the skill dependency graph. |
 | GET | `/api/skills/{name}` | signed in | Return one skill, including the instruction text handed to an agent. |
+
+## suppressions
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/api/suppressions` | signed in | List Suppressions |
+| POST | `/api/suppressions` | signed in | Never write to this address, domain, person or firm again. |
+| POST | `/api/suppressions/{suppression_id}/lift` | signed in | Allow contact again. Refused for someone who opted out themselves. |
 
 ## tasks
 

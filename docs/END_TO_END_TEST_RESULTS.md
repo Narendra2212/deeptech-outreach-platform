@@ -5,8 +5,10 @@ Run on 2026-12-23 in a development container: Python 3.11, PostgreSQL, ERPNext
 
 | Acceptance test (§30) | Result | Evidence |
 |---|---|---|
-| Fundraising: target to approved, queued message | Pass | `test_end_to_end.py` |
-| Grant: discovery to eligibility | Pass in part | `test_grants.py`. No application workflow |
+| Fundraising: investor, research, score, draft, approval, Gmail draft, reply, follow-up task, commitment, analytics | Pass, with a stand-in mailbox | `test_fundraising.py`, `ui_walkthrough.mjs` |
+| Campaign: approval, timed messages, reply stops the rest, results | Pass, with a stand-in mailbox | `test_campaigns.py`, `ui_walkthrough.mjs` |
+| Grant: page read, amount, eligibility, checklist, draft, submission, instalment, spending | Pass | `test_grants.py`, `ui_walkthrough.mjs` |
+| Lead generation: segment, search, website, contact, campaign | Pass, with stand-in search results | `test_leadgen.py` |
 | B2B: lead to purchase order | Pass | `test_sales.py`, `ui_walkthrough.mjs` |
 | ERP: order, shortage, purchase, receipt, bill, payment, delivery | Pass | `test_erpnext_live.py` |
 | Sales invoice | Refused as designed until GST is classified | `test_erpnext_live.py` |
@@ -30,6 +32,7 @@ Run on 2026-12-23 in a development container: Python 3.11, PostgreSQL, ERPNext
 | Markup in names is shown as text | Pass |
 | An outside professional sees only the items they review | Pass |
 | New evidence, a new rule or a new date withdraws an earlier review | Pass |
+| A data-room link shows only its own files, needs approval, expires and can be stopped | Pass |
 | An uploaded web page is only ever downloaded, never run | Pass |
 | Database dump and restore | Pass |
 | Customer and vendor isolation | Not applicable: no such accounts |

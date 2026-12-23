@@ -25,6 +25,7 @@ from src.dashboard.backend.routers.common import (
     Text,
     find,
     mailbox,
+    messages_out,
     out,
     page,
     patch_of,
@@ -902,7 +903,7 @@ async def _sales_message(session, message_id: int) -> OutreachMessage:
 async def list_messages(session: Session, limit: Limit = 100, offset: Offset = 0):
     query = select(OutreachMessage).where(OutreachMessage.sales_contact_id.is_not(None))
     total, rows = await page(session, query, [OutreachMessage.id.desc()], limit, offset)
-    return {"total": total, "items": [message_out(r) for r in rows]}
+    return {"total": total, "items": await messages_out(session, rows)}
 
 
 @router.post("/messages", status_code=201)

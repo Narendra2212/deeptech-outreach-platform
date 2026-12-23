@@ -17,10 +17,11 @@ from src.compliance.service import MAX_FILE, ComplianceError
 from src.core.approvals import ApprovalError
 from src.core.audit import json_safe
 from src.core.models import User
+from src.database.models import SendLedger
 from src.grants.applications import GrantError
 from src.integrations.gmail import GmailAuthError, GmailTransientError
 from src.investors.desk import InvalidTransitionError, InvestorError
-from src.outreach.sending import OutreachGuardError
+from src.outreach.sending import DRAFT_PROVIDER, OutreachGuardError
 from src.sales.enums import Confidence
 from src.sales.errors import SalesError
 from src.utils.site import SiteError
@@ -148,6 +149,28 @@ def search_provider():
             "Settings.",
         )
     return manager
+
+
+async def messages_out(session, rows) -> list[dict[str, Any]]:
+    """Messages, with how sending each one stands."""
+    ledger = {
+        entry.message_id: entry
+        for entry in await session.scalars(
+            select(SendLedger).where(SendLedger.message_id.in_([m.id for m in rows]))
+        )
+    }
+    shown = []
+    for message in rows:
+        entry = ledger.get(message.id)
+        shown.append(
+            out(
+                message,
+                dispatch=entry.dispatch_status.value if entry else None,
+                in_drafts=bool(entry) and entry.provider == DRAFT_PROVIDER,
+                problem=entry.error_detail if entry else None,
+            )
+        )
+    return shown
 
 
 def mailbox():

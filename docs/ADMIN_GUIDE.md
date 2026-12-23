@@ -33,6 +33,18 @@ rights but keep submit for the integration user, or they can bypass approvals.
 Tax on orders is posted to **GST To Be Classified**. Ask the accountant to set up
 the CGST, SGST and IGST accounts and split it. Sales invoices are refused until then.
 
+## Email and search
+
+1. Set `PUBLIC_BASE_URL`, or unsubscribe and data-room links will not work.
+2. Enter the Gmail credentials under Settings. `gmail.send` is enough to send. Add
+   `gmail.compose` for Gmail drafts and `gmail.readonly` for automatic replies.
+3. Enter one search provider's key. A search happens only when someone asks for it,
+   unless `LEAD_DISCOVERY_NIGHTLY` is `true`.
+4. Keep the worker and beat running: the worker sends, never the web server.
+
+Before the first campaign, check that the sending domain has SPF, DKIM and DMARC,
+and start with a small daily limit.
+
 ## Compliance
 
 Give the person who runs the register the *compliance* role, and an outside
@@ -54,4 +66,7 @@ from the Inbox. Their compliance items show *no owner* until you reassign them. 
 | `PUBLIC_BASE_URL` | Public address, needed for unsubscribe links |
 | `COMPANY_NAME` | Printed on quotations |
 | `COMPANY_TIMEZONE` | Decides when a deadline has passed. `Asia/Kolkata` unless set |
+| `OUTREACH_DAILY_LIMIT` | Most outreach emails in one day. 50 unless set |
+| `LEAD_DISCOVERY_NIGHTLY` | `true` searches every segment each night |
+| `COMPANY_COUNTRY`, `COMPANY_SECTORS`, `COMPANY_TRL` | Used to judge grants |
 | `ERP_COMPANY` | Only if ERPNext holds more than one company |

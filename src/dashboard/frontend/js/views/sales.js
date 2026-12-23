@@ -3,7 +3,10 @@
 import { api, date, dateTime, money } from '../api.js';
 import { toast } from '../app.js';
 import {
-  ask, button, can, download, facts, html, people, pill, reload, show, sourceLink, subtabs, table, words,
+  basisFields, clearable, EMAIL_HINT, importCsv, mayApprove, messageList, replyFields, sourceFields, timeline,
+} from '../outreach.js';
+import {
+  ask, button, can, download, facts, html, panel, people, pill, reload, show, sourceLink, subtabs, table, words,
 } from '../ui.js';
 
 const TABS = ['leads', 'accounts', 'opportunities', 'orders', 'messages', 'tenders', 'products', 'capabilities', 'segments'];
@@ -37,16 +40,6 @@ const form = (title, fields, method, path, label) =>
   ask(title, fields, (v) => change(method, path, v), label);
 
 const link = (kind, id, text) => html`<a href="#/sales/${kind}/${String(id)}">${text}</a>`;
-const panel = (title, body, action = '') =>
-  html`<div class="panel"><div class="panel-head"><h2>${title}</h2>${action}</div>${body}</div>`;
-
-const CONFIDENCE = ['unverified', 'low', 'medium', 'high'];
-const sourceFields = (v = {}) => [
-  { name: 'source_url', label: 'Source link', type: 'url', value: v.source_url },
-  { name: 'evidence', label: 'What the source says', type: 'textarea', value: v.evidence, hint: 'A link or a note is needed: how do we know this?' },
-  { name: 'last_verified_on', label: 'Last checked', type: 'date', value: v.last_verified_on },
-  { name: 'confidence', label: 'Confidence', options: CONFIDENCE, required: true, value: v.confidence ?? 'unverified' },
-];
 
 /* -- accounts -------------------------------------------------------------- */
 
@@ -84,59 +77,31 @@ async function renderAccounts(host, nav) {
   });
 }
 
-function importAccounts() {
-  const picker = document.createElement('input');
-  picker.type = 'file';
-  picker.accept = '.csv,text/csv';
-  picker.addEventListener('change', async () => {
-    try {
-      const file = picker.files[0];
-      const body = { filename: file.name, content: await file.text() };
-      const preview = await api.post(`${S}/imports/accounts`, body);
-      const problems = preview.rows.filter((r) => r.problem)
-        .map((r) => `Row ${r.row} ${r.name ?? ''}: ${r.problem}`);
-      const ignored = preview.ignored_columns.length ? `Columns ignored: ${preview.ignored_columns.join(', ')}\n` : '';
-      ask(`Import ${file.name}`, [{
-        name: 'report', label: `${preview.valid} of ${preview.rows.length} rows can be added`,
-        type: 'textarea', value: ignored + (problems.join('\n') || 'No problems found.'),
-      }], async () => {
-        const done = await api.post(`${S}/imports/accounts`, { ...body, commit: true });
-        reload();
-        if (done.import_id && !window.confirm(`Added ${done.created} accounts. Keep them?`)) {
-          const undone = await api.post(`${S}/imports/${done.import_id}/undo`);
-          toast(`${undone.archived} accounts archived`);
-          reload();
-        }
-      }, `Add ${preview.valid}`);
-    } catch (error) {
-      toast(error.message, 'bad');
-    }
-  });
-  picker.click();
-}
+const importAccounts = () => importCsv(`${S}/imports/accounts`, {}, (r) => `${r.created} accounts added`, async (done) => {
+  reload();
+  if (done.import_id && !window.confirm(`Added ${done.created} accounts. Keep them?`)) {
+    const undone = await api.post(`${S}/imports/${done.import_id}/undo`);
+    toast(`${undone.archived} accounts archived`);
+    reload();
+  }
+});
 
-const BASES = [
-  ['none', 'None recorded (cannot be written to)'],
-  ['published_business_contact', 'Published business contact'],
-  ['consent', 'Consent'],
-  ['existing_relationship', 'Existing relationship'],
-];
 const contactFields = (v = {}) => [
   { name: 'full_name', label: 'Name', required: true, value: v.full_name },
   { name: 'title', label: 'Job title', value: v.title },
   { name: 'buying_role', label: 'Part in the decision', required: true, value: v.buying_role ?? 'unknown', options: ['unknown', 'decision_maker', 'procurement', 'technical_evaluator', 'user', 'influencer', 'gatekeeper'] },
-  { name: 'email', label: 'Email', type: 'email', value: v.email, hint: 'Only an address you have been given or found published. Never a guess.' },
+  { name: 'email', label: 'Email', type: 'email', value: v.email, hint: EMAIL_HINT },
   { name: 'phone', label: 'Phone', value: v.phone },
   { name: 'linkedin_url', label: 'LinkedIn page', type: 'url', value: v.linkedin_url },
-  { name: 'lawful_basis', label: 'Basis for writing to them', required: true, value: v.lawful_basis ?? 'none', options: BASES },
-  { name: 'lawful_basis_note', label: 'How the basis arose', type: 'textarea', value: v.lawful_basis_note },
+  ...basisFields(v),
   ...sourceFields(v),
 ];
-const clearable = (fields) => fields.map((f) => ({ ...f, clear: !f.required }));
 
 async function renderAccount(host, nav, id) {
   const a = await api.get(`${S}/accounts/${id}`);
   const leadOptions = a.leads.map((l) => [l.id, l.title]);
+  const findings = a.findings.filter((f) => !f.is_dismissed);
+  const toConfirm = a.contacts.filter((c) => c.email && c.lawful_basis === 'none');
   show(host, html`${nav}
     ${panel(a.name, html`${facts([
       ['Type', words(a.kind)], ['Website', a.domain], ['Industry', a.industry],
@@ -153,7 +118,16 @@ async function renderAccount(host, nav, id) {
         ${c.email && leadOptions.length ? button('write', 'Write', { id: c.id }) : ''}
         ${c.linkedin_url && leadOptions.length ? button('linkedin', 'LinkedIn task', { id: c.id }) : ''}
         ${button('reply', 'Log reply', { id: c.id })}</div>`],
-    ], a.contacts), button('contact', 'Add person'))}
+    ], a.contacts), html`<div class="inline-actions">${toConfirm.length ? button('basis', 'Confirm basis for all') : ''}${button('contact', 'Add person')}</div>`)}
+    ${panel('Published on their website', html`
+      <p class="muted">${a.researched_at ? `Read ${dateTime(a.researched_at)}. ${a.research_note ?? ''}` : 'Not read yet.'}</p>
+      ${findings.length ? table([
+        ['Type', (f) => words(f.kind)],
+        ['Found', (f) => (/^https?:/.test(f.value) ? html`<a href="${f.value}" target="_blank" rel="noopener noreferrer">${f.value}</a>` : f.value)],
+        ['Where', (f) => html`<a href="${f.page_url}" target="_blank" rel="noopener noreferrer">page</a><div class="muted">${f.context}</div>`],
+        ['', (f) => html`<div class="inline-actions">${f.kind === 'email' ? (f.contact_id ? pill('contact added') : button('useEmail', 'Make a contact', { id: f.id })) : ''}
+          ${button('dismiss', 'Dismiss', { id: f.id })}</div>`],
+      ], findings) : ''}`, a.domain && can('sales.write') ? button('research', 'Read their website') : '')}
     ${panel('Leads', table([
       ['Lead', (l) => link('leads', l.id, l.title)], ['Stage', (l) => pill(l.stage)], ['Score', (l) => l.score, 'num'],
     ], a.leads), button('lead', 'Add lead'))}
@@ -163,9 +137,25 @@ async function renderAccount(host, nav, id) {
     ], a.opportunities)}${a.orders.length ? table([
       ['Purchase order', (o) => o.po_number], ['State', (o) => pill(o.state)], ['Amount', (o) => money(o.amount, o.currency), 'num'],
     ], a.orders) : ''}`)}
-    ${panel('Timeline', html`<ul class="plain">${a.activities.map((x) => html`<li>
-      <span class="muted">${dateTime(x.occurred_at)} · ${words(x.kind)} · ${x.actor}</span>
-      ${pill(x.reply_class)}<div class="pre">${x.summary}</div></li>`)}</ul>`, button('activity', 'Add note'))}`, {
+    ${panel('Timeline', timeline(a.activities), button('activity', 'Add note'))}`, {
+    research: async () => {
+      const r = await api.post(`${S}/accounts/${id}/research`);
+      toast(r.problem ?? `${r.pages.length} pages read, ${r.new} new findings`, r.problem ? 'bad' : 'ok');
+      reload();
+    },
+    useEmail: ({ id: fid }) => form('Make a contact', [
+      { name: 'full_name', label: 'Name', hint: 'Leave empty for a shared mailbox such as purchase@. Never work a name out from the address.' },
+      { name: 'title', label: 'Job title' },
+    ], 'post', `/findings/${fid}/contact`),
+    dismiss: ({ id: fid }) => change('post', `/findings/${fid}/dismiss`),
+    basis: () => ask('Published for business enquiries', [
+      { name: 'note', label: `Why these ${toConfirm.length} addresses may be written to`, type: 'textarea', required: true,
+        hint: 'Applies only to addresses whose source page is on the organisation\'s own website.' },
+    ], async (v) => {
+      const r = await api.post(`${S}/contacts/confirm-basis`, { ...v, contact_ids: toConfirm.map((c) => c.id) });
+      toast(`${r.confirmed} confirmed${r.refused.length ? `, ${r.refused.length} not on their own site` : ''}`, r.refused.length ? 'bad' : 'ok');
+      reload();
+    }),
     edit: () => form('Edit account', clearable(accountFields(a)), 'patch', `/accounts/${id}`),
     contact: ({ id: cid }) => {
       const c = a.contacts.find((x) => x.id === cid);
@@ -185,11 +175,7 @@ async function renderAccount(host, nav, id) {
       await api.post(`${S}/linkedin`, { ...v, contact_id: cid });
       toast('Task added. Send it by hand from your own account.');
     }, 'Add task'),
-    reply: ({ id: cid }) => form('Log a reply', [
-      { name: 'text', label: 'Paste the reply', type: 'textarea', required: true },
-      { name: 'lead_id', label: 'About', options: leadOptions, whole: true },
-      { name: 'reply_class', label: 'Meaning', hint: 'Leave empty to work it out from the text.', options: ['positive', 'question', 'not_now', 'negative', 'unsubscribe', 'out_of_office', 'bounce', 'wrong_person', 'unclear'] },
-    ], 'post', `/contacts/${cid}/replies`),
+    reply: ({ id: cid }) => form('Log a reply', replyFields('lead_id', leadOptions), 'post', `/contacts/${cid}/replies`),
     lead: () => ask('Add lead', leadFields(), async (v) => {
       const lead = await api.post(`${S}/leads`, { ...v, account_id: Number(id) });
       window.location.hash = `#/sales/leads/${lead.id}`;
@@ -430,26 +416,8 @@ async function renderOrders(host, nav) {
 
 async function renderMessages(host, nav) {
   const { items } = await api.get(`${S}/messages`, { limit: 200 });
-  const manager = can('sales.approve');
-  show(host, html`${nav}<p class="muted">Nothing is sent until a manager approves the exact text and queues it.
-      Editing withdraws the approval.</p>
-    ${items.length ? items.map((m) => panel(html`${m.subject} ${pill(m.state)}`, html`
-      <p class="muted">To ${m.recipient_address}, message ${String(m.sequence_step)}</p><pre class="output">${m.body_text}</pre>`,
-    html`<div class="inline-actions">
-      ${['draft', 'approved'].includes(m.state) ? button('edit', 'Edit', { id: m.id }) : ''}
-      ${m.state === 'draft' && manager ? button('approve', 'Approve', { id: m.id }, 'small primary') : ''}
-      ${m.state === 'approved' && manager ? button('queue', 'Queue to send', { id: m.id }, 'small primary') : ''}</div>`))
-      : html`<p class="empty">No messages. Open an account and choose Write beside a person.</p>`}`, {
-    edit: ({ id }) => {
-      const m = items.find((x) => x.id === id);
-      form('Edit message', [
-        { name: 'subject', label: 'Subject', required: true, value: m.subject },
-        { name: 'body_text', label: 'Text', type: 'textarea', required: true, value: m.body_text },
-      ], 'patch', `/messages/${id}`);
-    },
-    approve: ({ id }) => change('post', `/messages/${id}/approve`, undefined, 'Approved'),
-    queue: ({ id }) => change('post', `/messages/${id}/reserve-send`, undefined, 'Queued'),
-  });
+  const list = messageList(items, S, mayApprove('sales'), 'No messages. Open an account and choose Write beside a person.');
+  show(host, html`${nav}${list.markup}`, list.actions);
 }
 
 /* -- tenders ------------------------------------------------------------------------------ */
@@ -579,21 +547,34 @@ async function renderCapabilities(host, nav) {
 async function renderSegments(host, nav) {
   const { items } = await api.get(`${S}/segments`);
   const list = (text) => text.split(',').map((x) => x.trim()).filter(Boolean);
+  const fields = (v = {}) => [
+    { name: 'name', label: 'Name', required: true, value: v.name },
+    { name: 'application', label: 'What we would do for them', required: true, value: v.application },
+    { name: 'search_terms', label: 'Search terms, separated by commas', required: true, value: v.search_terms?.join(', ') },
+    { name: 'geographies', label: 'Places, separated by commas', required: true, value: v.geographies?.join(', ') },
+  ];
+  const tidy = (v) => ({ ...v, search_terms: list(v.search_terms), geographies: list(v.geographies) });
   show(host, html`${nav}${panel('Customer segments', table([
     ['Segment', (s) => html`${s.name}<div class="muted">${s.application}</div>`],
     ['Search for', (s) => s.search_terms.join(', ')], ['Where', (s) => s.geographies.join(', ')],
-    ['', (s) => button('find', 'Find companies', { id: s.id })],
-  ], items, 'Describe who might buy, for example cement plants in Gujarat.'), button('add', 'Add segment', {}, 'primary'))}`, {
-    add: () => ask('Add segment', [
-      { name: 'name', label: 'Name', required: true },
-      { name: 'application', label: 'What we would do for them', required: true },
-      { name: 'search_terms', label: 'Search terms, separated by commas', required: true },
-      { name: 'geographies', label: 'Places, separated by commas', required: true },
-    ], (v) => change('post', '/segments', { ...v, search_terms: list(v.search_terms), geographies: list(v.geographies) })),
+    ['Last search', (s) => s.last_searched_at && html`${dateTime(s.last_searched_at)}<div class="muted">${String(s.last_result?.found ?? 0)} found</div>`],
+    ['', (s) => html`<div class="inline-actions">${s.is_active ? button('find', 'Find companies', { id: s.id }) : pill('off')}
+      ${button('edit', 'Edit', { id: s.id })}${button('toggle', s.is_active ? 'Turn off' : 'Turn on', { id: s.id, is_active: !s.is_active })}</div>`],
+  ], items, 'Describe who might buy, or start from the ready-made list.'), html`<div class="inline-actions">
+    ${button('starters', 'Add ready-made segments')}${button('add', 'Add segment', {}, 'primary')}</div>`)}
+    <p class="hint">Each search covers the next few combinations of term and place. Companies arrive as unverified leads
+      with the page they came from. People are never invented: open a company and read its website.</p>`, {
+    add: () => ask('Add segment', fields(), (v) => change('post', '/segments', tidy(v))),
+    edit: ({ id }) => ask('Edit segment', fields(items.find((s) => s.id === id)), (v) => change('patch', `/segments/${id}`, tidy(v))),
+    toggle: ({ id, is_active }) => change('patch', `/segments/${id}`, { is_active }),
+    starters: () => ask('Add ready-made segments', [
+      { name: 'geographies', label: 'Places, separated by commas', required: true, value: 'India' },
+    ], (v) => change('post', '/segments/starters', { geographies: list(v.geographies) })),
     find: async ({ id }) => {
       const r = await api.post(`${S}/segments/${id}/discover`);
       toast(`${r.created.length} companies added as unverified leads. ${r.errors.length ? `${r.errors.length} searches failed.` : ''}`,
         r.errors.length ? 'bad' : 'ok');
+      reload();
     },
   });
 }

@@ -25,6 +25,59 @@ with a *Done when* line needs evidence to complete. You cannot approve your own 
 7. **Orders › Mark confirmed**, then **Send to ERPNext**. After the order is
    submitted there, **Check stock** drafts a purchase request for what is missing.
 
+## Finding customers
+
+1. **Sales › Segments › Add ready-made segments**, or describe your own. **Find
+   companies** searches the next few combinations of term and place. Results
+   arrive as unverified leads with the page they came from.
+2. Open a company and choose **Read their website**. It lists published
+   addresses, tender pages and vendor registration pages.
+3. **Make a contact** from an address. Leave the name empty for a shared mailbox.
+4. **Confirm basis for all** once you are satisfied the addresses are published
+   for business enquiries. Only addresses found on the company's own site qualify.
+
+## Email campaigns
+
+1. **Campaigns › New campaign**, for customers or for investors. **Edit** the text.
+   `{{organisation}}` and the other listed fields are filled in for each person.
+2. **Add people.** Those who cannot be written to are listed with the reason.
+   **Suggest** proposes a sentence for `{{note}}` from your own records.
+3. **Request approval.** The approver sees every message to every person. Any
+   change afterwards needs a new approval.
+4. **Start.** Messages go out in working hours, within the daily limits. A reply,
+   bounce or opt-out stops the rest for that person. A positive reply becomes a task.
+5. If a message shows **Sending unclear**, look in Gmail's Sent folder and answer
+   **Did it go out?** It is never sent again by itself.
+
+**Do not contact** applies to every message, single ones included.
+
+## Raising money
+
+1. **Fundraising › Add round**, with your sectors, then **Mark active**.
+2. **Find investors**, import a CSV, or add them. **Read their website** collects
+   facts; mark each **Correct** or **Wrong**. Then **Score all**.
+3. Open an investor in the round. That page is the brief for a meeting: facts,
+   people, introductions, meetings, requests and what is missing.
+4. **Write** beside a person. An approver approves the text and either queues it
+   or puts it in Gmail drafts.
+5. **Record outcome** after a meeting. The next step becomes your task.
+6. **Add commitment**. *Signed* needs the agreement and *Money received* the bank
+   reference. Only signed amounts count towards the round.
+
+**Data room.** An approver clears a file for investors. **Share files** makes a link
+for one named person, which a second person approves. The link is shown once.
+
+## Grants
+
+1. **Found** lists programmes with their fit. **Read a page** adds one from pasted text.
+   Check amounts and dates on the official page.
+2. **Apply**, then **Show** how each condition is met, set the budget and write the
+   text. The page lists what is missing before approval.
+3. After approval, submit on the funder's portal yourself and **Record submission**
+   with the acknowledgement.
+4. After an award, add milestones, record money received, and charge each purchase
+   invoice to a budget category.
+
 ## Writing to someone
 
 Open the account and choose **Write** beside the person. A manager approves the

@@ -12,8 +12,8 @@ import sys
 
 from sqlalchemy import Enum as SQLEnum
 
-from src.database.connection import Base
 import src.database.models  # noqa: F401  (registers the tables)
+from src.database.connection import Base
 
 
 def render_type(col) -> str:

@@ -35,9 +35,9 @@ export const words = (value) => String(value ?? '').replaceAll('_', ' ');
 export const can = (permission) => state.me?.permissions.includes(permission) ?? false;
 
 const TONES = {
-  bad: ['expired', 'lost', 'rejected', 'declined', 'cancelled', 'overdue', 'no_bid', 'not_awarded', 'no', 'unverified', 'blocked'],
-  warn: ['due_soon', 'renewal_due', 'pending', 'pending_approval', 'nurture', 'undetermined', 'unknown', 'reserved', 'draft', 'review', 'low'],
-  ok: ['reviewed', 'applies', 'won', 'issued', 'accepted', 'approved', 'executed', 'completed', 'can_bid', 'yes', 'awarded', 'sent', 'qualified', 'engaged', 'confirmed', 'high', 'converted'],
+  bad: ['expired', 'lost', 'rejected', 'declined', 'cancelled', 'overdue', 'no_bid', 'not_awarded', 'no', 'unverified', 'blocked', 'withdrawn', 'passed', 'negative', 'bounce', 'unsubscribe', 'critical'],
+  warn: ['due_soon', 'renewal_due', 'pending', 'paused', 'soft_circled', 'verbal', 'preparing', 'clarification', 'in_gmail_drafts', 'sending_unclear', 'queued', 'pending_approval', 'nurture', 'undetermined', 'unknown', 'reserved', 'draft', 'review', 'low'],
+  ok: ['reviewed', 'applies', 'won', 'issued', 'accepted', 'approved', 'executed', 'completed', 'can_bid', 'yes', 'awarded', 'sent', 'qualified', 'engaged', 'confirmed', 'high', 'converted', 'active', 'replied', 'positive', 'signed', 'wired', 'committed', 'investors', 'verified'],
 };
 
 export function pill(value) {
@@ -62,6 +62,9 @@ export const button = (action, label, data = {}, cls = 'small') =>
   html`<button type="button" class="${cls}" data-action="${action}" data-args="${JSON.stringify(
     data,
   )}">${label}</button>`;
+
+export const panel = (title, body, action = '') =>
+  html`<div class="panel"><div class="panel-head"><h2>${title}</h2>${action}</div>${body}</div>`;
 
 export const facts = (pairs) => html`<dl class="facts">${pairs
   .filter(([, value]) => value !== null && value !== undefined && value !== '')
@@ -93,7 +96,10 @@ function field({ name, label, type = 'text', value, options, required, hint, ste
   const id = `f-${name}`;
   const attrs = raw(required ? 'required' : '');
   let input;
-  if (options) {
+  if (type === 'checks') {
+    input = html`${options.map(([key, text]) => html`<label class="check"><input type="checkbox"
+      name="${name}" value="${key}"> ${text}</label>`)}`;
+  } else if (options) {
     input = html`<select id="${id}" name="${name}" ${attrs}>
       ${required && value !== undefined && value !== null
         ? '' : html`<option value="">${required ? 'Choose…' : '—'}</option>`}
@@ -131,8 +137,11 @@ export function ask(title, fields, save, submitLabel = 'Save') {
     event.preventDefault();
     const values = {};
     for (const f of fields) {
-      const input = form.elements[f.name];
-      if (f.type === 'checkbox') values[f.name] = input.checked;
+      // Not `form.elements[name]`: there a field called "item" finds a method.
+      const input = form.querySelector(`[name="${f.name}"]`);
+      if (f.type === 'checks') {
+        values[f.name] = [...form.querySelectorAll(`[name="${f.name}"]:checked`)].map((n) => Number(n.value));
+      } else if (f.type === 'checkbox') values[f.name] = input.checked;
       else if (f.type === 'file') [values[f.name]] = input.files;
       else if (input.value !== '') {
         // Money stays a string. Only ids and whole numbers become numbers.

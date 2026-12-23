@@ -3,7 +3,7 @@
 import { api, dateTime } from '../api.js';
 import { state, toast } from '../app.js';
 import {
-  ask, button, can, download, facts, html, pill, reload, show, sourceLink, subtabs, table, words,
+  ask, button, can, download, facts, html, panel, pill, reload, show, sourceLink, subtabs, table, words,
 } from '../ui.js';
 
 const C = '/api/compliance';
@@ -17,8 +17,6 @@ export async function renderCompliance(host, [tab = 'register', id] = []) {
   else await renderRegister(host, nav);
 }
 
-const panel = (title, body, action = '') =>
-  html`<div class="panel"><div class="panel-head"><h2>${title}</h2>${action}</div>${body}</div>`;
 
 const itemFields = (people, v = {}) => [
   { name: 'requirement', label: 'Requirement', required: true, value: v.requirement },

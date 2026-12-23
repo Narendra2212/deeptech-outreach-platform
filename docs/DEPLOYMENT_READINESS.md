@@ -309,7 +309,7 @@ there is indistinguishable from success.
    provider adapter.
 5. Load Aerora's real financials and cap table through `src/imports/`, with a
    dry run first, then approve the periods deliberately.
-6. Enter the four Gmail OAuth values in Settings, with a send-only scope.
+6. Enter the four Gmail OAuth values in Settings, with the `gmail.send` scope, plus the two in ADMIN_GUIDE.md if wanted.
    Dispatch **one** test message to an internal address and confirm the ledger
    records `SENT`.
 7. Add log aggregation, error tracking and the ambiguous-send alert.

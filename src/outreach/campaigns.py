@@ -526,14 +526,16 @@ class Campaigns:
         """Each person, their messages, and anything that stops them being sent."""
         self.require(campaign.audience, "read")
         side = self.side(campaign.audience)
-        stored: dict[int, list[OutreachMessage]] = {}
-        for message in await self.session.scalars(
-            select(OutreachMessage)
+        stored: dict[int, list[tuple[OutreachMessage, SendLedger | None]]] = {}
+        rows = await self.session.execute(
+            select(OutreachMessage, SendLedger)
             .join(CampaignRecipient, CampaignRecipient.id == OutreachMessage.campaign_recipient_id)
+            .outerjoin(SendLedger, SendLedger.message_id == OutreachMessage.id)
             .where(CampaignRecipient.campaign_id == campaign.id)
             .order_by(OutreachMessage.campaign_position)
-        ):
-            stored.setdefault(message.campaign_recipient_id, []).append(message)
+        )
+        for message, entry in rows:
+            stored.setdefault(message.campaign_recipient_id, []).append((message, entry))
         shown = []
         for recipient in await self.recipients(campaign):
             person, about, organisation = await self.who(recipient)
@@ -547,12 +549,14 @@ class Campaigns:
             else:
                 messages = [
                     {
+                        "id": m.id,
                         "position": m.campaign_position,
                         "subject": m.subject,
                         "body": m.body_text,
                         "state": m.state.value,
+                        "dispatch": entry.dispatch_status.value if entry else None,
                     }
-                    for m in stored.get(recipient.id, [])
+                    for m, entry in stored.get(recipient.id, [])
                 ]
             shown.append(
                 {

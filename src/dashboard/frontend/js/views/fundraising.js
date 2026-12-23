@@ -1,347 +1,390 @@
-/* Fundraising: rounds, pipeline and outreach approval. */
+/* Fundraising: rounds, investors, messages and the data room. */
 
-import { api, escapeHtml, money, operator } from '../api.js';
-import { featureNote, featureReady, toast } from '../app.js';
+import { api, dateTime, money } from '../api.js';
+import { toast } from '../app.js';
+import {
+  basisFields, clearable, EMAIL_HINT, importCsv, mayApprove, messageList, replyFields, sourceFields, timeline,
+} from '../outreach.js';
+import {
+  ask, button, can, download, facts, html, panel, pill, reload, show, sourceLink, subtabs, table, words,
+} from '../ui.js';
 
-const STAGES = [
-  'research', 'qualified', 'intro_requested', 'ready_to_contact', 'contacted',
-  'meeting', 'diligence', 'partner_meeting', 'term_sheet', 'passed', 'committed',
+const F = '/api/fundraising';
+const TABS = ['rounds', 'investors', 'messages', 'data_room'];
+const STAGES = ['research', 'qualified', 'intro_requested', 'ready_to_contact', 'contacted', 'meeting', 'diligence', 'partner_meeting', 'term_sheet', 'committed'];
+const FUNDING = ['pre_seed', 'seed', 'series_a', 'series_b', 'series_c', 'growth', 'late_stage'];
+
+export async function renderFundraising(host, [tab = 'rounds', id] = []) {
+  const nav = html`<h1>Fundraising</h1>${subtabs('fundraising', TABS, tab === 'targets' ? 'rounds' : tab)}`;
+  const screens = {
+    rounds: id ? renderRound : renderRounds,
+    investors: id ? renderFirm : renderFirms,
+    targets: renderTarget,
+    messages: renderMessages,
+    data_room: renderDataRoom,
+  };
+  await (screens[tab] ?? renderRounds)(host, nav, id);
+}
+
+async function change(method, path, body, done) {
+  const result = await api[method](`${F}${path}`, body);
+  if (done) toast(done);
+  reload();
+  return result;
+}
+const form = (title, fields, method, path, label) => ask(title, fields, (v) => change(method, path, v), label);
+const link = (kind, id, text) => html`<a href="#/fundraising/${kind}/${String(id)}">${text}</a>`;
+const list = (text) => (text ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+const day = (value) => value?.slice(0, 10);
+
+/* -- rounds --------------------------------------------------------------------- */
+
+const roundFields = (r = {}) => [
+  { name: 'name', label: 'Name', required: true, value: r.name },
+  { name: 'stage', label: 'Stage', required: true, options: FUNDING, value: r.stage ?? 'seed' },
+  { name: 'target_amount', label: 'Amount being raised', value: r.target_amount },
+  { name: 'minimum_check', label: 'Smallest investment we would take', value: r.minimum_check },
+  { name: 'maximum_check', label: 'Largest', value: r.maximum_check },
+  { name: 'sectors', label: 'Our sectors, separated by commas', value: r.sectors?.join(', '), hint: 'Used to find and score investors, for example robotics, drones.' },
+  { name: 'country', label: 'Country', value: r.country ?? 'India' },
+  { name: 'thesis', label: 'What the money is for', type: 'textarea', value: r.thesis },
+];
+const roundValues = (v) => ({ ...v, sectors: list(v.sectors) });
+
+async function renderRounds(host, nav) {
+  const { items } = await api.get(`${F}/rounds`);
+  show(host, html`${nav}${panel('Rounds', table([
+    ['Round', (r) => link('rounds', r.id, r.name)], ['Stage', (r) => words(r.stage)], ['State', (r) => pill(r.status)],
+    ['Raising', (r) => r.target_amount && money(r.target_amount, r.currency), 'num'],
+    ['Opened', (r) => r.opened_on], ['Closed', (r) => r.closed_on],
+  ], items, 'No rounds yet.'), can('fundraising.write') ? button('add', 'Add round', {}, 'primary') : '')}`, {
+    add: () => ask('Add round', roundFields(), async (v) => {
+      const made = await api.post(`${F}/rounds`, roundValues(v));
+      window.location.hash = `#/fundraising/rounds/${made.id}`;
+    }),
+  });
+}
+
+const ROUND_MOVES = { planning: ['active', 'closed'], active: ['paused', 'closed'], paused: ['active', 'closed'], closed: [] };
+
+async function renderRound(host, nav, id) {
+  const [r, p, targets, commitments] = await Promise.all([
+    api.get(`${F}/rounds/${id}`), api.get(`${F}/rounds/${id}/progress`),
+    api.get(`${F}/rounds/${id}/targets`), api.get(`${F}/rounds/${id}/commitments`),
+  ]);
+  const writer = can('fundraising.write');
+  const cash = (v) => v && money(v, r.currency);
+  const names = targets.items.map((t) => [t.id, t.name]);
+  const a = p.analytics;
+  show(host, html`${nav}
+    ${panel(html`${r.name} ${pill(r.status)}`, facts([
+      ['Stage', words(r.stage)], ['Raising', cash(r.target_amount)], ['Investment size', [cash(r.minimum_check), cash(r.maximum_check)].filter(Boolean).join(' to ')],
+      ['Sectors', r.sectors?.join(', ')], ['Country', r.country], ['What it is for', r.thesis],
+    ]), writer ? html`<div class="inline-actions">${button('edit', 'Edit')}
+      ${ROUND_MOVES[r.status].map((s) => button('move', `Mark ${s}`, { status: s }, s === 'active' ? 'small primary' : 'small'))}</div>` : '')}
+    <div class="grid cols-3">${[
+      ['Signed', cash(p.hard_committed), p.hard_pct ? `${(Number(p.hard_pct) * 100).toFixed(1)}% of the round` : 'counts towards the round'],
+      ['Received', cash(p.received), 'with a bank reference'],
+      ['Interested, not signed', cash(p.soft_committed), 'does not count'],
+      ['Investors', String(p.total_targets), `${p.active_targets} active, ${p.passed} passed`],
+      ['Written to', String(a.written_to), `${a.answered} answered`],
+      ['Days to a meeting', a.median_days_to_meeting === null ? '—' : String(a.median_days_to_meeting), 'median, from first contact'],
+    ].map(([label, value, sub]) => html`<div class="metric"><div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub}</div></div>`)}</div>
+    <div class="spaced"></div>
+    ${panel('Investors in this round', table([
+      ['Investor', (t) => link('targets', t.id, t.name)], ['Stage', (t) => pill(t.stage)],
+      ['Fit', (t) => t.fit_score !== null && String(t.fit_score), 'num'], ['Next step', (t) => day(t.next_action_at)], ['Note', (t) => t.owner_note],
+    ], targets.items, 'None yet. Find investors, import a list, or add one from Investors.'), writer ? html`<div class="inline-actions">
+      ${button('find', 'Find investors')}${button('import', 'Import CSV')}${button('rank', 'Score all')}
+      ${button('addTarget', 'Add investor', {}, 'primary')}</div>` : '')}
+    ${panel('How far they got', table([
+      ['Reached', (s) => words(s.stage)], ['Investors', (s) => String(s.reached), 'num'],
+    ], funnel(a.funnel)))}
+    ${a.passed_reasons.length ? panel('Why investors passed', html`<ul class="plain">${a.passed_reasons.map((x) => html`<li>${x}</li>`)}</ul>`) : ''}
+    ${panel('Commitments', table([
+      ['Investor', (c) => c.investor_name], ['Amount', (c) => money(c.amount, c.currency), 'num'], ['State', (c) => pill(c.status)],
+      ['Proof', (c) => [c.agreement, c.bank_reference].filter(Boolean).join('; ')],
+      ['', (c) => writer && html`<div class="inline-actions">
+        ${['soft_circled', 'verbal'].includes(c.status) ? button('commit', 'Signed', { id: c.id, status: 'signed' }, 'small primary') : ''}
+        ${c.status === 'signed' ? button('commit', 'Money received', { id: c.id, status: 'wired' }, 'small primary') : ''}
+        ${['wired', 'withdrawn'].includes(c.status) ? '' : button('commit', 'Withdrawn', { id: c.id, status: 'withdrawn' })}</div>`],
+    ], commitments.items, 'None yet.'), writer && r.status !== 'closed' ? button('addCommitment', 'Add commitment') : '')}`, {
+    edit: () => ask('Edit round', clearable(roundFields(r)).map((f) => (f.name === 'sectors' ? { ...f, clear: false } : f)),
+      (v) => change('patch', `/rounds/${id}`, roundValues(v))),
+    move: ({ status }) => (status === 'closed'
+      ? ask('Close this round', [{ name: 'reason', label: 'How it ended', required: true }], (v) => change('post', `/rounds/${id}/status`, { ...v, status }))
+      : change('post', `/rounds/${id}/status`, { status })),
+    find: async () => {
+      const f = await api.post(`${F}/rounds/${id}/discover`);
+      toast(`${f.created.length} firms added, unverified. ${f.errors.length ? `${f.errors.length} searches failed.` : ''}`, f.errors.length ? 'bad' : 'ok');
+      reload();
+    },
+    rank: async () => {
+      const { scored } = await api.post(`${F}/rounds/${id}/rank`);
+      toast(`${scored} scored`);
+      reload();
+    },
+    import: () => importInvestors({ round_id: Number(id) }),
+    addTarget: async () => {
+      const { items } = await api.get(`${F}/investors`, { limit: 500 });
+      const held = new Set(targets.items.map((t) => t.firm_id));
+      const free = items.filter((f) => !held.has(f.id));
+      if (!free.length) {
+        window.location.hash = '#/fundraising/investors';
+        toast('Add the investor here first');
+        return;
+      }
+      form('Add investor to the round', [
+        { name: 'firm_id', label: 'Investor', required: true, whole: true, options: free.map((f) => [f.id, f.name]) },
+        { name: 'owner_note', label: 'Note' },
+      ], 'post', `/rounds/${id}/targets`);
+    },
+    addCommitment: () => form('Add commitment', [
+      { name: 'investor_name', label: 'Investor', required: true }, { name: 'amount', label: 'Amount', required: true },
+      { name: 'target_id', label: 'In the pipeline as', options: names, whole: true },
+      { name: 'is_verbal', label: 'They have agreed verbally', type: 'checkbox' }, { name: 'note', label: 'Note' },
+    ], 'post', `/rounds/${id}/commitments`),
+    commit: ({ id: cid, status }) => ask(`Mark ${words(status)}`, [
+      { name: 'evidence', required: true, label: { signed: 'Where the signed agreement is filed', wired: 'Bank reference', withdrawn: 'Reason' }[status] },
+      ...(status === 'signed' ? [{ name: 'amount', label: 'Amount signed, if different' }] : []),
+    ], (v) => change('post', `/commitments/${cid}/status`, { ...v, status })),
+  });
+}
+
+const funnel = (counts) => (Array.isArray(counts) ? counts : Object.entries(counts).map(([stage, reached]) => ({ stage, reached })));
+
+const importInvestors = (extra) => importCsv(`${F}/investors/imports`, extra, (d) => `${d.firms} firms and ${d.people} people added`);
+
+/* -- investors ------------------------------------------------------------------------ */
+
+const firmFields = (f = {}) => [
+  { name: 'name', label: 'Name', required: true, value: f.name },
+  { name: 'investor_type', label: 'Type', required: true, value: f.investor_type ?? 'vc', options: ['vc', 'corporate_vc', 'angel', 'angel_network', 'family_office', 'accelerator', 'government_fund', 'private_equity', 'unknown'] },
+  { name: 'website', label: 'Website', value: f.website }, { name: 'headquarters', label: 'Based in', value: f.headquarters },
+  { name: 'description', label: 'Notes', type: 'textarea', value: f.description }, ...sourceFields(f),
 ];
 
-export async function renderFundraising(host) {
-  const rounds = await api.get('/api/fundraising/rounds');
-  const items = rounds.items ?? [];
-
-  const selectedId =
-    sessionStorage.getItem('aerora.roundId') ??
-    (items.length ? String(items[0].id) : '');
-
-  let progress = null;
-  let targets = { items: [] };
-  if (selectedId) {
-    [progress, targets] = await Promise.all([
-      api.get(`/api/fundraising/rounds/${selectedId}/progress`).catch(() => null),
-      api.get(`/api/fundraising/rounds/${selectedId}/targets`).catch(() => ({ items: [] })),
-    ]);
-  }
-
-  host.innerHTML = `
-    <h1>Fundraising</h1>
-    <p class="muted">
-      Pipeline, round progress and outreach. Soft circles and signed
-      commitments are reported separately.
-    </p>
-
-    ${roundSelector(items, selectedId)}
-    ${items.length ? '' : newRoundPanel()}
-    ${progress ? progressPanel(progress) : ''}
-    ${selectedId ? pipelinePanel(targets) : ''}
-    ${selectedId ? messagesPanel() : ''}
-  `;
-
-  wire(host, selectedId);
+async function renderFirms(host, nav) {
+  const { items, total } = await api.get(`${F}/investors`, { limit: 500 });
+  show(host, html`${nav}${panel(`Investors (${total})`, table([
+    ['Name', (f) => link('investors', f.id, f.name)], ['Type', (f) => words(f.investor_type)], ['Based in', (f) => f.headquarters],
+    ['Confidence', (f) => pill(f.confidence)], ['', sourceLink],
+  ], items, 'No investors yet.'), can('fundraising.write') ? html`<div class="inline-actions">${button('import', 'Import CSV')}
+    ${button('add', 'Add investor', {}, 'primary')}</div>` : '')}
+    <p class="hint">An import needs a "firm" column. It can also have person, title, email, website, type, headquarters,
+      sectors, stages, geographies, cheque_min, cheque_max, thesis, portfolio, linkedin, source_url and evidence.</p>`, {
+    import: () => importInvestors({}),
+    add: () => ask('Add investor', [...firmFields(), { name: 'allow_similar', label: 'Add even if a similar name exists', type: 'checkbox' }], async (v) => {
+      const made = await api.post(`${F}/investors`, v);
+      window.location.hash = `#/fundraising/investors/${made.id}`;
+    }),
+  });
 }
 
-function roundSelector(items, selectedId) {
-  if (!items.length) return '';
-  return `
-    <div class="panel">
-      <div class="row">
-        <div class="field" style="margin:0; flex:1 1 280px">
-          <label for="round">Round</label>
-          <select id="round">
-            ${items
-              .map(
-                (r) =>
-                  `<option value="${r.id}" ${
-                    String(r.id) === selectedId ? 'selected' : ''
-                  }>${escapeHtml(r.name)} — ${escapeHtml(r.stage)} (${escapeHtml(
-                    r.status,
-                  )})</option>`,
-              )
-              .join('')}
-          </select>
-        </div>
-      </div>
-    </div>`;
+const personFields = (p = {}) => [
+  { name: 'full_name', label: 'Name', required: true, value: p.full_name }, { name: 'title', label: 'Job title', value: p.title },
+  { name: 'city', label: 'City', value: p.city },
+  { name: 'work_email', label: 'Work email', type: 'email', value: p.work_email, hint: EMAIL_HINT },
+  { name: 'linkedin_url', label: 'LinkedIn page', type: 'url', value: p.linkedin_url },
+  ...basisFields(p), ...sourceFields(p).filter((f) => f.name !== 'confidence'),
+];
+
+const FACTS = [['sectors', 'Sectors'], ['stages', 'Stages'], ['geographies', 'Places'], ['cheque_min', 'Smallest investment'], ['cheque_max', 'Largest investment'], ['portfolio', 'Companies they own part of'], ['thesis', 'What they say they look for']];
+const factText = (f) => (Array.isArray(f.value) ? f.value.map(words).join(', ') : f.value);
+const factTable = (known, writer) => table([
+  ['Fact', (f) => Object.fromEntries(FACTS)[f.field] ?? words(f.field)], ['Value', factText],
+  ['Checked', (f) => pill(f.is_verified ? 'verified' : 'unverified')],
+  ['Source', (f) => html`${sourceLink(f)}<div class="muted">${f.excerpt}</div>`],
+  ['', (f) => writer && !f.is_verified && html`<div class="inline-actions">${button('judge', 'Correct', { id: f.id, verified: true })}${button('judge', 'Wrong', { id: f.id, verified: false })}</div>`],
+], known, 'Nothing recorded about what they invest in.');
+const judge = ({ id, verified }) => change('post', `/facts/${id}/judge`, { verified });
+
+const peopleTable = (people, buttons) => table([
+  ['Name', (p) => html`${p.full_name}<div class="muted">${p.title}</div>`],
+  ['Email', (p) => html`${p.work_email} ${p.email_invalid_at ? pill('bounced') : ''}`],
+  ['Basis', (p) => words(p.lawful_basis)], ['', buttons],
+], people, 'Nobody recorded.');
+
+async function renderFirm(host, nav, id) {
+  const f = await api.get(`${F}/investors/${id}`);
+  const writer = can('fundraising.write');
+  show(host, html`${nav}
+    ${panel(f.name, facts([
+      ['Type', words(f.investor_type)], ['Website', f.website], ['Based in', f.headquarters], ['Confidence', pill(f.confidence)],
+      ['Last checked', f.last_verified_on], ['Source', sourceLink(f)], ['Evidence', f.evidence], ['Notes', f.description],
+    ]), writer ? html`<div class="inline-actions">${f.website ? button('research', 'Read their website') : ''}${button('edit', 'Edit')}</div>` : '')}
+    ${panel('What they invest in', factTable(f.facts, writer), writer ? button('fact', 'Add fact') : '')}
+    ${panel('People', peopleTable(f.people, (p) => writer && button('person', 'Edit', { id: p.id })), writer ? button('person', 'Add person') : '')}
+    ${panel('Rounds', table([['Round', (t) => link('targets', t.id, t.round_name)], ['Stage', (t) => pill(t.stage)], ['Fit', (t) => t.fit_score !== null && String(t.fit_score), 'num']], f.targets, 'Not in a round.'))}
+    ${panel('Timeline', timeline(f.timeline))}`, {
+    judge,
+    research: async () => {
+      const r = await api.post(`${F}/investors/${id}/research`);
+      toast(`${r.pages.length} pages read. ${r.facts_added.length} facts to check, ${r.emails.length} addresses found.`);
+      reload();
+    },
+    edit: () => form('Edit investor', clearable(firmFields(f)), 'patch', `/investors/${id}`),
+    fact: () => form('Add fact', [
+      { name: 'field', label: 'Fact', required: true, options: FACTS },
+      { name: 'value', label: 'Value', required: true, hint: 'Separate several with commas. Stages are written like seed, series a.' },
+      { name: 'source_url', label: 'Source link', type: 'url', required: true }, { name: 'excerpt', label: 'What the source says' },
+    ], 'post', `/investors/${id}/facts`),
+    person: ({ id: pid }) => {
+      const p = f.people.find((x) => x.id === pid);
+      form(p ? 'Edit person' : 'Add person', p ? clearable(personFields(p)) : personFields(), p ? 'patch' : 'post', p ? `/people/${pid}` : `/investors/${id}/people`);
+    },
+  });
 }
 
-function newRoundPanel() {
-  return `
-    <div class="panel">
-      <h2 style="margin-top:0">No rounds yet</h2>
-      <p class="muted">Create one to start building a pipeline.</p>
-      <form id="new-round">
-        <div class="row">
-          <div class="field" style="flex:1 1 220px">
-            <label for="nr-name">Name</label>
-            <input id="nr-name" placeholder="Seed 2027" required />
-          </div>
-          <div class="field">
-            <label for="nr-stage">Stage</label>
-            <select id="nr-stage">
-              <option value="pre_seed">pre-seed</option>
-              <option value="seed" selected>seed</option>
-              <option value="series_a">series A</option>
-            </select>
-          </div>
-          <div class="field" style="flex:1 1 160px">
-            <label for="nr-target">Target amount</label>
-            <input id="nr-target" placeholder="50000000" inputmode="decimal" />
-          </div>
-          <div class="field" style="flex:1 1 140px">
-            <label for="nr-min">Min cheque</label>
-            <input id="nr-min" placeholder="2000000" inputmode="decimal" />
-          </div>
-          <div class="field" style="flex:1 1 140px">
-            <label for="nr-max">Max cheque</label>
-            <input id="nr-max" placeholder="15000000" inputmode="decimal" />
-          </div>
-          <button type="submit" class="primary">Create round</button>
-        </div>
-      </form>
-    </div>`;
+/* -- one investor in one round ----------------------------------------------------------- */
+
+async function renderTarget(host, nav, id) {
+  const b = await api.get(`${F}/targets/${id}`);
+  const { target: t, firm } = b;
+  const writer = can('fundraising.write') && !t.is_terminal;
+  const next = STAGES[STAGES.indexOf(t.stage) + 1];
+  const name = firm?.name ?? b.people[0]?.full_name ?? 'Investor';
+  const url = `/targets/${id}`;
+  const utc = (v) => new Date(v).toISOString();
+  show(host, html`${nav}
+    ${panel(html`${name} ${pill(t.stage)}`, html`${facts([
+      ['Round', link('rounds', t.round_id, b.round.name)], ['Investor', firm && link('investors', firm.id, firm.name)],
+      ['Fit', t.fit_score !== null && String(t.fit_score)], ['Next step', day(t.next_action_at)], ['Note', t.owner_note],
+    ])}${t.fit_rationale ? html`<p class="pre muted">${t.fit_rationale}</p>` : ''}
+    ${b.gaps.length ? html`<h3>Missing</h3><ul class="gaps">${b.gaps.map((g) => html`<li>${g}</li>`)}</ul>` : ''}`,
+    writer ? html`<div class="inline-actions">${button('score', 'Score fit')}
+      ${next && next !== 'committed' ? button('move', `Mark ${words(next)}`, { to_stage: next }, 'small primary') : ''}
+      ${button('jump', 'Other stage')}${button('passed', 'Passed')}</div>` : '')}
+    ${panel('What they invest in', factTable(b.facts, writer))}
+    ${panel('People', peopleTable(b.people, (p) => writer && html`<div class="inline-actions">
+      ${p.work_email ? button('write', 'Write', { id: p.id }) : ''}${button('reply', 'Log reply', { id: p.id })}</div>`),
+    firm ? link('investors', firm.id, 'Edit people') : '')}
+    ${panel('Introductions', table([
+      ['Through', (i) => html`${i.connector_name}<div class="muted">${i.relationship_note}</div>`],
+      ['State', (i) => (i.introduced_at ? 'introduced' : i.declined_at ? 'did not introduce' : i.requested_at ? 'asked' : 'not asked')],
+      ['', (i) => writer && !i.introduced_at && !i.declined_at && html`<div class="inline-actions">
+        ${i.requested_at ? '' : button('askIntro', 'Ask them', { id: i.id })}${button('intro', 'Record answer', { id: i.id })}</div>`],
+    ], b.introductions, 'None.'), writer ? button('addIntro', 'Add introduction') : '')}
+    ${panel('Meetings', table([
+      ['When', (m) => `${dateTime(m.starts_at)} UTC`], ['Meeting', (m) => html`${m.title}<div class="muted">${m.location}</div>`],
+      ['Outcome', (m) => m.outcome_note && html`<div class="pre">${m.outcome_note}</div>`],
+      ['', (m) => can('fundraising.write') && !m.outcome_note && button('outcome', 'Record outcome', { id: m.id })],
+    ], b.meetings, 'None.'), writer ? button('meeting', 'Schedule meeting') : '')}
+    ${panel('Due diligence', table([
+      ['Asked for', (d) => html`${d.item}<div class="muted">${words(d.category)}</div>`], ['Due', (d) => html`${day(d.due_at)} ${d.is_overdue ? pill('overdue') : ''}`],
+      ['Provided', (d) => d.provided_at && html`${day(d.provided_at)}<div class="muted">${d.artifact_uri}</div>`],
+      ['', (d) => can('fundraising.write') && !d.provided_at && button('provide', 'Provided', { id: d.id })],
+    ], b.diligence, 'Nothing asked for.'), writer ? button('diligence', 'Add request') : '')}
+    ${panel('Messages', table([
+      ['Subject', (m) => m.subject], ['To', (m) => m.recipient_address], ['State', (m) => pill(m.state)],
+    ], b.messages, 'None.'), html`<a href="#/fundraising/messages">All messages</a>`)}
+    ${panel('Timeline', timeline(b.timeline), writer ? button('note', 'Add note') : '')}
+    ${panel('Stages', html`<ul class="plain">${b.history.map((h) => html`<li><span class="muted">${dateTime(h.occurred_at)} · ${h.actor}</span>
+      ${words(h.from_stage)} to ${words(h.to_stage)} <span class="muted">${h.reason}</span></li>`)}</ul>`)}`, {
+    judge,
+    score: () => change('post', `${url}/score`),
+    move: (v) => change('post', `${url}/transition`, v),
+    jump: () => form('Move to another stage', [
+      { name: 'to_stage', label: 'Stage', required: true, options: STAGES.filter((s) => s !== t.stage) },
+      { name: 'reason', label: 'Why' }, { name: 'allow_regression', label: 'This is a step back', type: 'checkbox' },
+    ], 'post', `${url}/transition`),
+    passed: () => ask('They passed', [{ name: 'reason', label: 'Their reason', required: true }], (v) => change('post', `${url}/transition`, { ...v, to_stage: 'passed' })),
+    write: ({ id: pid }) => ask('Draft a message', [
+      { name: 'purpose', label: 'Purpose', required: true, options: ['introduction', 'meeting_request', 'follow_up', 'post_meeting', 'update'] },
+    ], async (v) => {
+      await api.post(`${F}/messages`, { ...v, person_id: pid, target_id: Number(id) });
+      window.location.hash = '#/fundraising/messages';
+    }, 'Draft'),
+    reply: ({ id: pid }) => ask('Log a reply', replyFields('target_id', []).filter((f) => f.name !== 'target_id'),
+      (v) => change('post', `/people/${pid}/replies`, { ...v, target_id: Number(id) })),
+    addIntro: () => form('Add introduction', [
+      { name: 'connector_name', label: 'Who could introduce us', required: true }, { name: 'connector_email', label: 'Their email', type: 'email' },
+      { name: 'relationship_note', label: 'How they know the investor' }, { name: 'strength', label: 'How well, 0 to 100', type: 'number', whole: true },
+    ], 'post', `${url}/introductions`),
+    askIntro: async ({ id: iid }) => change('post', `/introductions/${iid}/ask`, undefined, 'Task added with a suggested text. Ask them yourself.'),
+    intro: ({ id: iid }) => ask('Their answer', [
+      { name: 'made', label: 'Did they introduce us?', required: true, options: [['yes', 'Yes'], ['no', 'No']] }, { name: 'note', label: 'Note', required: true },
+    ], (v) => change('post', `/introductions/${iid}/answer`, { note: v.note, introduced: v.made === 'yes' })),
+    meeting: () => ask('Schedule meeting', [
+      { name: 'title', label: 'Title', required: true, value: `Meeting with ${name}` },
+      { name: 'starts_at', label: 'Starts', type: 'datetime-local', required: true }, { name: 'ends_at', label: 'Ends', type: 'datetime-local', required: true },
+      { name: 'location', label: 'Place or link' },
+    ], (v) => change('post', `${url}/meetings`, { ...v, starts_at: utc(v.starts_at), ends_at: utc(v.ends_at) })),
+    outcome: ({ id: mid }) => ask('Outcome', [
+      { name: 'held', label: 'Did it take place?', required: true, options: [['yes', 'Yes'], ['no', 'No']] },
+      { name: 'outcome', label: 'What was said', type: 'textarea', required: true },
+      { name: 'next_step', label: 'Next step, added as your task' }, { name: 'next_step_on', label: 'By', type: 'date' },
+    ], (v) => change('post', `/meetings/${mid}/outcome`, { ...v, held: v.held === 'yes' })),
+    diligence: () => ask('What they asked for', [
+      { name: 'item', label: 'Document or answer', required: true },
+      { name: 'category', label: 'Area', required: true, value: 'general', options: ['general', 'legal', 'financial', 'technical', 'commercial', 'team', 'intellectual_property'] },
+      { name: 'description', label: 'Details', type: 'textarea' }, { name: 'due_at', label: 'Due', type: 'date' },
+    ], (v) => change('post', `${url}/diligence`, { ...v, ...(v.due_at ? { due_at: utc(v.due_at) } : {}) })),
+    provide: ({ id: did }) => form('Provided', [{ name: 'where', label: 'What was given, and where it is', required: true }], 'post', `/diligence/${did}/provided`),
+    note: () => form('Add to the timeline', [
+      { name: 'kind', label: 'Type', required: true, options: ['note', 'call'] }, { name: 'summary', label: 'What happened', type: 'textarea', required: true },
+    ], 'post', `${url}/notes`),
+  });
 }
 
-function progressPanel(p) {
-  return `
-    <div class="panel">
-      <div class="panel-head"><h2 style="margin:0">Round progress</h2></div>
-      <div class="grid cols-3">
-        <div class="metric">
-          <div class="label">Signed / wired</div>
-          <div class="value">${money(p.hard_committed)}</div>
-          <div class="sub">of ${money(p.target_amount)} target</div>
-        </div>
-        <div class="metric">
-          <div class="label">Soft circled</div>
-          <div class="value">${money(p.soft_committed)}</div>
-          <div class="sub">indicated, not closed</div>
-        </div>
-        <div class="metric">
-          <div class="label">Remaining</div>
-          <div class="value">${money(p.remaining_against_hard)}</div>
-          <div class="sub">against signed only</div>
-        </div>
-        <div class="metric">
-          <div class="label">Active targets</div>
-          <div class="value">${escapeHtml(String(p.active_targets ?? 0))}</div>
-          <div class="sub">${escapeHtml(String(p.passed ?? 0))} passed, ${escapeHtml(
-            String(p.committed ?? 0),
-          )} committed</div>
-        </div>
-      </div>
-      <p class="hint">
-        Remaining counts signed and wired commitments only. A soft circle is an
-        indication, and reporting the two together overstates a round.
-      </p>
-    </div>`;
+/* -- messages and the data room -------------------------------------------------------------- */
+
+async function renderMessages(host, nav) {
+  const { items } = await api.get(`${F}/messages`, { limit: 200 });
+  const messages = messageList(items, F, mayApprove('fundraising'), 'No messages. Open an investor in a round and choose Write beside a person.');
+  show(host, html`${nav}${messages.markup}`, messages.actions);
 }
 
-function pipelinePanel(targets) {
-  const items = targets.items ?? [];
-  if (!items.length) {
-    return `<div class="panel"><h2 style="margin-top:0">Pipeline</h2>
-      <p class="empty">No targets in this round yet.</p></div>`;
-  }
-
-  const rows = items
-    .map(
-      (t) => `
-      <tr>
-        <td class="num">${escapeHtml(String(t.priority))}</td>
-        <td><span class="pill ${t.is_terminal ? 'neutral' : 'ok'}">${escapeHtml(
-          t.stage,
-        )}</span></td>
-        <td class="num">${t.fit_score ? escapeHtml(t.fit_score) : '—'}</td>
-        <td>${
-          t.fit_rationale
-            ? `<button class="link small show-rationale" data-id="${t.id}">Why?</button>`
-            : '<span class="muted">not scored</span>'
-        }</td>
-        <td>
-          <select class="advance-stage small" data-id="${t.id}">
-            <option value="">Move to…</option>
-            ${STAGES.filter((s) => s !== t.stage)
-              .map((s) => `<option value="${s}">${s}</option>`)
-              .join('')}
-          </select>
-        </td>
-      </tr>
-      <tr class="rationale-row" id="rationale-${t.id}" hidden>
-        <td colspan="5"><pre class="output">${escapeHtml(
-          t.fit_rationale ?? '',
-        )}</pre></td>
-      </tr>`,
-    )
-    .join('');
-
-  return `
-    <div class="panel">
-      <div class="panel-head">
-        <h2 style="margin:0">Pipeline</h2>
-        <span class="muted">${items.length} targets</span>
-      </div>
-      <table>
-        <thead>
-          <tr><th class="num">Priority</th><th>Stage</th><th class="num">Fit</th>
-              <th>Rationale</th><th>Advance</th></tr>
-        </thead>
-        <tbody>${rows}</tbody>
-      </table>
-      <p class="hint">
-        Every stage change is journalled. Moving to "passed" or "committed"
-        requires a reason, and moving backwards must be confirmed.
-      </p>
-    </div>`;
-}
-
-function messagesPanel() {
-  const canSend = featureReady('outreach_send');
-  return `
-    <div class="panel">
-      <div class="panel-head"><h2 style="margin:0">Outreach</h2></div>
-      ${
-        canSend
-          ? ''
-          : `<div class="banner warn">
-               <strong>Sending is not configured.</strong>
-               <div>${escapeHtml(featureNote('outreach_send'))}</div>
-               <div>Messages can still be drafted and approved.</div>
-             </div>`
-      }
-      <form id="new-message">
-        <div class="field">
-          <label for="msg-to">Recipient</label>
-          <input id="msg-to" type="email" placeholder="partner@fund.example" required />
-        </div>
-        <div class="field">
-          <label for="msg-subject">Subject</label>
-          <input id="msg-subject" required
-                 placeholder="Aerora Dynamics — seed round" />
-        </div>
-        <div class="field">
-          <label for="msg-body">Message</label>
-          <textarea id="msg-body" required
-                    placeholder="Written by you. Nothing is generated or sent without approval."></textarea>
-        </div>
-        <button type="submit" class="primary">Save draft</button>
-      </form>
-      <p class="hint">
-        Drafts are created unapproved. Approval binds to the exact text: editing
-        a message afterwards revokes it and it must be reviewed again.
-      </p>
-    </div>`;
-}
-
-function wire(host, roundId) {
-  const select = host.querySelector('#round');
-  if (select) {
-    select.addEventListener('change', () => {
-      sessionStorage.setItem('aerora.roundId', select.value);
-      renderFundraising(host);
-    });
-  }
-
-  const newRound = host.querySelector('#new-round');
-  if (newRound) {
-    newRound.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      const body = {
-        name: host.querySelector('#nr-name').value.trim(),
-        stage: host.querySelector('#nr-stage').value,
-      };
-      for (const [field, id] of [
-        ['target_amount', '#nr-target'],
-        ['minimum_check', '#nr-min'],
-        ['maximum_check', '#nr-max'],
-      ]) {
-        const value = host.querySelector(id).value.trim();
-        if (value) body[field] = value;
-      }
-      try {
-        const created = await api.post('/api/fundraising/rounds', body);
-        sessionStorage.setItem('aerora.roundId', String(created.id));
-        toast('Round created.');
-        renderFundraising(host);
-      } catch (error) {
-        toast(`Could not create round: ${error.message}`, 'bad');
-      }
-    });
-  }
-
-  for (const button of host.querySelectorAll('.show-rationale')) {
-    button.addEventListener('click', () => {
-      const row = host.querySelector(`#rationale-${button.dataset.id}`);
-      if (row) row.hidden = !row.hidden;
-    });
-  }
-
-  for (const dropdown of host.querySelectorAll('.advance-stage')) {
-    dropdown.addEventListener('change', async () => {
-      const stage = dropdown.value;
-      if (!stage) return;
-
-      const terminal = stage === 'passed' || stage === 'committed';
-      let reason = null;
-      if (terminal) {
-        reason = window.prompt(`Why is this target moving to "${stage}"?`);
-        if (!reason || !reason.trim()) {
-          toast(`A reason is required to move a target to ${stage}.`, 'bad');
-          dropdown.value = '';
-          return;
-        }
-      }
-
-      try {
-        await api.post(`/api/fundraising/targets/${dropdown.dataset.id}/transition`, {
-          to_stage: stage,
-          actor: operator(),
-          reason,
-        });
-        toast(`Moved to ${stage}.`);
-        renderFundraising(host);
-      } catch (error) {
-        // A backwards move is refused unless explicitly allowed; offer that
-        // rather than leaving the operator stuck.
-        if (error.status === 409 && /behind|terminal/.test(error.message)) {
-          if (window.confirm(`${error.message}\n\nMove it back anyway?`)) {
-            try {
-              await api.post(
-                `/api/fundraising/targets/${dropdown.dataset.id}/transition`,
-                { to_stage: stage, actor: operator(), reason, allow_regression: true },
-              );
-              toast(`Moved back to ${stage}.`);
-              renderFundraising(host);
-              return;
-            } catch (retry) {
-              toast(retry.message, 'bad');
-            }
-          }
-        } else {
-          toast(error.message, 'bad');
-        }
-        dropdown.value = '';
-      }
-    });
-  }
-
-  const newMessage = host.querySelector('#new-message');
-  if (newMessage) {
-    newMessage.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      try {
-        const created = await api.post('/api/fundraising/messages', {
-          recipient_address: host.querySelector('#msg-to').value.trim(),
-          subject: host.querySelector('#msg-subject').value.trim(),
-          body_text: host.querySelector('#msg-body').value,
-          round_id: roundId ? Number(roundId) : null,
-        });
-        toast(`Draft saved (message ${created.id}). Approve it before sending.`);
-        newMessage.reset();
-      } catch (error) {
-        toast(`Could not save draft: ${error.message}`, 'bad');
-      }
-    });
-  }
+async function renderDataRoom(host, nav) {
+  const [{ items: files }, { items: links }] = await Promise.all([api.get(`${F}/files`), api.get(`${F}/links`)]);
+  const writer = can('fundraising.write');
+  const approver = mayApprove('fundraising');
+  const shareable = files.filter((f) => f.access === 'investors' && !f.withdrawn_at);
+  show(host, html`${nav}
+    <p class="muted">A file is internal until an approver clears it. Each link is for one named person, needs its own approval,
+      runs out by itself, and records every visit.</p>
+    ${panel('Files', table([
+      ['File', (f) => html`${f.withdrawn_at ? html`<s>${f.title}</s>` : f.title}<div class="muted">${f.filename}, ${Math.max(1, Math.round(f.size / 1024))} KB</div>`],
+      ['Area', (f) => f.category], ['May be shown to', (f) => html`${pill(f.withdrawn_at ? 'withdrawn' : f.access)}<div class="muted">${f.cleared_by && `cleared by ${f.cleared_by}`}</div>`],
+      ['Added by', (f) => f.uploaded_by],
+      ['', (f) => html`<div class="inline-actions">${button('get', 'Download', { id: f.id, name: f.filename })}
+        ${approver && !f.withdrawn_at ? button('access', f.access === 'internal' ? 'Clear for investors' : 'Make internal', { id: f.id, access: f.access === 'internal' ? 'investors' : 'internal' }) : ''}
+        ${writer && !f.withdrawn_at ? button('withdraw', 'Withdraw', { id: f.id }) : ''}</div>`],
+    ], files, 'No files yet.'), writer ? button('upload', 'Add file', {}, 'primary') : '')}
+    ${panel('Links', table([
+      ['For', (l) => html`${l.recipient}<div class="muted">${l.firm}</div>`], ['Files', (l) => l.files.map((f) => f.title).join(', ')],
+      ['State', (l) => html`${pill(l.revoked_at ? 'withdrawn' : l.is_open ? 'active' : l.issued_at ? 'expired' : 'pending approval')}<div class="muted">${l.expires_at && `until ${day(l.expires_at)}`}</div>`],
+      ['Opened', (l) => (l.views.length ? html`<details><summary>${l.views.length} times</summary>${l.views.map((v) => html`<div class="muted">${dateTime(v.at)}: ${v.file ?? 'the list'}</div>`)}</details>` : 'never')],
+      ['', (l) => writer && html`<div class="inline-actions">${l.issued_at ? '' : button('issue', 'Create link', { id: l.id }, 'small primary')}
+        ${l.is_open ? button('revoke', 'Stop link', { id: l.id }) : ''}</div>`],
+    ], links, 'Nothing has been shared.'), writer && shareable.length ? button('share', 'Share files', {}, 'primary') : '')}`, {
+    get: ({ id, name }) => download(`${F}/files/${id}/content`, name),
+    upload: () => ask('Add file', [
+      { name: 'file', label: 'File, up to 15 MB', type: 'file', required: true }, { name: 'title', label: 'Title', required: true },
+      { name: 'category', label: 'Area', required: true, options: ['Business', 'Financial', 'Legal', 'Product', 'Team', 'Market'] },
+    ], async ({ file, ...v }) => {
+      await api.upload(`${F}/files`, file, { ...v, filename: file.name });
+      reload();
+    }, 'Add'),
+    access: ({ id, access }) => change('post', `/files/${id}/access`, { access }),
+    withdraw: ({ id }) => form('Withdraw this file', [{ name: 'reason', label: 'Reason', required: true }], 'post', `/files/${id}/withdraw`),
+    share: async () => {
+      const { items: rounds } = await api.get(`${F}/rounds`);
+      const targets = (await Promise.all(rounds.filter((r) => r.status !== 'closed').map(async (r) => (
+        await api.get(`${F}/rounds/${r.id}/targets`)).items.map((t) => [t.id, `${t.name}, ${r.name}`])))).flat();
+      ask('Share files', [
+        { name: 'target_id', label: 'Investor', required: true, whole: true, options: targets },
+        { name: 'recipient', label: 'Person the link is for', required: true },
+        { name: 'valid_days', label: 'Days it works for', type: 'number', whole: true, required: true, value: 14 },
+        { name: 'file_ids', label: 'Files', type: 'checks', options: shareable.map((f) => [f.id, f.title]) },
+      ], (v) => change('post', '/links', v, 'Sent for approval'), 'Request approval');
+    },
+    issue: async ({ id }) => {
+      const { url } = await api.post(`${F}/links/${id}/issue`);
+      const address = url.startsWith('http') ? url : `${window.location.origin}${url}`;
+      ask('The link', [{ name: 'url', label: 'Copy it now. It is not shown again.', value: address }], async () => reload(), 'Done');
+      reload();
+    },
+    revoke: ({ id }) => change('post', `/links/${id}/revoke`),
+  });
 }

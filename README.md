@@ -280,8 +280,9 @@ Served by the API process at `/ui`. Static HTML and ES modules in
 | Sales | Accounts, leads, quotations, orders, messages, tenders |
 | Operations | ERPNext documents and reports |
 | Finance | Monthly figures, metrics, approval and rejection |
-| Fundraising | Rounds, pipeline stages, outreach drafts |
-| Grants | Discovered opportunities, ordered by what closes soonest |
+| Fundraising | Rounds, investors, messages, data room |
+| Campaigns | Email campaigns to customers and investors, do-not-contact list |
+| Grants | Programmes found, applications, awards and spending |
 | Agents | Run a skill, review the draft, approve or reject |
 | Skills | Browse the 70 skills across 4 packs |
 | Settings | Enter credentials; see feature readiness |

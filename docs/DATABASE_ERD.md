@@ -21,78 +21,45 @@ erDiagram
 | compliance_filings | `id`, `obligation_id`, `period`, `due_on`, `due_confirmed`, `state`, `prepared_by`, `prepared_at`, `preparation_note`, `reviewed_by`, `reviewed_at`, `review_note`, `submitted_on`, `reference`, `completed_by`, `completed_at`, `created_at`, `updated_at` |
 | compliance_obligations | `id`, `requirement`, `details`, `category`, `jurisdiction`, `authority`, `rule`, `source_url`, `last_verified_on`, `applicability`, `applicability_reason`, `assessed_by`, `applicability_review`, `applicability_reviewed_by`, `applicability_reviewed_at`, `owner_id`, `reviewer_id`, `profession`, `needs_review`, `next_action`, `recurs_every_months`, `repeats_from`, `notice_days`, `renews_on`, `starter_key`, `version`, `created_at`, `updated_at` |
 
-## Fundraising, grants, finance and discovery
+## Email campaigns
 
 ```mermaid
 erDiagram
-  applications ||--o{ application_history : application_id
-  opportunities ||--o{ applications : opportunity_id
-  fundraising_rounds ||--o{ commitments : round_id
-  investor_targets |o--o{ commitments : target_id
-  investors |o--o{ contacts : investor_id
-  opportunities |o--o{ contacts : opportunity_id
-  startups |o--o{ contacts : startup_id
-  investor_targets ||--o{ diligence_requests : target_id
-  financial_periods ||--o{ financial_evidence : period_id
-  fundraising_rounds |o--o{ fundraising_tasks : round_id
-  investor_targets |o--o{ fundraising_tasks : target_id
-  investors |o--o{ investor_firms : investor_id
-  fundraising_rounds |o--o{ investor_meetings : round_id
-  investor_targets |o--o{ investor_meetings : target_id
-  investor_firms |o--o{ investor_people : firm_id
-  investor_firms |o--o{ investor_targets : firm_id
-  investor_people |o--o{ investor_targets : person_id
-  fundraising_rounds ||--o{ investor_targets : round_id
-  outreach_messages ||--o{ outreach_approvals : message_id
-  investor_people |o--o{ outreach_messages : recipient_person_id
-  fundraising_rounds |o--o{ outreach_messages : round_id
-  sales_contacts |o--o{ outreach_messages : sales_contact_id
-  sales_leads |o--o{ outreach_messages : sales_lead_id
-  investor_targets |o--o{ outreach_messages : target_id
-  investor_targets ||--o{ pipeline_events : target_id
-  research_sources |o--o{ research_claims : source_id
-  investors |o--o{ safe_instruments : investor_id
-  outreach_approvals ||--o{ send_ledger : approval_id
-  outreach_messages ||--o{ send_ledger : message_id
-  investor_people |o--o{ send_ledger : recipient_person_id
-  outreach_templates |o--o{ sent_outreach : template_id
-  investor_targets ||--o{ warm_introductions : target_id
+  campaigns ||--o{ campaign_recipients : campaign_id
+  sales_contacts |o--o{ campaign_recipients : contact_id
+  sales_leads |o--o{ campaign_recipients : lead_id
+  investor_people |o--o{ campaign_recipients : person_id
+  investor_targets |o--o{ campaign_recipients : target_id
+  campaigns ||--o{ campaign_steps : campaign_id
+  fundraising_rounds |o--o{ campaigns : round_id
 ```
 
 | Table | Columns |
 |---|---|
-| agent_runs | `id`, `created_at`, `agent_name`, `skill_name`, `skill_pack`, `actor`, `request`, `output`, `figures_used`, `figures_month`, `figures_basis`, `figures_approved`, `review_status`, `warnings` |
-| application_history | `id`, `application_id`, `from_status`, `to_status`, `changed_by`, `notes`, `created_at`, `updated_at` |
-| applications | `id`, `opportunity_id`, `status`, `applied_at`, `submitted_by`, `notes`, `documents`, `reminder_date`, `follow_up_date`, `priority`, `created_at`, `updated_at` |
-| cap_table_stakeholders | `id`, `name`, `stakeholder_type`, `shares`, `share_class`, `issued_on`, `review_status`, `notes`, `is_active`, `created_at`, `updated_at` |
-| commitments | `id`, `round_id`, `target_id`, `investor_name`, `amount`, `currency`, `status`, `soft_circled_at`, `signed_at`, `wired_at`, `note`, `created_at`, `updated_at` |
-| contacts | `id`, `opportunity_id`, `startup_id`, `investor_id`, `name`, `role`, `email`, `email_status`, `email_verified_at`, `phone`, `linkedin_url`, `twitter_url`, `is_primary`, `notes`, `created_at`, `updated_at` |
-| diligence_requests | `id`, `target_id`, `item`, `description`, `category`, `requested_at`, `due_at`, `provided_at`, `artifact_uri`, `status`, `created_at`, `updated_at` |
-| duplicate_records | `id`, `entity_type`, `canonical_id`, `duplicate_id`, `similarity_score`, `merge_fields`, `status`, `created_at`, `updated_at` |
-| financial_audit_entries | `id`, `created_at`, `entity_type`, `entity_id`, `action`, `actor`, `changes`, `reason` |
-| financial_evidence | `id`, `period_id`, `field_name`, `source_type`, `document_uri`, `document_sha256`, `page_number`, `extraction_metadata`, `asserted_value`, `note`, `created_at`, `updated_at` |
-| financial_periods | `id`, `month`, `basis`, `review_status`, `currency`, `saas`, `ads`, `fde`, `other_rev`, `payroll`, `infra`, `other`, `inflow`, `headcount`, `traffic`, `pages`, `platforms`, `paying`, `invoices`, `users`, `notes`, `approved_by`, `approved_at`, `created_at`, `updated_at` |
-| fundraising_rounds | `id`, `name`, `stage`, `status`, `target_amount`, `minimum_check`, `maximum_check`, `currency`, `thesis`, `opened_on`, `closed_on`, `created_at`, `updated_at` |
-| fundraising_tasks | `id`, `round_id`, `target_id`, `title`, `description`, `assignee`, `due_at`, `status`, `created_at`, `updated_at` |
-| investor_firms | `id`, `name`, `normalized_name`, `website`, `investor_type`, `headquarters`, `description`, `investor_id`, `created_at`, `updated_at` |
-| investor_meetings | `id`, `round_id`, `target_id`, `external_calendar_id`, `title`, `starts_at`, `ends_at`, `location`, `attendees`, `status`, `outcome_note`, `created_at`, `updated_at` |
-| investor_people | `id`, `firm_id`, `full_name`, `normalized_name`, `title`, `city`, `bio`, `work_email`, `linkedin_url`, `is_investor`, `created_at`, `updated_at` |
-| investor_targets | `id`, `round_id`, `firm_id`, `person_id`, `stage`, `priority`, `fit_score`, `fit_rationale`, `owner_note`, `next_action_at`, `created_at`, `updated_at` |
-| investors | `id`, `name`, `slug`, `investor_type`, `sectors`, `investment_thesis`, `country`, `city`, `website`, `ticket_size_min`, `ticket_size_max`, `ticket_currency`, `investment_stages`, `aum`, `email`, `linkedin_url`, `twitter_url`, `portfolio`, `notes`, `raw_data`, `is_active`, `is_verified`, `relevance_score`, `priority`, `created_at`, `updated_at` |
-| opportunities | `id`, `name`, `slug`, `opportunity_type`, `sectors`, `country`, `city`, `location`, `website`, `application_url`, `description`, `eligibility`, `requirements`, `funding_amount`, `funding_min`, `funding_max`, `funding_currency`, `equity_percentage`, `investment_stage`, `trl_level`, `program_duration`, `application_opens`, `application_closes`, `is_rolling`, `email`, `phone`, `linkedin_url`, `twitter_url`, `contact_form_url`, `public_email`, `portfolio`, `notes`, `raw_data`, `opportunity_score`, `priority`, `is_active`, `is_verified`, `last_scraped_at`, `created_at`, `updated_at` |
-| outreach_approvals | `id`, `message_id`, `content_sha256`, `approved_by`, `approved_at`, `expires_at`, `status`, `revoked_at` |
-| outreach_messages | `id`, `round_id`, `target_id`, `recipient_person_id`, `sales_contact_id`, `sales_lead_id`, `sequence_step`, `recipient_address`, `recipient_normalized`, `subject`, `body_text`, `attachments`, `state`, `created_at`, `updated_at` |
-| outreach_templates | `id`, `name`, `template_type`, `subject_template`, `body_template`, `sectors`, `opportunity_types`, `is_active`, `usage_count`, `variables`, `created_at`, `updated_at` |
-| pipeline_events | `id`, `target_id`, `from_stage`, `to_stage`, `reason`, `actor`, `occurred_at` |
-| research_claims | `id`, `entity_type`, `entity_id`, `field`, `value_json`, `source_id`, `confidence`, `observed_at`, `status`, `created_at`, `updated_at` |
-| research_sources | `id`, `canonical_url`, `title`, `publisher`, `source_type`, `retrieved_at`, `published_on`, `rights_class`, `redistribution_status`, `attribution`, `excerpt`, `created_at`, `updated_at` |
-| safe_instruments | `id`, `investor_name`, `investor_id`, `principal`, `valuation_cap`, `discount`, `currency`, `signed_on`, `converted_on`, `is_post_money`, `review_status`, `document_uri`, `notes`, `created_at`, `updated_at` |
-| scraping_jobs | `id`, `job_type`, `source`, `status`, `started_at`, `completed_at`, `items_found`, `items_processed`, `items_failed`, `error_message`, `retry_count`, `schedule`, `created_at`, `updated_at` |
-| send_ledger | `id`, `message_id`, `approval_id`, `approval_sha256`, `recipient_person_id`, `recipient_address`, `recipient_normalized`, `sequence_step`, `provider`, `provider_message_id`, `dispatch_status`, `reserved_at`, `dispatch_started_at`, `completed_at`, `error_code`, `error_detail` |
-| sent_outreach | `id`, `template_id`, `recipient_type`, `recipient_id`, `recipient_email`, `subject`, `body`, `sent_at`, `opened_at`, `replied_at`, `status`, `created_at`, `updated_at` |
-| startups | `id`, `name`, `slug`, `sectors`, `technology`, `country`, `city`, `website`, `linkedin_url`, `funding_total`, `funding_currency`, `funding_stage`, `founded_year`, `employees`, `founders`, `investors`, `description`, `raw_data`, `is_active`, `created_at`, `updated_at` |
-| suppressions | `id`, `scope`, `value`, `normalized_value`, `reason`, `source`, `active`, `created_at`, `updated_at` |
-| warm_introductions | `id`, `target_id`, `connector_name`, `connector_email`, `relationship_note`, `strength`, `requested_at`, `introduced_at`, `declined_at`, `created_at`, `updated_at` |
+| campaign_recipients | `id`, `campaign_id`, `contact_id`, `lead_id`, `person_id`, `target_id`, `state`, `stopped_reason`, `note`, `note_by`, `created_at`, `updated_at` |
+| campaign_steps | `id`, `campaign_id`, `position`, `wait_days`, `subject`, `body` |
+| campaigns | `id`, `name`, `audience`, `round_id`, `state`, `sender_name`, `daily_limit`, `paused_reason`, `created_by`, `started_at`, `created_at`, `updated_at` |
+
+## Grants
+
+```mermaid
+erDiagram
+  opportunities |o--o{ grant_applications : opportunity_id
+  users |o--o{ grant_applications : owner_id
+  grant_applications ||--o{ grant_budget_lines : application_id
+  grant_applications ||--o{ grant_expenses : application_id
+  grant_budget_lines ||--o{ grant_expenses : budget_line_id
+  grant_applications ||--o{ grant_milestones : application_id
+  grant_applications ||--o{ grant_requirements : application_id
+```
+
+| Table | Columns |
+|---|---|
+| grant_applications | `id`, `opportunity_id`, `programme`, `funder`, `source_url`, `last_verified_on`, `closes_on`, `state`, `owner_id`, `currency`, `amount_requested`, `amount_awarded`, `draft`, `submitted_on`, `reference`, `acknowledgement`, `agreement`, `project`, `outcome_note`, `version`, `created_at`, `updated_at` |
+| grant_budget_lines | `id`, `application_id`, `category`, `amount` |
+| grant_expenses | `id`, `application_id`, `budget_line_id`, `amount`, `spent_on`, `document`, `recorded_by` |
+| grant_milestones | `id`, `application_id`, `title`, `due_on`, `amount`, `completion_evidence`, `completed_on`, `received_amount`, `received_on`, `bank_reference` |
+| grant_requirements | `id`, `application_id`, `text`, `is_mandatory`, `evidence`, `met_by`, `met_at` |
 
 ## Identity, approvals and tasks
 
@@ -119,6 +86,102 @@ erDiagram
 | users | `id`, `email`, `full_name`, `password_hash`, `is_active`, `failed_logins`, `locked_until`, `last_login_at`, `created_at`, `updated_at` |
 | work_items | `id`, `title`, `description`, `kind`, `state`, `priority`, `assignee_id`, `due_at`, `subject_type`, `subject_id`, `acceptance_criteria`, `completion_evidence`, `completed_at`, `created_by`, `dedupe_key`, `created_at`, `updated_at` |
 
+## Investors and data room
+
+```mermaid
+erDiagram
+  fundraising_rounds ||--o{ commitments : round_id
+  investor_targets |o--o{ commitments : target_id
+  data_room_files ||--o{ data_room_link_files : file_id
+  data_room_links ||--o{ data_room_link_files : link_id
+  investor_targets ||--o{ data_room_links : target_id
+  data_room_files |o--o{ data_room_views : file_id
+  data_room_links ||--o{ data_room_views : link_id
+  investor_targets ||--o{ diligence_requests : target_id
+  fundraising_rounds |o--o{ fundraising_tasks : round_id
+  investor_targets |o--o{ fundraising_tasks : target_id
+  investor_firms |o--o{ investor_activities : firm_id
+  investor_people |o--o{ investor_activities : person_id
+  investor_targets |o--o{ investor_activities : target_id
+  investors |o--o{ investor_firms : investor_id
+  fundraising_rounds |o--o{ investor_meetings : round_id
+  investor_targets |o--o{ investor_meetings : target_id
+  investor_firms |o--o{ investor_people : firm_id
+  investor_firms |o--o{ investor_targets : firm_id
+  investor_people |o--o{ investor_targets : person_id
+  fundraising_rounds ||--o{ investor_targets : round_id
+  investor_targets ||--o{ pipeline_events : target_id
+  investor_targets ||--o{ warm_introductions : target_id
+```
+
+| Table | Columns |
+|---|---|
+| commitments | `id`, `round_id`, `target_id`, `investor_name`, `amount`, `currency`, `status`, `soft_circled_at`, `signed_at`, `wired_at`, `note`, `agreement`, `bank_reference`, `created_at`, `updated_at` |
+| data_room_files | `id`, `title`, `category`, `access`, `cleared_by`, `filename`, `size`, `sha256`, `content`, `uploaded_by`, `withdrawn_at`, `created_at`, `updated_at` |
+| data_room_link_files | `id`, `link_id`, `file_id` |
+| data_room_links | `id`, `target_id`, `recipient`, `valid_days`, `requested_by`, `token_sha256`, `issued_at`, `expires_at`, `revoked_at`, `created_at`, `updated_at` |
+| data_room_views | `id`, `link_id`, `file_id`, `viewed_at` |
+| diligence_requests | `id`, `target_id`, `item`, `description`, `category`, `requested_at`, `due_at`, `provided_at`, `artifact_uri`, `status`, `created_at`, `updated_at` |
+| fundraising_rounds | `id`, `name`, `stage`, `status`, `target_amount`, `minimum_check`, `maximum_check`, `currency`, `thesis`, `sectors`, `country`, `opened_on`, `closed_on`, `created_at`, `updated_at` |
+| fundraising_tasks | `id`, `round_id`, `target_id`, `title`, `description`, `assignee`, `due_at`, `status`, `created_at`, `updated_at` |
+| investor_activities | `id`, `occurred_at`, `kind`, `firm_id`, `person_id`, `target_id`, `summary`, `actor`, `reply_class`, `external_id` |
+| investor_firms | `id`, `name`, `normalized_name`, `website`, `investor_type`, `headquarters`, `description`, `source_url`, `evidence`, `last_verified_on`, `confidence`, `investor_id`, `created_at`, `updated_at` |
+| investor_meetings | `id`, `round_id`, `target_id`, `external_calendar_id`, `title`, `starts_at`, `ends_at`, `location`, `attendees`, `status`, `outcome_note`, `created_at`, `updated_at` |
+| investor_people | `id`, `firm_id`, `full_name`, `normalized_name`, `title`, `city`, `bio`, `work_email`, `linkedin_url`, `is_investor`, `source_url`, `evidence`, `last_verified_on`, `lawful_basis`, `lawful_basis_note`, `email_invalid_at`, `created_at`, `updated_at` |
+| investor_targets | `id`, `round_id`, `firm_id`, `person_id`, `stage`, `priority`, `fit_score`, `fit_rationale`, `owner_note`, `next_action_at`, `created_at`, `updated_at` |
+| pipeline_events | `id`, `target_id`, `from_stage`, `to_stage`, `reason`, `actor`, `occurred_at` |
+| warm_introductions | `id`, `target_id`, `connector_name`, `connector_email`, `relationship_note`, `strength`, `requested_at`, `introduced_at`, `declined_at`, `created_at`, `updated_at` |
+
+## Messages, finance and discovery
+
+```mermaid
+erDiagram
+  applications ||--o{ application_history : application_id
+  opportunities ||--o{ applications : opportunity_id
+  investors |o--o{ contacts : investor_id
+  opportunities |o--o{ contacts : opportunity_id
+  startups |o--o{ contacts : startup_id
+  financial_periods ||--o{ financial_evidence : period_id
+  outreach_messages ||--o{ outreach_approvals : message_id
+  campaign_recipients |o--o{ outreach_messages : campaign_recipient_id
+  investor_people |o--o{ outreach_messages : recipient_person_id
+  fundraising_rounds |o--o{ outreach_messages : round_id
+  sales_contacts |o--o{ outreach_messages : sales_contact_id
+  sales_leads |o--o{ outreach_messages : sales_lead_id
+  investor_targets |o--o{ outreach_messages : target_id
+  research_sources |o--o{ research_claims : source_id
+  investors |o--o{ safe_instruments : investor_id
+  outreach_approvals ||--o{ send_ledger : approval_id
+  outreach_messages ||--o{ send_ledger : message_id
+  investor_people |o--o{ send_ledger : recipient_person_id
+  outreach_templates |o--o{ sent_outreach : template_id
+```
+
+| Table | Columns |
+|---|---|
+| agent_runs | `id`, `created_at`, `agent_name`, `skill_name`, `skill_pack`, `actor`, `request`, `output`, `figures_used`, `figures_month`, `figures_basis`, `figures_approved`, `review_status`, `warnings` |
+| application_history | `id`, `application_id`, `from_status`, `to_status`, `changed_by`, `notes`, `created_at`, `updated_at` |
+| applications | `id`, `opportunity_id`, `status`, `applied_at`, `submitted_by`, `notes`, `documents`, `reminder_date`, `follow_up_date`, `priority`, `created_at`, `updated_at` |
+| cap_table_stakeholders | `id`, `name`, `stakeholder_type`, `shares`, `share_class`, `issued_on`, `review_status`, `notes`, `is_active`, `created_at`, `updated_at` |
+| contacts | `id`, `opportunity_id`, `startup_id`, `investor_id`, `name`, `role`, `email`, `email_status`, `email_verified_at`, `phone`, `linkedin_url`, `twitter_url`, `is_primary`, `notes`, `created_at`, `updated_at` |
+| duplicate_records | `id`, `entity_type`, `canonical_id`, `duplicate_id`, `similarity_score`, `merge_fields`, `status`, `created_at`, `updated_at` |
+| financial_audit_entries | `id`, `created_at`, `entity_type`, `entity_id`, `action`, `actor`, `changes`, `reason` |
+| financial_evidence | `id`, `period_id`, `field_name`, `source_type`, `document_uri`, `document_sha256`, `page_number`, `extraction_metadata`, `asserted_value`, `note`, `created_at`, `updated_at` |
+| financial_periods | `id`, `month`, `basis`, `review_status`, `currency`, `saas`, `ads`, `fde`, `other_rev`, `payroll`, `infra`, `other`, `inflow`, `headcount`, `traffic`, `pages`, `platforms`, `paying`, `invoices`, `users`, `notes`, `approved_by`, `approved_at`, `created_at`, `updated_at` |
+| investors | `id`, `name`, `slug`, `investor_type`, `sectors`, `investment_thesis`, `country`, `city`, `website`, `ticket_size_min`, `ticket_size_max`, `ticket_currency`, `investment_stages`, `aum`, `email`, `linkedin_url`, `twitter_url`, `portfolio`, `notes`, `raw_data`, `is_active`, `is_verified`, `relevance_score`, `priority`, `created_at`, `updated_at` |
+| opportunities | `id`, `name`, `slug`, `opportunity_type`, `sectors`, `country`, `city`, `location`, `website`, `application_url`, `description`, `eligibility`, `requirements`, `funding_amount`, `funding_min`, `funding_max`, `funding_currency`, `equity_percentage`, `investment_stage`, `trl_level`, `program_duration`, `application_opens`, `application_closes`, `is_rolling`, `email`, `phone`, `linkedin_url`, `twitter_url`, `contact_form_url`, `public_email`, `portfolio`, `notes`, `raw_data`, `opportunity_score`, `priority`, `is_active`, `is_verified`, `last_scraped_at`, `created_at`, `updated_at` |
+| outreach_approvals | `id`, `message_id`, `content_sha256`, `approved_by`, `approved_at`, `expires_at`, `status`, `revoked_at` |
+| outreach_messages | `id`, `round_id`, `target_id`, `recipient_person_id`, `sales_contact_id`, `sales_lead_id`, `campaign_recipient_id`, `campaign_position`, `sequence_step`, `recipient_address`, `recipient_normalized`, `subject`, `body_text`, `attachments`, `state`, `created_at`, `updated_at` |
+| outreach_templates | `id`, `name`, `template_type`, `subject_template`, `body_template`, `sectors`, `opportunity_types`, `is_active`, `usage_count`, `variables`, `created_at`, `updated_at` |
+| research_claims | `id`, `entity_type`, `entity_id`, `field`, `value_json`, `source_id`, `confidence`, `observed_at`, `status`, `created_at`, `updated_at` |
+| research_sources | `id`, `canonical_url`, `title`, `publisher`, `source_type`, `retrieved_at`, `published_on`, `rights_class`, `redistribution_status`, `attribution`, `excerpt`, `created_at`, `updated_at` |
+| safe_instruments | `id`, `investor_name`, `investor_id`, `principal`, `valuation_cap`, `discount`, `currency`, `signed_on`, `converted_on`, `is_post_money`, `review_status`, `document_uri`, `notes`, `created_at`, `updated_at` |
+| scraping_jobs | `id`, `job_type`, `source`, `status`, `started_at`, `completed_at`, `items_found`, `items_processed`, `items_failed`, `error_message`, `retry_count`, `schedule`, `created_at`, `updated_at` |
+| send_ledger | `id`, `message_id`, `approval_id`, `approval_sha256`, `recipient_person_id`, `recipient_address`, `recipient_normalized`, `sequence_step`, `provider`, `provider_message_id`, `thread_id`, `rfc_message_id`, `dispatch_status`, `reserved_at`, `dispatch_started_at`, `completed_at`, `error_code`, `error_detail` |
+| sent_outreach | `id`, `template_id`, `recipient_type`, `recipient_id`, `recipient_email`, `subject`, `body`, `sent_at`, `opened_at`, `replied_at`, `status`, `created_at`, `updated_at` |
+| startups | `id`, `name`, `slug`, `sectors`, `technology`, `country`, `city`, `website`, `linkedin_url`, `funding_total`, `funding_currency`, `funding_stage`, `founded_year`, `employees`, `founders`, `investors`, `description`, `raw_data`, `is_active`, `created_at`, `updated_at` |
+| suppressions | `id`, `scope`, `value`, `normalized_value`, `reason`, `source`, `active`, `created_at`, `updated_at` |
+
 ## Sales
 
 ```mermaid
@@ -126,6 +189,8 @@ erDiagram
   sales_accounts ||--o{ customer_orders : account_id
   sales_documents ||--o{ customer_orders : document_id
   sales_opportunities ||--o{ customer_orders : opportunity_id
+  sales_accounts ||--o{ sales_account_findings : account_id
+  sales_contacts |o--o{ sales_account_findings : contact_id
   users |o--o{ sales_accounts : owner_id
   sales_accounts |o--o{ sales_accounts : parent_id
   sales_segments |o--o{ sales_accounts : segment_id
@@ -153,7 +218,8 @@ erDiagram
 |---|---|
 | company_capabilities | `id`, `kind`, `name`, `evidence`, `valid_until`, `verified_by`, `verified_at`, `created_at`, `updated_at` |
 | customer_orders | `id`, `account_id`, `opportunity_id`, `document_id`, `po_number`, `po_date`, `po_evidence`, `deliver_by`, `amount`, `currency`, `state`, `acceptance_evidence`, `satisfaction`, `created_at`, `updated_at` |
-| sales_accounts | `id`, `name`, `normalized_name`, `domain`, `parent_id`, `kind`, `segment_id`, `industry`, `country`, `region`, `city`, `gstin`, `owner_id`, `notes`, `is_archived`, `created_at`, `updated_at`, `source_url`, `evidence`, `last_verified_on`, `confidence` |
+| sales_account_findings | `id`, `account_id`, `kind`, `value`, `context`, `page_url`, `last_seen_at`, `contact_id`, `is_dismissed`, `created_at`, `updated_at` |
+| sales_accounts | `id`, `name`, `normalized_name`, `domain`, `parent_id`, `kind`, `segment_id`, `industry`, `country`, `region`, `city`, `gstin`, `owner_id`, `notes`, `researched_at`, `research_note`, `is_archived`, `created_at`, `updated_at`, `source_url`, `evidence`, `last_verified_on`, `confidence` |
 | sales_activities | `id`, `occurred_at`, `kind`, `account_id`, `contact_id`, `lead_id`, `opportunity_id`, `summary`, `actor`, `reply_class`, `external_id` |
 | sales_contacts | `id`, `account_id`, `full_name`, `title`, `department`, `buying_role`, `email`, `phone`, `linkedin_url`, `lawful_basis`, `lawful_basis_note`, `email_invalid_at`, `created_at`, `updated_at`, `source_url`, `evidence`, `last_verified_on`, `confidence` |
 | sales_document_lines | `id`, `document_id`, `position`, `product_id`, `description`, `quantity`, `unit`, `unit_price`, `discount_percent`, `tax_rate`, `net_amount`, `tax_amount` |
@@ -164,6 +230,6 @@ erDiagram
 | sales_product_claims | `id`, `product_id`, `statement`, `evidence`, `verified_by`, `verified_at`, `created_at`, `updated_at` |
 | sales_products | `id`, `sku`, `name`, `is_service`, `description`, `unit`, `hsn_sac`, `currency`, `list_price`, `floor_price`, `tax_rate`, `is_active`, `created_at`, `updated_at` |
 | sales_qualification_weights | `criterion`, `weight`, `updated_by` |
-| sales_segments | `id`, `name`, `application`, `search_terms`, `geographies`, `is_active`, `created_at`, `updated_at` |
+| sales_segments | `id`, `name`, `application`, `search_terms`, `geographies`, `is_active`, `next_query`, `last_searched_at`, `last_result`, `created_at`, `updated_at` |
 | tender_requirements | `id`, `tender_id`, `kind`, `text`, `is_mandatory`, `capability_id`, `ruled_out` |
 | tenders | `id`, `reference`, `title`, `buyer`, `scope`, `currency`, `estimated_value`, `emd_amount`, `tender_fee`, `bid_security`, `submission_route`, `clarification_by`, `closes_on`, `award_information`, `state`, `created_at`, `updated_at`, `source_url`, `evidence`, `last_verified_on`, `confidence` |

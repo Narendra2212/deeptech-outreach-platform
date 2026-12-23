@@ -8,13 +8,23 @@ from sqlalchemy import func, or_, select
 
 from src.compliance.models import FilingState, Obligation
 from src.compliance.service import attention, today as company_today, visible
-from src.config.constants import MessageState
+from src.config.constants import TERMINAL_TARGET_STAGES, CommitmentStatus, MessageState, RoundStatus
 from src.core.enums import ApprovalState, WorkState
 from src.core.models import ApprovalRequest, WorkItem
 from src.core.work import CLOSED
 from src.dashboard.backend.deps import Caller, Session
-from src.database.models import InvestorFirm, OutreachMessage
+from src.database.models import (
+    Commitment,
+    FundraisingRound,
+    InvestorFirm,
+    InvestorPerson,
+    InvestorTarget,
+    OutreachMessage,
+)
 from src.database.types import utcnow
+from src.grants.models import GrantApplication, GrantState
+from src.outreach.campaigns import AREA
+from src.outreach.models import Campaign, CampaignState
 from src.sales.enums import LeadStage, OpportunityStage, OrderState, TenderState
 from src.sales.models import (
     CustomerOrder,
@@ -110,13 +120,45 @@ async def overview(session: Session, caller: Caller):
             tile("Filings to review", reviews, "#/compliance", alert=True)
 
     if caller.can("fundraising.read"):
+        for round_ in await session.scalars(
+            select(FundraisingRound).where(FundraisingRound.status == RoundStatus.ACTIVE)
+        ):
+            signed = await session.scalar(
+                select(func.sum(Commitment.amount)).where(
+                    Commitment.round_id == round_.id,
+                    Commitment.status.in_([CommitmentStatus.SIGNED, CommitmentStatus.WIRED]),
+                )
+            )
+            tile(f"{round_.name}: signed", f"{round_.currency} {signed or 0:,.0f}",
+                 f"#/fundraising/rounds/{round_.id}",
+                 f"of {round_.target_amount or 0:,.0f} being raised")  # fmt: skip
+        due = await _count(session, InvestorTarget, InvestorTarget.next_action_at <= now,
+                           InvestorTarget.stage.not_in(TERMINAL_TARGET_STAGES))  # fmt: skip
+        tile("Investor follow-ups due", due, "#/fundraising/rounds", alert=due)
+        soon = await _count(
+            session,
+            GrantApplication,
+            GrantApplication.state.in_([GrantState.PREPARING, GrantState.PENDING_APPROVAL]),
+            GrantApplication.closes_on.between(today, today + timedelta(days=21)),
+        )
+        tile("Grants closing in 21 days", soon, "#/grants/applications", alert=soon)
         messages = await _count(
             session,
             OutreachMessage,
             OutreachMessage.sales_contact_id.is_(None),
             OutreachMessage.state == MessageState.DRAFT,
         )
-        tile("Investor messages in draft", messages, "#/fundraising")
+        tile("Investor messages in draft", messages, "#/fundraising/messages")
+
+    mine = [a for a, area in AREA.items() if caller.can(f"{area}.read")]
+    if mine:
+        running = await _count(
+            session, Campaign, Campaign.audience.in_(mine), Campaign.state == CampaignState.ACTIVE
+        )
+        paused = await _count(
+            session, Campaign, Campaign.audience.in_(mine), Campaign.state == CampaignState.PAUSED
+        )
+        tile("Email campaigns running", running, "#/campaigns", f"{paused} paused", alert=paused)
     return {"tiles": tiles, "as_of": now}
 
 
@@ -136,7 +178,12 @@ _SEARCHED = (
     # Not for outside professionals, who see only some of these.
     ("compliance.write", Obligation, ("requirement", "rule"), "requirement", "Compliance",
      "#/compliance/items/{id}"),
-    ("fundraising.read", InvestorFirm, ("name",), "name", "Investor", "#/fundraising"),
+    ("fundraising.read", InvestorFirm, ("name",), "name", "Investor",
+     "#/fundraising/investors/{id}"),
+    ("fundraising.read", InvestorPerson, ("full_name", "work_email"), "full_name", "Investor person",
+     "#/fundraising/investors/{firm_id}"),
+    ("fundraising.read", GrantApplication, ("programme", "funder", "reference"), "programme",
+     "Grant", "#/grants/applications/{id}"),
 )  # fmt: skip
 
 
@@ -154,8 +201,14 @@ async def search(
             .limit(8)
         )
         for row in rows.unique():
-            keys = {k: getattr(row, k, None) for k in ("id", "account_id", "opportunity_id")}
+            keys = {
+                k: getattr(row, k, None) for k in ("id", "account_id", "opportunity_id", "firm_id")
+            }
             results.append(
-                {"type": label, "title": getattr(row, title), "link": link.format(**keys)}
+                {
+                    "type": label,
+                    "title": getattr(row, title),
+                    "link": link.format(**keys).removesuffix("/None"),
+                }
             )
     return {"items": results}

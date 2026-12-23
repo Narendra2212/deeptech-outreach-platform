@@ -3,6 +3,7 @@
 import { api, clearApiKey, setApiKey, setSignedInAs, setToken } from './api.js';
 import { ask, html, show } from './ui.js';
 import { renderAdmin } from './views/admin.js';
+import { renderCampaigns } from './views/campaigns.js';
 import { renderCompliance } from './views/compliance.js';
 import { renderErp } from './views/erp.js';
 import { renderInbox } from './views/inbox.js';
@@ -23,6 +24,7 @@ const views = {
   compliance: renderCompliance,
   finance: renderFinance,
   fundraising: renderFundraising,
+  campaigns: renderCampaigns,
   grants: renderGrants,
   agents: renderAgents,
   skills: renderSkills,
@@ -141,7 +143,7 @@ async function enterApp() {
   document.getElementById('change-password').hidden = !state.me.verified;
   document.getElementById('sign-out').textContent = state.me.verified ? 'Sign out' : 'Sign in';
   for (const link of document.querySelectorAll('#tabs a[data-needs]')) {
-    link.hidden = !state.me.permissions.includes(link.dataset.needs);
+    link.hidden = !link.dataset.needs.split(' ').some((p) => state.me.permissions.includes(p));
   }
   await loadReadiness();
   await route();

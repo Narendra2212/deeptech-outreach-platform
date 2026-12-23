@@ -76,7 +76,9 @@ _STAGE_WORDS = {
     "series c": "series_c",
     "growth stage": "growth",
 }
-_INVESTOR_RE = re.compile(r"\b(ventures?|capital|funds?|invest\w*|angels?|accelerators?|vc)\b", re.I)
+_INVESTOR_RE = re.compile(
+    r"\b(ventures?|capital|funds?|invest\w*|angels?|accelerators?|vc)\b", re.I
+)
 
 #: Commitments move forward one way. Money received is never un-received here.
 _COMMITMENT_MOVES = {
