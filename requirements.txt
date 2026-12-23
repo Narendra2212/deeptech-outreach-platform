@@ -73,6 +73,8 @@ python-dateutil>=2.8.2
 openpyxl>=3.1.2
 xlsxwriter>=3.1.0
 reportlab>=4.0.0
+pillow>=10.1
+segno>=1.6,<2
 
 # Monitoring
 structlog>=23.2.0

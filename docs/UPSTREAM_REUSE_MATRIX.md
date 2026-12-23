@@ -63,11 +63,13 @@ read from the repository at the commit shown.
 | Business intelligence | Superset | `7671804447` | Apache-2.0 | Candidate, not needed yet |
 | Business intelligence | Metabase | `4b6788247e` | AGPL-3.0, `enterprise` commercial | No |
 | Enrichment | None suitable | | | Published pages are read by the platform itself, with the page kept as source |
+| Marketing content | VyomQuant Growth OS | `acd6dd6d7d` | No licence file; the owner's own code, used at their request | **Ported**: brief to separate outputs, platform rules, wording gate, slide drawing, tagged links. Not taken: its database layer, trading rules, video worker and direct posting |
 
 Why no CRM was taken: approvals bound to the exact text, one do-not-contact list,
 the send record that prevents a second email, and the audit trail all have to cover
 investors and customers together. A second CRM would hold a second copy of people
 outside those rules.
 
-No source from any project in this file was copied into this repository. Code that
+Apart from the marketing content above, no source from a project in this file was
+copied into this repository. Code that
 was adopted is listed in [upstream/UPSTREAM_COMPONENTS.md](upstream/UPSTREAM_COMPONENTS.md).

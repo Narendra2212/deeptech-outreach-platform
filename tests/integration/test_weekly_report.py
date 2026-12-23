@@ -99,11 +99,11 @@ async def test_the_week_is_the_companys_not_the_servers():
     assert sunday.end == date(2026, 12, 13)
 
 
-async def test_a_founder_gets_all_thirteen_parts(company):
+async def test_a_founder_gets_all_fourteen_parts(company):
     founder = await company("founder")
     report = await prepare(founder)
     assert [s["key"] for s in report["sections"]] == [
-        "decisions", "fundraising", "grants", "sales", "cash", "procurement", "inventory",
+        "decisions", "fundraising", "grants", "sales", "marketing", "cash", "procurement", "inventory",
         "projects", "engineering", "production", "customers", "people", "compliance",
     ]  # fmt: skip
 
@@ -221,7 +221,7 @@ async def test_each_role_sees_only_its_own_parts(company, maker):
     report = (await ok(sales.get(API)))["items"][0]
     seen = await ok(sales.get(f"{API}/{report['id']}"))
     assert {s["key"] for s in seen["sections"]} == {
-        "decisions", "sales", "inventory", "projects", "customers",
+        "decisions", "sales", "marketing", "inventory", "projects", "customers",
     }  # fmt: skip
     # Not even that something is waiting for somebody else.
     async with maker() as s:

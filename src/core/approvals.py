@@ -26,6 +26,7 @@ from src.database.types import utcnow
 #: Every action that can need approval. Policies may be set for these only.
 KNOWN_ACTIONS = (
     "campaign.start",
+    "content.publish",
     "data_room.share",
     "grant.submit",
     "sales_document.issue",
@@ -136,6 +137,21 @@ class ApprovalService:
             exclude=None if request.allow_self_approval else by.name,
         )
         return request
+
+    async def withdraw(self, *, action: str, subject_type: str, subject_id: Any) -> None:
+        """Close what is still waiting, because its subject changed or was dropped."""
+        for request in await self.session.scalars(
+            select(ApprovalRequest)
+            .where(
+                ApprovalRequest.action == action,
+                ApprovalRequest.subject_type == subject_type,
+                ApprovalRequest.subject_id == str(subject_id),
+                ApprovalRequest.state.in_([ApprovalState.PENDING, ApprovalState.APPROVED]),
+            )
+            .with_for_update()
+        ):
+            request.state = ApprovalState.SUPERSEDED
+            request.resolved_at = utcnow()
 
     async def decide(
         self, request_id: int, *, approve: bool, by: Principal, reason: str | None = None

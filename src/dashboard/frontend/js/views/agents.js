@@ -80,7 +80,8 @@ async function renderRun(host, nav, id) {
     ${found.warnings.length ? html`<div class="banner warn">${found.warnings.map((w) => html`<div>${w}</div>`)}</div>` : ''}
     ${found.text ? html`<h3>${found.subject ?? 'Text'}</h3><pre class="output">${found.text}</pre>
       <p class="muted">Written by ${found.written_by === 'template' ? "the platform's own text" : found.written_by}.
-        ${found.message_id ? html`Saved as a draft: <a href="#/${r.area}/messages">open the messages</a>.` : ''}</p>` : ''}
+        ${found.message_id ? html`Saved as a draft: <a href="#/${r.area}/messages">open the messages</a>.` : ''}
+        ${found.output_id ? html`Kept in <a href="#/marketing/outputs/${String(found.output_id)}">Marketing</a>.` : ''}</p>` : ''}
     ${r.needs_review && can('agents.approve') ? html`<div class="inline-actions">${button('yes', 'May be used', {}, 'primary')}${button('no', 'Not to be used')}</div>` : ''}
     ${found.lines.length ? table([
       ['Found', (l) => html`<span class="wrap">${l.text}</span>`],

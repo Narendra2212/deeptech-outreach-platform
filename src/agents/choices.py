@@ -18,6 +18,7 @@ from src.database.models import (
 )
 from src.grants.models import GrantApplication, GrantSource
 from src.investors.models import InvestorActivity
+from src.marketing.models import ContentOutput, ContentRun, OutputState
 from src.sales.models import (
     SalesAccount,
     SalesActivity,
@@ -58,6 +59,14 @@ _CHOICES: dict[str, tuple[str, Any]] = {
         "fundraising",
         select(InvestorMeeting.id, InvestorMeeting.title).where(
             InvestorMeeting.account_id.is_(None)
+        ),
+    ),
+    "content": (
+        "marketing",
+        select(ContentOutput.id, ContentRun.topic, ContentOutput.channel)
+        .join(ContentRun, ContentRun.id == ContentOutput.run_id)
+        .where(
+            ContentOutput.state.in_([OutputState.PENDING, OutputState.FAILED, OutputState.DRAFT])
         ),
     ),
     "segment": ("sales", select(SalesSegment.id, SalesSegment.name)),

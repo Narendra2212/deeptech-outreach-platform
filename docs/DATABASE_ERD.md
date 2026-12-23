@@ -169,6 +169,24 @@ erDiagram
 | pipeline_events | `id`, `target_id`, `from_stage`, `to_stage`, `reason`, `actor`, `occurred_at` |
 | warm_introductions | `id`, `target_id`, `connector_name`, `connector_email`, `relationship_note`, `strength`, `requested_at`, `introduced_at`, `declined_at`, `created_at`, `updated_at` |
 
+## Marketing
+
+```mermaid
+erDiagram
+  content_runs ||--o{ content_outputs : run_id
+  sales_products |o--o{ content_plans : product_id
+  content_outputs ||--o{ content_results : output_id
+  content_plans |o--o{ content_runs : plan_id
+  sales_products |o--o{ content_runs : product_id
+```
+
+| Table | Columns |
+|---|---|
+| content_outputs | `id`, `run_id`, `format`, `channel`, `state`, `title`, `body`, `written_by`, `note`, `planned_on`, `published_on`, `published_url`, `published_by`, `version`, `created_at`, `updated_at` |
+| content_plans | `id`, `name`, `topics`, `used`, `every_days`, `next_on`, `is_active`, `product_id`, `created_at`, `updated_at`, `angle`, `audience`, `call_to_action`, `link`, `instructions`, `theme`, `formats`, `channels`, `created_by` |
+| content_results | `id`, `output_id`, `on_date`, `views`, `reactions`, `comments`, `clicks`, `enquiries`, `note`, `entered_by`, `created_at`, `updated_at` |
+| content_runs | `id`, `topic`, `message`, `points`, `facts`, `product_id`, `plan_id`, `created_at`, `updated_at`, `angle`, `audience`, `call_to_action`, `link`, `instructions`, `theme`, `formats`, `channels`, `created_by` |
+
 ## Messages, finance and discovery
 
 ```mermaid

@@ -88,6 +88,27 @@ Runway uses approved months only, and needs the opening cash to be set.
 **Data room.** An approver clears a file for investors. **Share files** makes a link
 for one named person, which a second person approves. The link is shown once.
 
+## Marketing
+
+A brief says what to write about, for whom and for which platforms. Each piece is
+then written, checked and approved on its own.
+
+1. Marketing › New brief. Give the topic, the main message and the points to use.
+   Add ` | https://…` after a point to name its source. Choose a product if its
+   verified claims should appear.
+2. Read each draft. "To fix" must be put right; "To check" is for your judgement.
+   Parts in square brackets are for you to fill in.
+3. Plan a date and press Request approval. Someone else approves that exact text.
+   Any later change to it needs approval again.
+4. Copy the text, or download the slides with their caption, and publish it
+   yourself. Then press "I published it" and give the link.
+5. Add figures from the platform when you have them. Leave out what you do not know.
+
+A plan holds a list of topics. Each morning the next topic that is due becomes
+drafts. A plan never approves or publishes. Add enquiries as leads in Sales.
+
+Without a language model the drafts are simple and built only from your brief.
+
 ## Meetings
 
 A meeting's page has a preparation sheet: who, what is known, what to ask, what may

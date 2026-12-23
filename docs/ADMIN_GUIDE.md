@@ -77,6 +77,13 @@ beside it. None can send, approve or submit. With an `OPENAI_API_KEY`, some writ
 better text; without one they use the platform's own. Text with a figure, link or
 claim that is not in the records is refused. `AGENT_TOKENS_A_DAY` caps use.
 
+## Marketing
+
+Give the Marketing role to people who prepare content. Only a founder can approve
+it. A rule for `content.publish` can ask for more than one approver. The wording checks catch
+common mistakes; they are not legal advice. Platform limits are in
+`src/marketing/channels.py` and need changing when a platform changes them.
+
 ## Company profile
 
 Fundraising › Company profile holds the facts that grants and messages rely on.

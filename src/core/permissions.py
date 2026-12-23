@@ -17,6 +17,7 @@ import re
 MODULES = (
     "fundraising",
     "sales",
+    "marketing",
     "finance",
     "procurement",
     "inventory",
@@ -57,10 +58,14 @@ ROLES: dict[str, frozenset[str]] = {
         | _r("procurement", "inventory", "sales", "projects", "agents")
     ),
     "fundraising": frozenset(_rw("fundraising", "agents", "reports") | _r("finance")),
-    "sales": frozenset(_rw("sales", "agents", "reports") | _r("projects", "inventory")),
-    "sales_manager": frozenset(
-        _all("sales") | _rw("agents", "reports") | _r("projects", "inventory")
+    "sales": frozenset(
+        _rw("sales", "agents", "reports") | _r("marketing", "projects", "inventory")
     ),
+    "sales_manager": frozenset(
+        _all("sales") | _rw("agents", "reports") | _r("marketing", "projects", "inventory")
+    ),
+    # Prepares content. A founder approves what is said in public.
+    "marketing": frozenset(_rw("marketing", "agents", "reports") | _r("sales")),
     "procurement": frozenset(
         _rw("procurement", "reports") | _r("inventory", "manufacturing", "projects")
     ),
@@ -134,6 +139,8 @@ _RULES: list[tuple[str, str, str]] = [
     (r"POST", r"/api/sales/messages/.*/(approve|reserve-send|gmail-draft)", "sales.approve"),
     (r"GET", r"/api/sales(/.*)?", "sales.read"),
     (r".*", r"/api/sales(/.*)?", "sales.write"),
+    (r"GET", r"/api/marketing(/.*)?", "marketing.read"),
+    (r".*", r"/api/marketing(/.*)?", "marketing.write"),
     (r"POST", r"/api/compliance/.*/review", "compliance.approve"),
     (r"GET", r"/api/compliance(/.*)?", "compliance.read"),
     (r".*", r"/api/compliance(/.*)?", "compliance.write"),

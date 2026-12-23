@@ -121,7 +121,7 @@ async def list_history(
     offset: Offset = 0,
 ):
     """Runs the caller may read, newest first."""
-    seen = [a for a in ("fundraising", "sales") if caller.can(f"{a}.read")]
+    seen = [a for a in ("fundraising", "sales", "marketing") if caller.can(f"{a}.read")]
     query = select(AgentRun).where(
         or_(AgentRun.area.in_(seen), and_(AgentRun.area == "agents", AgentRun.actor == caller.name))
     )

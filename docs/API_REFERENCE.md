@@ -288,6 +288,30 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 |---|---|---|---|
 | GET | `/api/investors` | fundraising.read | List investors with filters. |
 
+## marketing
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/api/marketing/briefs` | marketing.read | List Briefs |
+| POST | `/api/marketing/briefs` | marketing.write | Create the brief and its empty outputs. Each is then written on its own. |
+| GET | `/api/marketing/briefs/{run_id}` | marketing.read | Show Brief |
+| PATCH | `/api/marketing/briefs/{run_id}` | marketing.write | Change Brief |
+| GET | `/api/marketing/calendar` | marketing.read | What is planned, and what went online in the last 60 days. |
+| GET | `/api/marketing/options` | marketing.read | What a brief may choose from. |
+| GET | `/api/marketing/outputs/{output_id}` | marketing.read | Show Output |
+| PATCH | `/api/marketing/outputs/{output_id}` | marketing.write | Change Output |
+| POST | `/api/marketing/outputs/{output_id}/cancel` | marketing.write | Cancel Output |
+| POST | `/api/marketing/outputs/{output_id}/published` | marketing.write | Record that a person put it online. The platform itself posts nothing. |
+| POST | `/api/marketing/outputs/{output_id}/results` | marketing.write | Add Result |
+| GET | `/api/marketing/outputs/{output_id}/slides` | marketing.read | The slides and the caption as one ZIP file. |
+| GET | `/api/marketing/outputs/{output_id}/slides/{number}` | marketing.read | Show Slide |
+| POST | `/api/marketing/outputs/{output_id}/submit` | marketing.write | Ask for approval of this exact text. |
+| POST | `/api/marketing/outputs/{output_id}/write` | marketing.write | Draft it, or draft it again. Replaces the text that is there. |
+| GET | `/api/marketing/plans` | marketing.read | List Plans |
+| POST | `/api/marketing/plans` | marketing.write | Add Plan |
+| PATCH | `/api/marketing/plans/{plan_id}` | marketing.write | Change Plan |
+| GET | `/api/marketing/summary` | marketing.read | Show Summary |
+
 ## meetings
 
 | Method | Path | Permission | Purpose |

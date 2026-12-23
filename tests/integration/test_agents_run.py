@@ -50,7 +50,7 @@ async def run(client, key, **inputs):
 async def test_every_agent_says_what_it_may_do(company):
     team = await company("fundraising")
     items = (await ok(team.get(R)))["items"]
-    assert len(items) == 29
+    assert len(items) == 30
     for item in items:
         assert item["what"] and item["tools"] and item["seconds"] > 0, item["key"]
         assert set(registry.AGENTS[item["key"]].tools) <= set(tools.TOOLS)
@@ -92,6 +92,9 @@ async def test_every_agent_works_without_a_language_model(company, monkeypatch):
     }
     segment = await ok(founder.post("/api/sales/segments", json=segment))
 
+    content = {"topic": "Silos", "formats": ["post"], "channels": ["linkedin"]}
+    content = await ok(founder.post("/api/marketing/briefs", json=content))
+
     outside = {
         "grant-discovery", "investor-discovery", "investor-research", "lead-discovery",
         "company-research",
@@ -100,7 +103,7 @@ async def test_every_agent_works_without_a_language_model(company, monkeypatch):
         "source_id": source["id"], "round_id": round_["id"], "firm_id": firm["id"],
         "target_id": target["id"], "person_id": person["id"], "application_id": application["id"],
         "segment_id": segment["id"], "account_id": account["id"], "lead_id": lead["id"],
-        "contact_id": contact["id"],
+        "contact_id": contact["id"], "output_id": content["outputs"][0]["id"],
     }  # fmt: skip
     special = {
         "grant-research": {"opportunity_id": grant["id"]},

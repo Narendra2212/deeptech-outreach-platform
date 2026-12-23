@@ -210,7 +210,7 @@ Without them, text files and plain web pages still work.
 
 ## How the skills are used
 
-The 70 skills give instructions. `src/agents/registry.py` pairs them with 29
+The 70 skills give instructions. `src/agents/registry.py` pairs them with 30
 agents, which receive only the records their tools read, and whose output is saved
 as a run to be reviewed. A skill cannot call a tool or reach a record by itself.
 

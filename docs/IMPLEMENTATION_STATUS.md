@@ -38,7 +38,7 @@ workflows are in `tests/integration/test_acceptance.py`.
 | 19 | Dashboard from records | Tested, screen | Acceptance A, B, C, E | |
 | 20 | Tests pass, documents match | Done | Below | |
 
-Also in this release: 29 agents with their own tools, limits and run history
+Also in this release: 30 agents with their own tools, limits and run history
 (`test_agents_run`); tags, own fields, saved lists, duplicates and export
 (`test_directory`); erasing a person (`test_directory`).
 
@@ -76,7 +76,8 @@ to 5 were not in the text received, so nothing here was checked against them.
 | 11 | Engineering change requests, revisions, test records | Not started | | | ERPNext refuses edits to a submitted BOM |
 | 12 | BOM, work order, material consumption | External | Operations | `test_erpnext_live` | Quality inspection is approvable but was not tested |
 | 13 | Customer support, warranty, service | Not started | | | |
-| 14 | Marketing | Not started | | | |
+| 14 | Content: one brief to posts, articles, carousels and video scripts for 12 platforms; wording checks; approval of the exact text; plans, calendar and results | New | `src/marketing`, Marketing | `test_marketing`, `test_marketing_content`, UI walkthrough | Ported from VyomQuant Growth OS. A person publishes and types in the figures: nothing is posted to or read from a social platform. Videos are scripts, not films. Never run against a real language model |
+| 14 | Social posting, rendered video, website, events, partners, advertising | Not started | | | Posting needs each platform's developer approval; video needs a second server |
 | 15 | HR | Not started | | | |
 | 16 | Compliance register: applicability, dates, evidence, professional review, reminders, handoff pack | New | `src/compliance`, Compliance | `test_compliance`, UI walkthrough | Holds no rules or dates until people enter them. Files are kept in the database, up to 15 MB each, and are not virus-scanned |
 | 17 | Document extraction | Incomplete | `src/documents` | `test_document_and_crawler_adapters` | Docling is not installed |
@@ -84,9 +85,9 @@ to 5 were not in the text received, so nothing here was checked against them.
 | 17 | General document store | Not started | | | |
 | 18 | Links between lead, quotation, order and ERP records | New | `erp_links`, foreign keys | `test_sales`, `test_erpnext_live` | |
 | 19 | Drafting agents, 70 skills, review | Verified | `src/ai_engine` | `test_agents_api`, `test_cfo_agent` | Never run against a real model |
-| 19 | Agent registry: inputs, tools, sources, cost, retries, time limit, review | New | `src/agents`, AI agents | `test_agents_run`, UI walkthrough | Fundraising, sales and CRM only |
+| 19 | Agent registry: inputs, tools, sources, cost, retries, time limit, review | New | `src/agents`, AI agents | `test_agents_run`, UI walkthrough | Fundraising, sales, marketing and CRM only |
 | 20 | Scheduled jobs: history, rehearsal, retries, problems, switching off, schedule | New | `src/automation`, Automation centre | `test_automations`, UI walkthrough | |
-| 20 | Weekly company report: thirteen parts by role, compared with the week before, comments, review | New | `src/reports`, Weekly report | `test_weekly_report`, `test_erpnext_live`, UI walkthrough | Engineering changes, warranty and HR are named as missing until those modules exist. No separate project report |
+| 20 | Weekly company report: fourteen parts by role, compared with the week before, comments, review | New | `src/reports`, Weekly report | `test_weekly_report`, `test_erpnext_live`, UI walkthrough | Engineering changes, warranty and HR are named as missing until those modules exist. No separate project report |
 | 20 | Configurable workflows | Not started | | | |
 | 21 | Overview, next actions, approvals, search, role-based menus | New | `src/dashboard/frontend` | UI walkthrough, `test_ui_serving` | The calendar covers compliance dates only |
 | 22–24 | Accounts, roles, sessions, audit, startup migrations | New | `src/core` | `test_platform_core` | No second factor or single sign-on |
@@ -98,9 +99,9 @@ to 5 were not in the text received, so nothing here was checked against them.
 
 | Check | Result |
 |---|---|
-| Unit tests | 689 passed |
-| Integration tests, PostgreSQL, acceptance A to E included | 255 passed |
-| ERPNext 16.64.0, running instance | 8 passed |
+| Unit tests | 736 passed |
+| Integration tests, PostgreSQL, acceptance A to E included | 266 passed |
+| ERPNext 16.64.0, running instance | 8 passed; not repeated since Marketing was added |
 | Interface walkthrough in Chromium | passed |
 | Migrations: empty, adopted, concurrent, reversed | passed |
 | Known vulnerabilities in dependencies | 1, ignored by name: Pillow `ImageMath`, no fix released, not used here |

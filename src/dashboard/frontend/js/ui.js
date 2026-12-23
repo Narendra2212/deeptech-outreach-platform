@@ -35,9 +35,9 @@ export const words = (value) => String(value ?? '').replaceAll('_', ' ');
 export const can = (permission) => state.me?.permissions.includes(permission) ?? false;
 
 const TONES = {
-  bad: ['gave_up', 'expired', 'lost', 'rejected', 'declined', 'cancelled', 'overdue', 'no_bid', 'not_awarded', 'no', 'unverified', 'blocked', 'withdrawn', 'passed', 'negative', 'bounce', 'unsubscribe', 'critical', 'ineligible', 'not_met'],
+  bad: ['gave_up', 'expired', 'lost', 'rejected', 'declined', 'cancelled', 'overdue', 'no_bid', 'not_awarded', 'no', 'unverified', 'blocked', 'withdrawn', 'passed', 'negative', 'late', 'bounce', 'unsubscribe', 'critical', 'ineligible', 'not_met'],
   warn: ['failed', 'off', 'running', 'to_check', 'suitable_with_conditions', 'to_review', 'due_soon', 'renewal_due', 'pending', 'paused', 'soft_circled', 'verbal', 'hard', 'soft_circle', 'preparing', 'clarification', 'in_gmail_drafts', 'sending_unclear', 'queued', 'pending_approval', 'nurture', 'undetermined', 'unknown', 'reserved', 'draft', 'review', 'low', 'potentially_eligible', 'requires_manual_verification', 'insufficient_information', 'assumption', 'plan', 'check', 'forthcoming', 'closed', 'draft_only', 'controlled'],
-  ok: ['succeeded', 'suitable', 'reviewed', 'applies', 'won', 'issued', 'accepted', 'approved', 'executed', 'completed', 'can_bid', 'yes', 'awarded', 'sent', 'qualified', 'engaged', 'confirmed', 'high', 'converted', 'active', 'replied', 'positive', 'meeting_requested', 'deck_requested', 'approval', 'signed', 'wired', 'committed', 'investors', 'verified', 'eligible', 'met', 'open'],
+  ok: ['succeeded', 'suitable', 'reviewed', 'applies', 'won', 'issued', 'published', 'accepted', 'approved', 'executed', 'completed', 'can_bid', 'yes', 'awarded', 'sent', 'qualified', 'engaged', 'confirmed', 'high', 'converted', 'active', 'replied', 'positive', 'meeting_requested', 'deck_requested', 'approval', 'signed', 'wired', 'committed', 'investors', 'verified', 'eligible', 'met', 'open'],
 };
 
 export function pill(value) {

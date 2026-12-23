@@ -6,16 +6,25 @@ import re
 from collections import Counter
 from typing import Annotated, Any, Literal
 
+from pydantic import Field
+
 from src.agents.base import Agent, Changes, Context, Draft, Inputs, Line, Report, pick
 from src.agents.tools import CLEARED
 from src.config.constants import CommitmentStatus, TargetStage
 from src.investors.outreach import Purpose as InvestorPurpose
+from src.marketing.channels import ANGLES, CHANNELS, how
 from src.outreach.replies import SUGGESTED, classify_reply
 from src.sales.enums import CanMeet
 from src.sales.models import FindingKind
 from src.sales.outreach import Purpose as SalesPurpose
 
 FUNDRAISING, SALES, CRM = "Fundraising", "Sales", "CRM and operations"
+MARKETING = "Marketing"
+
+
+class ForContent(Inputs):
+    output_id: Annotated[int, pick("content", "Planned content")]
+    instruction: Annotated[str, Field(title="What to change", max_length=500)] = ""
 
 
 class ForSource(Inputs):
@@ -660,6 +669,51 @@ async def performance_reporting(ctx: Context, given: Nothing) -> Report:
 
 
 F, C = "fundraising", "sales"
+
+
+async def content_writer(ctx: Context, given: ForContent) -> Draft:
+    from src.marketing.service import ContentError, findings
+
+    output, baseline = await ctx.use("content_brief", given.output_id)
+    if given.instruction and output.body:
+        if ctx.model is None:
+            raise ContentError("Changing a text on request needs a language model. Edit it here.")
+        baseline = output.body
+    run, spec, before = output.run, CHANNELS[output.channel], output.written_by
+    version = output.version
+    facts = [Line(text=f["text"], source=f["source"], checked=f["checked"]) for f in run.facts]
+    facts += [
+        Line(text=p["text"], source=p.get("source_url"), checked=bool(p.get("source_url")))
+        for p in run.points
+    ]
+    wishes = [
+        f"Write for {spec.label}. {how(output.channel, output.format)} At most {spec.limit} characters.",
+        ANGLES[run.angle],
+        f"Readers: {run.audience}." if run.audience else "",
+        "Start with the reader's problem and mention the company once, near the end.",
+        "Start each slide with a line '## Heading', and put the line 'Caption:' before the caption."
+        if output.format == "carousel" else "",
+        run.instructions or "",
+        given.instruction,
+    ]  # fmt: skip
+    text, writer, warnings = await ctx.write(
+        " ".join(w for w in wishes if w), facts, baseline, limit=spec.limit + 2000
+    )
+    if writer == "template" and baseline == output.body:
+        writer = before
+    output = await ctx.use("save_content", output.id, version, text, writer, "; ".join(warnings))
+    found = findings(output)
+    return Draft(
+        summary=f"{spec.label}: {output.title}",
+        text=text,
+        subject=output.title,
+        output_id=output.id,
+        written_by=writer,
+        lines=facts,
+        warnings=[*warnings, *found.problems, *found.warnings],
+    )
+
+
 _ALL = (
     Agent("grant-discovery", "Grant discovery", FUNDRAISING, F,
           "Reads one official funding page and saves the programmes on it.",
@@ -740,6 +794,10 @@ _ALL = (
     Agent("sales-pipeline", "Sales pipeline analyst", SALES, C,
           "Sums up open deals by stage, and those past their date.",
           Nothing, Report, pipeline_analyst, ("sales_pipeline",)),
+    Agent("content-writer", "Content writer", MARKETING, "marketing",
+          "Drafts a post, article, carousel or video script from its brief and recorded facts.",
+          ForContent, Draft, content_writer, ("content_brief", "save_content"),
+          seconds=150, approved_elsewhere=True),
     Agent("relationships", "Relationship manager", CRM, "agents",
           "Finds people in progress nobody has been in touch with for a while.",
           Quiet, Report, relationship_manager, ("quiet_relationships",)),

@@ -119,7 +119,11 @@ async def run_agent(
             run.output = getattr(result, "text", None) or result.summary
             run.warnings = {"items": result.warnings}
             # A message has an approval of its own. Other prose is reviewed here.
-            run.needs_review = agent.writes_prose and not getattr(result, "message_id", None)
+            run.needs_review = (
+                agent.writes_prose
+                and not agent.approved_elsewhere
+                and not getattr(result, "message_id", None)
+            )
         record(session, by, f"agent.{run.state}", "agent_run", run.id, {"agent": {"to": key}})
         await session.commit()
         await session.refresh(run)

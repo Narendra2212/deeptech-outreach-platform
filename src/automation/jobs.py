@@ -271,6 +271,24 @@ async def rank(ctx: Context) -> dict[str, Any]:
     return {"ranked": await rank_all(ctx.session, ctx.settings)}
 
 
+async def prepare_content(ctx: Context) -> dict[str, Any]:
+    from src.ai_engine.agents.providers import get_default_model
+    from src.marketing.service import prepare
+
+    return await prepare(ctx.maker, ctx.settings, get_default_model())
+
+
+async def rehearse_content(ctx: Context) -> dict[str, Any]:
+    """Which plans would start a topic. Writes nothing and asks no language model."""
+    from src.compliance.service import today
+    from src.marketing.models import ContentPlan
+
+    plans = await ctx.session.scalars(
+        select(ContentPlan).where(ContentPlan.is_active, ContentPlan.next_on <= today())
+    )
+    return {"would_start": [p.topics[p.used] for p in plans if p.used < len(p.topics)]}
+
+
 # -- keeping people on track ---------------------------------------------------
 
 
@@ -381,6 +399,12 @@ _ALL = (
         "rank-opportunities", "Rank opportunities",
         "Scores each opportunity against the company profile.",
         "fundraising", "30 6 * * *", rank,
+    ),
+    Job(
+        "prepare-content", "Prepare marketing content",
+        "Starts the next topic of each content plan that is due, and writes drafts still missing.",
+        "marketing", "0 2 * * *", prepare_content, rehearse_content,
+        "Makes drafts only. An approver decides on each text and a person publishes it.",
     ),
     Job(
         "weekly-report", "Prepare the weekly report",

@@ -11,6 +11,7 @@ import src.crm.models  # noqa: F401, E402
 import src.erp.models  # noqa: F401, E402
 import src.grants.models  # noqa: F401, E402
 import src.investors.models  # noqa: F401, E402
+import src.marketing.models  # noqa: F401, E402
 import src.outreach.models  # noqa: F401, E402
 import src.reports.models  # noqa: F401, E402
 import src.sales.models  # noqa: F401, E402
