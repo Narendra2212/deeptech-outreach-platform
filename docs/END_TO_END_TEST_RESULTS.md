@@ -1,0 +1,48 @@
+# End-to-end test results
+
+Run on 2026-12-23 in a development container: Python 3.11, PostgreSQL, ERPNext
+16.64.0, Chromium. No test sent mail, called a language model or touched production.
+
+| Acceptance test (§30) | Result | Evidence |
+|---|---|---|
+| Fundraising: target to approved, queued message | Pass | `test_end_to_end.py` |
+| Grant: discovery to eligibility | Pass in part | `test_grants.py`. No application workflow |
+| B2B: lead to purchase order | Pass | `test_sales.py`, `ui_walkthrough.mjs` |
+| ERP: order, shortage, purchase, receipt, bill, payment, delivery | Pass | `test_erpnext_live.py` |
+| Sales invoice | Refused as designed until GST is classified | `test_erpnext_live.py` |
+| Project created from an order | Pass | `test_erpnext_live.py` |
+| Manufacturing: BOM, work order, consumption | Pass | `test_erpnext_live.py` |
+| Engineering change control | Not built | |
+| Finance: trial balance balances after the above | Pass | `test_erpnext_live.py` |
+| HR, compliance | Not built | |
+| Cross-module: company to ERPNext order in the interface | Pass | `ui_walkthrough.mjs` |
+
+| Failure and security test (§30, §31) | Result |
+|---|---|
+| Three simultaneous handoffs create one order | Pass |
+| Lost reply from ERPNext is settled without resending | Pass |
+| ERPNext write rolled back by a collision is repeated; unknown outcome is not | Pass |
+| A reused record number does not attach to another customer | Pass |
+| Change after approval cancels it, in the platform and ERPNext | Pass |
+| Nobody approves their own request | Pass |
+| Each role sees only its part of menus, search, overview and ERPNext | Pass |
+| Markup in names is shown as text | Pass |
+| Database dump and restore | Pass |
+| Customer and vendor isolation | Not applicable: no such accounts |
+| Load, penetration test | Not done |
+
+## Running them
+
+```bash
+DATABASE_URL=postgresql://... pytest
+```
+
+```bash
+ERP_TEST_URL=... ERP_TEST_KEY=... ERP_TEST_SECRET=... DATABASE_URL=... pytest tests/integration/test_erpnext_live.py
+```
+
+```bash
+UI_URL=http://localhost:8011 UI_KEY=... WITH_ERP=1 node tests/e2e/ui_walkthrough.mjs
+```
+
+Use throwaway databases. The last two leave their records behind.

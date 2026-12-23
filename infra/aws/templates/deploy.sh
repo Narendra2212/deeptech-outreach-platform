@@ -49,6 +49,8 @@ GOOGLE_API_KEY=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(js
 GOOGLE_CSE_ID=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("google_cse_id",""))')
 BING_API_KEY=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("bing_api_key",""))')
 SERPAPI_KEY=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("serpapi_key",""))')
+ALLOW_SHARED_API_KEY=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(str(json.load(sys.stdin).get("allow_shared_api_key",True)).lower())')
+PUBLIC_BASE_URL=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("public_base_url",""))')
 
 # .env is written with 0600 perms, root-owned, and is not part of any git
 # repo on this box -- it only ever exists on the instance itself.
@@ -65,6 +67,8 @@ GOOGLE_API_KEY=$GOOGLE_API_KEY
 GOOGLE_CSE_ID=$GOOGLE_CSE_ID
 BING_API_KEY=$BING_API_KEY
 SERPAPI_KEY=$SERPAPI_KEY
+ALLOW_SHARED_API_KEY=$ALLOW_SHARED_API_KEY
+PUBLIC_BASE_URL=$PUBLIC_BASE_URL
 ECR_IMAGE=$ECR_REPOSITORY_URL:$IMAGE_TAG
 EOF
 

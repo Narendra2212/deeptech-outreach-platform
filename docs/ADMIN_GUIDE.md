@@ -1,0 +1,49 @@
+# Administrator guide
+
+## First start
+
+1. Open `/ui`, choose **Use the shared API key instead**, and enter `API_KEY`.
+2. Admin › People › **Add person**, role *founder*. The shared key can create
+   this one account only.
+3. Sign out, sign in as that person, and add everyone else. A second founder or
+   sales manager is needed before anything can be approved, because nobody
+   approves their own request.
+4. Set `ALLOW_SHARED_API_KEY=false` and restart.
+
+## Approval rules
+
+Admin › Approvals. A rule names an action, an amount it applies from, and how
+many approvers it needs. The rule with the highest matching amount applies. Only
+a founder can change rules.
+
+## Connecting ERPNext
+
+```bash
+docker compose -f docker/docker-compose.erp.yml up -d
+```
+
+```bash
+ERP_BASE_URL=http://localhost:8080 ERP_ADMIN_PASSWORD=... python scripts/setup_erpnext.py --company "Aerora Dynamics Private Limited" --abbr ADPL
+```
+
+The script prints a key and secret. Enter them with the address under Settings.
+Running it again replaces the secret. In ERPNext, give people read and create
+rights but keep submit for the integration user, or they can bypass approvals.
+
+Tax on orders is posted to **GST To Be Classified**. Ask the accountant to set up
+the CGST, SGST and IGST accounts and split it. Sales invoices are refused until then.
+
+## Someone leaves
+
+Admin › People › **Suspend**. Their sessions end at once. Reassign their tasks
+from the Inbox. Suspend their ERPNext login separately.
+
+## Settings
+
+| Variable | Purpose |
+|---|---|
+| `SECRET_ENCRYPTION_KEY` | Protects stored credentials. Keep a copy apart from the database backup |
+| `ALLOW_SHARED_API_KEY` | `false` once accounts exist |
+| `PUBLIC_BASE_URL` | Public address, needed for unsubscribe links |
+| `COMPANY_NAME` | Printed on quotations |
+| `ERP_COMPANY` | Only if ERPNext holds more than one company |

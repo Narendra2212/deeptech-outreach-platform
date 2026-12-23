@@ -2,7 +2,7 @@
 #
 # ERPNext is GPL-3.0. It is consumed over its REST API as an unmodified,
 # independently deployed program; no ERPNext source is copied into src/.
-# See docs/LICENCE_COMPLIANCE.md.
+# See docs/upstream/LICENCE_COMPLIANCE.md.
 #
 # It is the single ledger, single item master and single stock ledger. The
 # platform holds approvals, sales and links, never a second copy of a balance.
@@ -11,8 +11,7 @@
 #   export ERP_DB_ROOT_PASSWORD=... ERP_ADMIN_PASSWORD=...
 #   docker compose -f docker/docker-compose.erp.yml up -d
 #   docker compose -f docker/docker-compose.erp.yml logs -f create-site
-# Then create an API key for a dedicated integration user in ERPNext and enter
-# it in the platform's Settings page.
+# Then run scripts/setup_erpnext.py and enter the key it prints under Settings.
 #
 # Needs about 4 GB of memory of its own. It does not fit on the t3.medium that
 # runs the platform today.

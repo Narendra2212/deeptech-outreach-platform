@@ -1,6 +1,6 @@
 """Caching utilities using Redis."""
 
-import pickle
+import json
 from typing import Any
 
 import redis
@@ -13,7 +13,7 @@ settings = get_settings()
 
 
 class CacheManager:
-    """Redis-based cache manager."""
+    """Redis-based cache for values that JSON can hold."""
 
     def __init__(self):
         self._redis: redis.Redis | None = None
@@ -41,7 +41,7 @@ class CacheManager:
             if self._redis:
                 data = self._redis.get(key)
                 if data:
-                    return pickle.loads(data)
+                    return json.loads(data)
             else:
                 return self._memory_cache.get(key)
         except Exception as e:
@@ -57,7 +57,7 @@ class CacheManager:
         """Set value in cache."""
         try:
             if self._redis:
-                data = pickle.dumps(value)
+                data = json.dumps(value)
                 if ttl:
                     self._redis.setex(key, ttl, data)
                 else:

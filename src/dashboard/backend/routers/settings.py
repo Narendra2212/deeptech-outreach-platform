@@ -12,10 +12,8 @@ in a response and the service layer logs only the masked hint.
 
 Access control
 --------------
-These endpoints are guarded by the same ``X-API-Key`` as the rest of the API,
-which is coarse: anyone who can read a figure can also change the Gmail token.
-``docs/DEPLOYMENT_READINESS.md`` §1.2 records that as a production blocker, and
-it applies with particular force here.
+Reading needs ``settings.read`` and changing needs ``settings.write``. The shared
+API key still has both until ``ALLOW_SHARED_API_KEY`` is false.
 """
 
 from typing import Any

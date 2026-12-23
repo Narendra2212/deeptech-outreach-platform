@@ -5,9 +5,10 @@ Audit date: **2026-12-17**
 
 This repository is MIT-licensed (`pyproject.toml`: `license = {text = "MIT"}`).
 
-## 1. Open action — vendored reference tree
+## 1. Closed action — vendored reference tree
 
-**Severity: high. Needs a decision before the next push.**
+**Resolved:** the directory was deleted and nothing from it was adopted. The
+finding is kept for the record.
 
 The working tree contains an untracked directory, `deeptech-outreach-platform-main/`,
 holding eight extracted third-party projects (~1.2 GB). It has no nested `.git`
@@ -106,3 +107,14 @@ Deferred until the relevant component is actually adopted:
   disk capacity; see `docs/IMPLEMENTATION_STATUS.md`.
 - Per-file header review of Outreachr before porting any of its TypeScript.
 - Enterprise-directory review for `activepieces` if it is ever reconsidered.
+
+## ERPNext, added 2026-12-22
+
+ERPNext is GPL-3.0. It runs unmodified from its published image as its own
+service with its own database, and the platform talks to it over its public REST
+API. No ERPNext code is copied, linked or imported, and `scripts/setup_erpnext.py`
+only calls that API. If ERPNext itself is ever modified or given to others, its
+licence terms apply to that copy. This is an engineering reading, not legal advice.
+
+Projects considered and not used are in
+[UPSTREAM_REUSE_MATRIX.md](../UPSTREAM_REUSE_MATRIX.md).

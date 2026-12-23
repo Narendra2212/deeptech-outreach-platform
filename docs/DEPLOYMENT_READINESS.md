@@ -3,11 +3,23 @@
 Aerora Dynamics Private Limited — DeepTech Outreach Platform
 Branch: `feat/upstream-integration` · Reviewed: **2026-12-19**
 
-**Verdict: not ready for production. Ready for a staging deployment** once the
-three blockers in §1 are cleared.
-
-The engineering is verified; the operational surround is not. Nothing below is
-inferred — every claim names how it was checked.
+> **Update, 2026-12-23.** Sections 1.2 and 1.3 are resolved in code: people have
+> accounts and roles, and migrations run at startup and adopt the present
+> production database. That version **has not been deployed**, and the verdict is
+> still **not ready for production**. Before releasing it:
+>
+> 1. Back up the production database and rehearse the upgrade on a copy.
+> 2. Copy the changed `docker-compose.prod.yml` and `deploy.sh` to the server;
+>    a deploy does not deliver them.
+> 3. Create the first founder, then a second approver, then set
+>    `allow_shared_api_key` to `false` in the app secret.
+> 4. If staff will reach it other than through the SSM tunnel, put HTTPS in
+>    front. Port 8000 is plain HTTP and people now send passwords.
+> 5. Schedule backups ([BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md)).
+> 6. Decide where ERPNext runs. It does not fit beside the platform on a t3.medium.
+>
+> Merging to `main` deploys automatically. The rest of this review dates from
+> 2026-12-19 and is kept as evidence.
 
 ---
 
@@ -42,7 +54,7 @@ to investors. That is a reputational event, not just a security one.
 **Required:** AWS Secrets Manager or equivalent, with rotation. `.env` files
 must not reach a deployed host.
 
-### 1.2 API authentication is a single shared key — blocker
+### 1.2 API authentication is a single shared key — resolved 2026-12-22, not deployed
 
 `src/dashboard/backend/main.py` guards every route except `/health` with one
 `X-API-Key`. There are no users, no roles, and no per-caller revocation.
@@ -65,7 +77,7 @@ still guarded (`tests/unit/test_ui_serving.py`).
 **Required:** per-caller identity and at minimum a separation between read,
 financial-approval, outreach-approval and credential-write rights.
 
-### 1.3 `create_all` still runs at startup — blocker
+### 1.3 `create_all` still runs at startup — resolved 2026-12-22, not deployed
 
 The lifespan handler calls `Base.metadata.create_all`. With multiple workers
 this races, and it silently diverges from the models whenever a column changes.
@@ -262,8 +274,8 @@ through the API.
 |---|---|
 | Secrets manager | **Missing** — §1.1. Encrypted DB storage ships; rotation and vault do not |
 | `SECRET_ENCRYPTION_KEY` set in the deployment environment | Required before any credential can be saved |
-| Per-caller authentication | **Missing** — §1.2 |
-| Baseline migration, `create_all` removed | **Missing** — §1.3 |
+| Per-caller authentication | Built, not deployed |
+| Baseline migration, `create_all` removed | Built, not deployed |
 | Database backups and restore drill | Not configured |
 | Migration rollback rehearsal | Downgrade verified in test; never rehearsed on real data |
 | Structured log aggregation | `structlog` emits JSON; no sink configured |
