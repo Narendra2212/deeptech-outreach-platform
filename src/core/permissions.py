@@ -106,13 +106,19 @@ _RULES: list[tuple[str, str, str]] = [
     # Modelling a round computes and stores nothing.
     (r"POST", r"/api/finance/round-model", "finance.read"),
     (r".*", r"/api/finance(/.*)?", "finance.write"),
-    (r"POST", r"/api/fundraising/messages/.*/(approve|reserve-send)", "fundraising.approve"),
-    (r"GET", r"/api/fundraising(/.*)?", "fundraising.read"),
-    (r".*", r"/api/fundraising(/.*)?", "fundraising.write"),
+    (
+        r"POST",
+        r"/api/fundraising/(messages/.*/(approve|reserve-send|gmail-draft)|files/.*/access)",
+        "fundraising.approve",
+    ),
+    (r"GET", r"/api/(fundraising|grants)(/.*)?", "fundraising.read"),
+    (r".*", r"/api/(fundraising|grants)(/.*)?", "fundraising.write"),
+    # Shared by sales and fundraising. Each route checks the audience's own area.
+    (r".*", r"/api/(campaigns|suppressions)(/.*)?", SIGNED_IN),
     (r"POST", r"/api/agents/runs/.*/(review|approve|reject)", "agents.approve"),
     (r"GET", r"/api/agents(/.*)?", "agents.read"),
     (r".*", r"/api/agents(/.*)?", "agents.write"),
-    (r"POST", r"/api/sales/messages/.*/(approve|reserve-send)", "sales.approve"),
+    (r"POST", r"/api/sales/messages/.*/(approve|reserve-send|gmail-draft)", "sales.approve"),
     (r"GET", r"/api/sales(/.*)?", "sales.read"),
     (r".*", r"/api/sales(/.*)?", "sales.write"),
     (r"POST", r"/api/compliance/.*/review", "compliance.approve"),

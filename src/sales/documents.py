@@ -39,7 +39,7 @@ ISSUE_ACTION = "sales_document.issue"
 CENT = Decimal("0.01")
 
 #: Wording that commits the company to something. Flagged for the approver.
-_PROMISE_RE = re.compile(
+PROMISE_RE = re.compile(
     r"\b(guarant\w+|certified|certification|compliant|warrant\w*|assur\w+|zero[- ]\w+|100\s?%)",
     re.IGNORECASE,
 )
@@ -104,7 +104,7 @@ def promises_in(document: SalesDocument) -> list[str]:
             ],
         )
     )
-    return sorted({m.group(0).lower() for m in _PROMISE_RE.finditer(text)})
+    return sorted({m.group(0).lower() for m in PROMISE_RE.finditer(text)})
 
 
 def below_floor(document: SalesDocument) -> list[str]:

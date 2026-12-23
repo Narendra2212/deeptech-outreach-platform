@@ -66,6 +66,21 @@ _ROLE_LOCAL_PARTS = frozenset(
         "submissions",
         "ir",
         "general",
+        "enquiry",
+        "enquiries",
+        "inquiry",
+        "sales",
+        "marketing",
+        "purchase",
+        "purchases",
+        "purchasing",
+        "procurement",
+        "tenders",
+        "tender",
+        "vendor",
+        "vendors",
+        "projects",
+        "maintenance",
     }
 )
 

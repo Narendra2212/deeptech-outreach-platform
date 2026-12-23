@@ -7,27 +7,42 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, ConfigDict, Field, create_model
-from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm.exc import StaleDataError
+from pydantic import Field, create_model
+from sqlalchemy import select
 
-from src.compliance.service import ComplianceError
 from src.config.settings import get_settings
-from src.core.approvals import ApprovalError
 from src.core.audit import apply_changes, json_safe, record
-from src.core.models import User
 from src.dashboard.backend.deps import Caller, Session
+from src.dashboard.backend.routers.common import (
+    Currency,
+    In,
+    Limit,
+    Money,
+    Offset,
+    Percent,
+    Short,
+    SourceIn,
+    Text,
+    find,
+    mailbox,
+    out,
+    page,
+    patch_of,
+    refusals,
+    search_provider,
+    sender_name,
+    sent,
+)
 from src.dashboard.backend.routers.core import approval_out
 from src.database.models import OutreachMessage
 from src.database.types import utcnow
-from src.outreach.sending import OutreachGuardError, SendControls
+from src.outreach.people import opt_out
+from src.outreach.replies import address_from_token
 from src.sales import documents, outreach, tenders
 from src.sales.enums import (
     AccountKind,
     ActivityKind,
     BuyingRole,
-    Confidence,
     Criterion,
     DocumentKind,
     Feasibility,
@@ -40,7 +55,9 @@ from src.sales.enums import (
     TenderState,
 )
 from src.sales.errors import SalesError
+from src.sales.leadgen import LeadFinder
 from src.sales.models import (
+    AccountFinding,
     CompanyCapability,
     CustomerOrder,
     Product,
@@ -59,79 +76,6 @@ from src.sales.pipeline import Pipeline
 
 router = APIRouter(prefix="/api/sales", tags=["sales"])
 public_router = APIRouter(prefix="/api/public", tags=["public"])
-
-
-class refusals:  # noqa: N801 - reads as a statement at the call site
-    """Turn domain refusals into HTTP errors with their own words."""
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, kind, exc, tb):
-        if isinstance(exc, LookupError):
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
-        if isinstance(exc, SalesError | ComplianceError | ApprovalError | OutreachGuardError):
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-        if isinstance(exc, StaleDataError):
-            raise HTTPException(
-                status_code=409, detail="Someone else changed this. Reload and try again."
-            ) from exc
-        if isinstance(exc, IntegrityError):
-            raise HTTPException(
-                status_code=409, detail="That conflicts with an existing record"
-            ) from exc
-        return False
-
-
-def out(item: Any, **extra: Any) -> dict[str, Any]:
-    """A row's own columns. Decimals become strings, so no client rounds them."""
-    return json_safe({c.key: getattr(item, c.key) for c in item.__table__.columns}) | extra
-
-
-async def find(session, model, item_id: int):
-    item = await session.get(model, item_id)
-    if item is None:
-        raise HTTPException(status_code=404, detail=f"No {model.__tablename__} {item_id}")
-    return item
-
-
-async def page(session, query, order, limit: int, offset: int) -> tuple[int, list]:
-    total = await session.scalar(select(func.count()).select_from(query.subquery()))
-    rows = await session.scalars(query.order_by(*order).limit(limit).offset(offset))
-    return total, list(rows.unique())
-
-
-Limit = Annotated[int, Query(ge=1, le=500)]
-Offset = Annotated[int, Query(ge=0)]
-Money = Annotated[Decimal, Field(ge=0, max_digits=20, decimal_places=2)]
-Percent = Annotated[Decimal, Field(ge=0, le=100, max_digits=7, decimal_places=4)]
-Text = Annotated[str, Field(max_length=20_000)]
-Short = Annotated[str, Field(min_length=1, max_length=300)]
-Link = Annotated[str, Field(pattern=r"^https?://", max_length=1000)]
-Currency = Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
-
-
-class In(BaseModel):
-    """Unknown fields are refused, so a misspelt one is not silently dropped."""
-
-    model_config = ConfigDict(extra="forbid")
-
-
-def _optional(info) -> Any:
-    kind = info.annotation
-    for constraint in info.metadata:
-        kind = Annotated[kind, constraint]
-    return kind | None
-
-
-def patch_of(model: type[BaseModel], *without: str) -> type[BaseModel]:
-    """The same fields, all optional. Only those sent are applied."""
-    fields = {
-        name: (_optional(info), None)
-        for name, info in model.model_fields.items()
-        if name not in without
-    }
-    return create_model(model.__name__.replace("In", "Patch"), __base__=In, **fields)
 
 
 # -- segments and qualification ------------------------------------------------
@@ -165,16 +109,43 @@ async def add_segment(payload: SegmentIn, session: Session, caller: Caller):
 @router.post("/segments/{segment_id}/discover")
 async def discover(segment_id: int, session: Session, caller: Caller):
     """Search the web for organisations in this segment."""
-    from src.search_engines.manager import SearchEngineManager
-
     segment = await find(session, SalesSegment, segment_id)
-    manager = SearchEngineManager()
-    if not manager.engines:
-        raise HTTPException(status_code=503, detail="No search provider is configured")
     async with refusals():
-        result = await Pipeline(session, caller).discover(segment, manager)
+        result = await Pipeline(session, caller).discover(segment, search_provider())
         await session.commit()
     return result
+
+
+class StartersIn(In):
+    geographies: Annotated[list[Short], Field(min_length=1, max_length=50)]
+
+
+@router.post("/segments/starters", status_code=201)
+async def add_starters(payload: StartersIn, session: Session, caller: Caller):
+    """Add the ready-made industrial segments that are not there yet."""
+    made = await LeadFinder(session, caller).add_starters(payload.geographies)
+    await session.commit()
+    return {"items": [out(s) for s in made]}
+
+
+SegmentPatch = patch_of(SegmentIn)
+
+
+@router.patch("/segments/{segment_id}")
+async def change_segment(
+    segment_id: int, payload: SegmentPatch, session: Session, caller: Caller  # type: ignore
+):
+    segment = await find(session, SalesSegment, segment_id)
+    async with refusals():
+        changes = apply_changes(
+            segment,
+            sent(payload, "name", "application", "search_terms", "geographies", "is_active"),
+        )
+        await session.flush()
+        record(session, caller, "segment.saved", "sales_segment", segment.id, changes)
+        await session.commit()
+        await session.refresh(segment)
+    return out(segment)
 
 
 @router.get("/qualification")
@@ -194,13 +165,6 @@ async def set_weights(
 
 
 # -- accounts and contacts -------------------------------------------------------
-
-
-class SourceIn(In):
-    source_url: Link | None = None
-    evidence: Text | None = None
-    last_verified_on: date | None = None
-    confidence: Confidence = Confidence.UNVERIFIED
 
 
 class AccountIn(SourceIn):
@@ -240,15 +204,6 @@ class ContactIn(SourceIn):
 
 AccountPatch = patch_of(AccountIn)
 ContactPatch = patch_of(ContactIn)
-
-
-def sent(payload: BaseModel, *required: str) -> dict[str, Any]:
-    """Fields the caller sent. Clearing a mandatory one is refused."""
-    values = payload.model_dump(exclude_unset=True)
-    for name, value in values.items():
-        if value is None and name in required:
-            raise HTTPException(status_code=422, detail=f"{name} cannot be empty")
-    return values
 
 
 @router.get("/accounts")
@@ -295,6 +250,7 @@ async def get_account(account_id: int, session: Session):
         account,
         children=[{"id": c.id, "name": c.name} for c in children],
         contacts=await related(SalesContact, SalesContact.full_name),
+        findings=await related(AccountFinding, AccountFinding.kind, AccountFinding.value),
         leads=await related(SalesLead, SalesLead.id.desc()),
         opportunities=await related(SalesOpportunity, SalesOpportunity.id.desc()),
         orders=await related(CustomerOrder, CustomerOrder.id.desc()),
@@ -337,6 +293,55 @@ async def change_contact(
         )
         await session.commit()
     return out(contact)
+
+
+@router.post("/accounts/{account_id}/research")
+async def research_account(account_id: int, session: Session, caller: Caller):
+    """Read the organisation's own website for published contacts and tenders."""
+    account = await find(session, SalesAccount, account_id)
+    async with refusals():
+        result = await LeadFinder(session, caller).research(account)
+        await session.commit()
+    return result
+
+
+class UseEmailIn(In):
+    full_name: Annotated[str, Field(min_length=1, max_length=200)] | None = None
+    title: Annotated[str, Field(max_length=200)] | None = None
+
+
+@router.post("/findings/{finding_id}/contact", status_code=201)
+async def use_email(finding_id: int, payload: UseEmailIn, session: Session, caller: Caller):
+    """Make a contact from an address the organisation publishes."""
+    finding = await find(session, AccountFinding, finding_id)
+    async with refusals():
+        contact = await LeadFinder(session, caller).use_email(finding, **payload.model_dump())
+        await session.commit()
+        await session.refresh(contact)
+    return out(contact)
+
+
+@router.post("/findings/{finding_id}/dismiss")
+async def dismiss_finding(finding_id: int, session: Session, caller: Caller):
+    finding = await find(session, AccountFinding, finding_id)
+    finding.is_dismissed = True
+    record(session, caller, "finding.dismissed", "sales_account", finding.account_id)
+    await session.commit()
+    return {"id": finding_id, "is_dismissed": True}
+
+
+class BasisIn(In):
+    contact_ids: Annotated[list[int], Field(min_length=1, max_length=500)]
+    note: Annotated[str, Field(min_length=10, max_length=2000)]
+
+
+@router.post("/contacts/confirm-basis")
+async def confirm_basis(payload: BasisIn, session: Session, caller: Caller):
+    """Confirm that these addresses are published for business enquiries."""
+    async with refusals():
+        result = await LeadFinder(session, caller).confirm_basis(payload.contact_ids, payload.note)
+        await session.commit()
+    return result
 
 
 class ActivityIn(In):
@@ -865,6 +870,11 @@ class MessagePatch(In):
     body_text: Annotated[str, Field(min_length=1, max_length=20_000)] | None = None
 
 
+class SettleIn(In):
+    sent: bool
+    note: Annotated[str, Field(min_length=1, max_length=2000)]
+
+
 class ReplyIn(In):
     text: Annotated[str, Field(min_length=1, max_length=100_000)]
     lead_id: int | None = None
@@ -878,11 +888,6 @@ def message_out(message: OutreachMessage) -> dict[str, Any]:
 
 def _service(session, caller) -> outreach.SalesOutreach:
     return outreach.SalesOutreach(session, caller, get_settings())
-
-
-async def _sender(session, caller) -> str:
-    user = await session.get(User, caller.user_id) if caller.user_id else None
-    return user.full_name if user else "[your name]"
 
 
 async def _sales_message(session, message_id: int) -> OutreachMessage:
@@ -906,7 +911,7 @@ async def draft_message(payload: DraftIn, session: Session, caller: Caller):
     lead = await find(session, SalesLead, payload.lead_id)
     async with refusals():
         message = await _service(session, caller).draft(
-            contact, lead, payload.purpose, sender=await _sender(session, caller)
+            contact, lead, payload.purpose, sender=await sender_name(session, caller)
         )
         await session.commit()
     return message_out(message)
@@ -917,7 +922,7 @@ async def edit_message(message_id: int, payload: MessagePatch, session: Session,
     """Edit a draft. Any approval it had is withdrawn."""
     message = await _sales_message(session, message_id)
     async with refusals():
-        await SendControls(session).update_content(message, **payload.model_dump())
+        await _service(session, caller).edit(message, payload.model_dump())
         await session.commit()
     return message_out(message)
 
@@ -941,13 +946,35 @@ async def queue_message(message_id: int, session: Session, caller: Caller):
     return message_out(message)
 
 
+@router.post("/messages/{message_id}/gmail-draft")
+async def leave_draft(message_id: int, session: Session, caller: Caller):
+    """Put an approved message in Gmail's Drafts, to be sent by hand."""
+    message = await _sales_message(session, message_id)
+    async with refusals():
+        contact = await find(session, SalesContact, message.sales_contact_id)
+        await _service(session, caller).leave_draft(contact, message, mailbox())
+        await session.commit()
+    return message_out(message)
+
+
+@router.post("/messages/{message_id}/settle")
+async def settle_message(message_id: int, payload: SettleIn, session: Session, caller: Caller):
+    """Say whether a draft, or a send nobody confirmed, really went out."""
+    message = await _sales_message(session, message_id)
+    async with refusals():
+        await _service(session, caller).settle(message, payload.sent, payload.note)
+        await outreach.sync_sent(session)
+        await session.commit()
+    return message_out(message)
+
+
 @router.post("/linkedin", status_code=201)
 async def queue_linkedin(payload: LinkedInIn, session: Session, caller: Caller):
     contact = await find(session, SalesContact, payload.contact_id)
     lead = await find(session, SalesLead, payload.lead_id)
     async with refusals():
         task = await _service(session, caller).queue_linkedin(
-            contact, lead, await _sender(session, caller)
+            contact, lead, await sender_name(session, caller)
         )
         await session.commit()
     return {"task_id": task.id}
@@ -963,7 +990,8 @@ async def log_reply(contact_id: int, payload: ReplyIn, session: Session, caller:
         activity = await _service(session, caller).log_reply(
             contact,
             payload.text,
-            lead=lead,
+            about=lead,
+            lead_id=lead.id if lead else None,
             external_id=payload.external_id,
             reply_class=payload.reply_class,
         )
@@ -980,7 +1008,7 @@ _OPT_OUT_PAGE = """<!doctype html><html lang="en"><meta charset="utf-8">
 @public_router.get("/unsubscribe", response_class=HTMLResponse)
 async def unsubscribe_page(token: Annotated[str, Query(max_length=1000)]):
     """Ask before acting: mail scanners open every link in a message."""
-    if outreach.address_from_token(token, get_settings()) is None:
+    if address_from_token(token, get_settings()) is None:
         return HTMLResponse(
             _OPT_OUT_PAGE.format(
                 title="This link is not valid", body="<p>Reply STOP to our message instead.</p>"
@@ -996,10 +1024,10 @@ async def unsubscribe_page(token: Annotated[str, Query(max_length=1000)]):
 
 @public_router.post("/unsubscribe", response_class=HTMLResponse)
 async def unsubscribe(token: Annotated[str, Query(max_length=1000)], session: Session):
-    address = outreach.address_from_token(token, get_settings())
+    address = address_from_token(token, get_settings())
     if address is None:
         raise HTTPException(status_code=400, detail="This link is not valid")
-    await outreach.opt_out(session, address)
+    await opt_out(session, address, get_settings())
     await session.commit()
     return HTMLResponse(
         _OPT_OUT_PAGE.format(title="Done", body="<p>You will not hear from us again.</p>")

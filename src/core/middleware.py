@@ -19,7 +19,8 @@ PUBLIC_PATHS = frozenset(
 
 
 def is_public(path: str) -> bool:
-    return path in PUBLIC_PATHS or path.startswith("/ui/")
+    # A data-room link carries its own secret, checked by its route.
+    return path in PUBLIC_PATHS or path.startswith(("/ui/", "/api/public/data-room/"))
 
 
 async def authenticate(request: Request, settings: Settings) -> Principal | None:

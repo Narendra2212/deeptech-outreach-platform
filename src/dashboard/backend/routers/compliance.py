@@ -1,11 +1,9 @@
 """Compliance register API."""
 
 import io
-import re
 import zipfile
 from datetime import date, timedelta
 from typing import Annotated, Any
-from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import Field
@@ -23,7 +21,6 @@ from src.compliance.models import (
     Profession,
 )
 from src.compliance.service import (
-    MAX_FILE,
     Register,
     attention,
     current_filing,
@@ -35,7 +32,17 @@ from src.core.audit import record
 from src.core.models import User
 from src.core.permissions import permissions_for
 from src.dashboard.backend.deps import Caller, Session
-from src.dashboard.backend.routers.sales import In, Link, Short, Text, out, patch_of, refusals
+from src.dashboard.backend.routers.common import (
+    In,
+    Link,
+    Short,
+    Text,
+    as_download,
+    out,
+    patch_of,
+    read_upload,
+    refusals,
+)
 
 router = APIRouter(prefix="/api/compliance", tags=["compliance"])
 
@@ -348,7 +355,7 @@ async def _pack(session, caller, item: Obligation, filing: Filing | None) -> Res
         pack.writestr("README.txt", _summary(item, filing, listed))
     record(session, caller, "compliance.handoff_downloaded", kind, subject.id)
     await session.commit()
-    return _download(archive.getvalue(), f"handoff-{kind}-{subject.id}.zip")
+    return as_download(archive.getvalue(), f"handoff-{kind}-{subject.id}.zip")
 
 
 def _summary(item: Obligation, filing: Filing | None, listed: list[str]) -> str:
@@ -405,13 +412,7 @@ async def add_file(
     filing_id: int | None = None,
 ):
     """Store a file. The request body is the file itself, up to 15 MB."""
-    content = bytearray()
-    async for chunk in request.stream():
-        content += chunk
-        if len(content) > MAX_FILE:
-            raise HTTPException(status_code=413, detail="Files can be up to 15 MB")
-    # A bare name: it is later used inside a ZIP and in a header.
-    safe = re.sub(r"[^\w.\- ()]", "_", re.split(r"[/\\]", filename)[-1])[-150:].lstrip(".")
+    content, safe = await read_upload(request, filename)
     async with refusals():
         register = Register(session, caller)
         await register.attach(
@@ -419,8 +420,8 @@ async def add_file(
             title=title,
             kind=kind,
             filing_id=filing_id,
-            filename=safe or "file",
-            content=bytes(content),
+            filename=safe,
+            content=content,
         )
         return await _saved(session, register, item_id)
 
@@ -451,7 +452,7 @@ async def download_file(evidence_id: int, session: Session, caller: Caller):
     content, name = entry.content, entry.filename
     record(session, caller, "compliance.evidence_downloaded", "evidence", evidence_id)
     await session.commit()
-    return _download(content, name)
+    return as_download(content, name)
 
 
 @router.post("/evidence/{evidence_id}/withdraw")
@@ -464,16 +465,3 @@ async def withdraw_evidence(
         item, _ = await _evidence(session, register, evidence_id)
         await register.withdraw(item, evidence_id, payload.reason)
         return await _saved(session, register, item.id)
-
-
-def _download(content: bytes, name: str) -> Response:
-    """Always a download: an uploaded page must never run on this address."""
-    return Response(
-        content,
-        media_type="application/octet-stream",
-        headers={
-            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}",
-            "X-Content-Type-Options": "nosniff",
-            "Cache-Control": "no-store",
-        },
-    )

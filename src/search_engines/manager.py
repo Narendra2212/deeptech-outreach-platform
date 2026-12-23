@@ -99,3 +99,32 @@ class SearchEngineManager:
                     all_results.append(result)
 
         return all_results
+
+
+class LicensedSearch(SearchEngineManager):
+    """Only providers used through their own API with our key.
+
+    Scraping a search engine's result page is against its terms, so lead and
+    investor discovery does not use it.
+    """
+
+    def _initialize_engines(self) -> None:
+        super()._initialize_engines()
+        self.engines = [e for e in self.engines if not isinstance(e, DuckDuckGoSearchEngine)]
+
+    async def search(
+        self, query: str, num_results: int = 10, sources: list[str] | None = None
+    ) -> list[SearchResult]:
+        failure: Exception | None = None
+        # One provider is enough; the next is asked only when it fails.
+        for engine in self.engines:
+            try:
+                return await engine.search(query, num_results=num_results)
+            except Exception as exc:  # noqa: BLE001 - reported if nobody answers
+                failure = exc
+        raise failure or RuntimeError("No search provider is configured")
+
+
+def licensed_search() -> LicensedSearch | None:
+    manager = LicensedSearch()
+    return manager if manager.engines else None

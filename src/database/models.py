@@ -48,6 +48,8 @@ from src.config.constants import (
     TRLLevel,
 )
 from src.database.connection import Base
+from src.database.types import str_enum
+from src.sales.enums import Confidence, LawfulBasis
 
 
 class TimestampMixin:
@@ -877,6 +879,9 @@ class FundraisingRound(Base, TimestampMixin):
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="INR")
 
     thesis: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: What the company does and where, in investors' vocabulary, for scoring.
+    sectors: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    country: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
     opened_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     closed_on: Mapped[date | None] = mapped_column(Date, nullable=True)
@@ -910,6 +915,16 @@ class InvestorFirm(Base, TimestampMixin):
     investor_type: Mapped[str] = mapped_column(String(100), nullable=False)
     headquarters: Mapped[str | None] = mapped_column(String(300), nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    source_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    evidence: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_verified_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    confidence: Mapped[Confidence] = mapped_column(
+        str_enum(Confidence),
+        nullable=False,
+        default=Confidence.UNVERIFIED,
+        server_default=Confidence.UNVERIFIED.value,
+    )
 
     #: Link to the pre-existing investor record, where one matches.
     investor_id: Mapped[int | None] = mapped_column(
@@ -945,6 +960,19 @@ class InvestorPerson(Base, TimestampMixin):
     linkedin_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
     is_investor: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+    source_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    evidence: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_verified_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    lawful_basis: Mapped[LawfulBasis] = mapped_column(
+        str_enum(LawfulBasis),
+        nullable=False,
+        default=LawfulBasis.NONE,
+        server_default=LawfulBasis.NONE.value,
+    )
+    lawful_basis_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: Set when mail to this address bounced.
+    email_invalid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     firm: Mapped["InvestorFirm | None"] = relationship("InvestorFirm", back_populates="people")
 
@@ -1186,7 +1214,12 @@ class OutreachMessage(Base, TimestampMixin):
     sales_lead_id: Mapped[int | None] = mapped_column(
         ForeignKey("sales_leads.id", ondelete="SET NULL"), nullable=True, index=True
     )
-    #: 1 is the first contact. Only sales follow-ups go higher; see
+    #: Set when a campaign wrote this. Such messages are approved together.
+    campaign_recipient_id: Mapped[int | None] = mapped_column(
+        ForeignKey("campaign_recipients.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    campaign_position: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    #: 1 is the first contact. Follow-ups go higher; see
     #: ``SendControls.reserve_send`` for the conditions.
     sequence_step: Mapped[int] = mapped_column(
         Integer, nullable=False, default=1, server_default="1"
@@ -1307,6 +1340,10 @@ class SendLedger(Base):
 
     provider: Mapped[str] = mapped_column(String(50), nullable=False)
     provider_message_id: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    #: The provider's conversation, where replies are looked for.
+    thread_id: Mapped[str | None] = mapped_column(String(300), nullable=True, index=True)
+    #: The Message-ID header, which a follow-up refers back to.
+    rfc_message_id: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
     dispatch_status: Mapped[DispatchStatus] = mapped_column(
         SQLEnum(DispatchStatus), nullable=False, default=DispatchStatus.RESERVED
@@ -1321,8 +1358,7 @@ class SendLedger(Base):
 
     __table_args__ = (
         # Per step, so a deliberate follow-up is possible but the same step can
-        # never go to the same address twice. Investor mail is always step 1,
-        # for which this is still "at most once, ever".
+        # never go to the same address twice.
         UniqueConstraint(
             "recipient_normalized", "sequence_step", name="uq_send_ledger_recipient_step"
         ),
@@ -1432,6 +1468,10 @@ class Commitment(Base, TimestampMixin):
     wired_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: Where the signed document is filed.
+    agreement: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: The bank's reference for the money received.
+    bank_reference: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
     __table_args__ = (Index("idx_commitment_round_status", "round_id", "status"),)
 

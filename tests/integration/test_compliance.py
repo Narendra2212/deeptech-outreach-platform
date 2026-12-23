@@ -257,7 +257,7 @@ async def test_files_come_back_as_they_went_in(company, monkeypatch):
         assert archive.namelist() == ["README.txt"]
         assert "Due:" not in archive.read("README.txt").decode()
 
-    monkeypatch.setattr("src.dashboard.backend.routers.compliance.MAX_FILE", 10)
+    monkeypatch.setattr("src.dashboard.backend.routers.common.MAX_FILE", 10)
     params = {"title": "Big", "filename": "b"}
     reply = await owner.post(f"{API}/items/{item['id']}/files", params=params, content=b"x" * 11)
     assert reply.status_code == 413

@@ -27,6 +27,7 @@ Three outcomes, kept distinct:
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -36,6 +37,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config.constants import DispatchStatus
+from src.config.settings import get_settings
 from src.database.models import InvestorPerson, OutreachMessage, SendLedger
 from src.integrations.gmail.client import (
     GmailAuthError,
@@ -43,7 +45,9 @@ from src.integrations.gmail.client import (
     GmailTransientError,
     SendReceipt,
 )
-from src.outreach.sending import SendControls, message_content_hash
+from src.outreach.models import Campaign, CampaignRecipient, CampaignState
+from src.outreach.replies import unsubscribe_link
+from src.outreach.sending import DRAFT_PROVIDER, SendControls, message_content_hash
 from src.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -66,6 +70,7 @@ class MailSender(Protocol):
         subject: str,
         body_text: str,
         reply_to: str | None = None,
+        **extras: str,
     ) -> SendReceipt: ...
 
 
@@ -116,6 +121,10 @@ def _utcnow() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
+def _topic(subject: str) -> str:
+    return re.sub(r"^(re:\s*)+", "", subject.strip().lower())
+
+
 class OutreachDispatcher:
     """Delivers reserved sends through a mail provider."""
 
@@ -133,7 +142,21 @@ class OutreachDispatcher:
         """
         result = await self.session.execute(
             select(SendLedger)
-            .where(SendLedger.dispatch_status == DispatchStatus.RESERVED)
+            .where(
+                SendLedger.dispatch_status == DispatchStatus.RESERVED,
+                # A person sends these from their own Drafts folder.
+                SendLedger.provider != DRAFT_PROVIDER,
+                # Pausing a campaign holds what it has already queued.
+                SendLedger.message_id.not_in(
+                    select(OutreachMessage.id)
+                    .join(
+                        CampaignRecipient,
+                        CampaignRecipient.id == OutreachMessage.campaign_recipient_id,
+                    )
+                    .join(Campaign, Campaign.id == CampaignRecipient.campaign_id)
+                    .where(Campaign.state != CampaignState.ACTIVE)
+                ),
+            )
             .order_by(SendLedger.reserved_at)
             .limit(limit)
         )
@@ -222,11 +245,13 @@ class OutreachDispatcher:
                 error="claimed_elsewhere",
             )
 
+        extras = await self._extras(message, entry)
         try:
             receipt = await self.sender.send(
                 recipient=message.recipient_address,
                 subject=message.subject,
                 body_text=message.body_text,
+                **extras,
             )
         except GmailTransientError as exc:
             # Unknown outcome. The row stays so the recipient is never retried.
@@ -236,7 +261,20 @@ class OutreachDispatcher:
                 status=DispatchStatus.AMBIGUOUS,
                 error=str(exc),
             )
-        except (GmailAuthError, GmailSendError) as exc:
+        except GmailAuthError as exc:
+            # Refused at the door, so nothing was sent. Keep the place in the
+            # queue: it goes out once the connection is repaired.
+            entry.dispatch_status = DispatchStatus.RESERVED
+            entry.dispatch_started_at = None
+            entry.error_code, entry.error_detail = type(exc).__name__, str(exc)
+            await self.session.flush()
+            return DispatchOutcome(
+                ledger_id=entry.id,
+                status=DispatchStatus.FAILED_PRE_DISPATCH,
+                error=str(exc),
+                error_type=type(exc).__name__,
+            )
+        except GmailSendError as exc:
             await self.controls.mark_failed(
                 entry, error_code=type(exc).__name__, error_detail=str(exc)
             )
@@ -258,12 +296,42 @@ class OutreachDispatcher:
                 ledger_id=entry.id, status=DispatchStatus.AMBIGUOUS, error=str(exc)
             )
 
-        await self.controls.mark_dispatched(entry, provider_message_id=receipt.provider_message_id)
+        await self.controls.mark_dispatched(
+            entry,
+            provider_message_id=receipt.provider_message_id,
+            thread_id=receipt.thread_id,
+            rfc_message_id=receipt.rfc_message_id,
+        )
         return DispatchOutcome(
             ledger_id=entry.id,
             status=DispatchStatus.SENT,
             provider_message_id=receipt.provider_message_id,
         )
+
+    async def _extras(self, message: OutreachMessage, entry: SendLedger) -> dict[str, str]:
+        """Headers that depend on earlier mail: the conversation, and opting out."""
+        extras: dict[str, str] = {}
+        if link := unsubscribe_link(entry.recipient_normalized, get_settings()):
+            extras["unsubscribe_url"] = link
+        if message.subject.lower().startswith("re:"):
+            previous = (
+                await self.session.execute(
+                    select(SendLedger, OutreachMessage.subject)
+                    .join(OutreachMessage, OutreachMessage.id == SendLedger.message_id)
+                    .where(
+                        SendLedger.recipient_normalized == entry.recipient_normalized,
+                        SendLedger.dispatch_status == DispatchStatus.SENT,
+                        SendLedger.thread_id.is_not(None),
+                    )
+                    .order_by(SendLedger.sequence_step.desc())
+                    .limit(1)
+                )
+            ).first()
+            if previous and _topic(previous.subject) == _topic(message.subject):
+                extras["thread_id"] = previous.SendLedger.thread_id
+                if previous.SendLedger.rfc_message_id:
+                    extras["references"] = previous.SendLedger.rfc_message_id
+        return extras
 
     async def run(self, *, limit: int = 50) -> DispatchReport:
         """Dispatch every pending send.

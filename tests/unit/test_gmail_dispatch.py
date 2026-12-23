@@ -36,6 +36,8 @@ TABLES = [
         "outreach_approvals",
         "suppressions",
         "send_ledger",
+        "campaigns",
+        "campaign_recipients",
     )
 ]
 

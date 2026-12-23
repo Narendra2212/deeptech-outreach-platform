@@ -1,10 +1,12 @@
 """Celery tasks for scheduled operations."""
 
+from dataclasses import replace
 from datetime import datetime
 
 from celery import shared_task
 from celery.schedules import crontab
 
+from src.config.constants import OpportunityType
 from src.config.settings import get_settings
 from src.crawler.engine import CrawlerEngine
 from src.database.connection import AsyncSessionLocal
@@ -168,6 +170,7 @@ class GrantTasks:
 
         async def _run():
             from src.grants import CrawlBudget, GrantDiscoveryService, RobotsCache
+            from src.grants.applications import save_discovered
             from src.utils.http import AsyncHTTPClient
 
             settings = get_settings()
@@ -190,8 +193,13 @@ class GrantTasks:
             )
             result = await service.discover(countries=countries)
 
+            async with AsyncSessionLocal() as db:
+                saved = await save_discovered(db, result.grants, settings)
+                await db.commit()
+
             return {
                 "grants": len(result.grants),
+                "saved": saved,
                 "pages_fetched": result.pages_fetched,
                 "robots_blocked": result.robots_blocked,
                 "needing_review": len(result.needing_review),
@@ -215,32 +223,22 @@ class GrantTasks:
         async def _run():
             from sqlalchemy import select
 
-            from src.grants import CompanyEligibility, Urgency, rank_grants
-            from src.grants.extraction import ExtractedGrant
+            from src.grants import Urgency, rank_grants
+            from src.grants.applications import company_profile, grant_of
 
             async with AsyncSessionLocal() as db:
-                result = await db.execute(select(Opportunity).where(Opportunity.is_active))
+                result = await db.execute(
+                    select(Opportunity).where(
+                        Opportunity.is_active,
+                        Opportunity.opportunity_type == OpportunityType.GRANT,
+                    )
+                )
                 opportunities = result.scalars().all()
 
-            grants = [
-                ExtractedGrant(
-                    name=o.name,
-                    source_url=o.website or "",
-                    country=o.country,
-                    funding_min=None,
-                    funding_max=None,
-                    deadline=o.application_closes,
-                    is_rolling=bool(o.is_rolling),
-                    sectors=tuple(o.sectors or ()),
-                )
-                for o in opportunities
-            ]
-
-            company = CompanyEligibility(
-                country="india",
-                sectors=("drone", "ai", "robotics", "aerospace"),
-                trl_level=trl_level,
-            )
+            grants = [grant_of(o) for o in opportunities]
+            company = company_profile(get_settings())
+            if trl_level is not None:
+                company = replace(company, trl_level=trl_level)
             ranked = rank_grants(grants, company)
 
             urgent = [r for r in ranked if r.urgency in (Urgency.CRITICAL, Urgency.URGENT)]
@@ -279,8 +277,14 @@ class OutreachTasks:
                 GmailCredentials,
                 OutreachDispatcher,
             )
-            from src.sales.outreach import sync_sent
+            from src.investors.outreach import sync_sent as sync_investors
+            from src.outreach.campaigns import run_due
+            from src.outreach.sending import in_working_hours
+            from src.sales.outreach import sync_sent as sync_customers
 
+            settings = get_settings()
+            if not in_working_hours(settings.company_timezone):
+                return {"skipped": True, "reason": "Outside working hours"}
             try:
                 credentials = GmailCredentials.from_settings()
             except GmailAuthError as exc:
@@ -290,18 +294,67 @@ class OutreachTasks:
             client = GmailClient(credentials)
 
             async with AsyncSessionLocal() as db:
+                campaigns = await run_due(db, settings)
+                # Queued before any provider call, so a crash cannot send twice.
+                await db.commit()
                 dispatcher = OutreachDispatcher(db, client)
                 report = await dispatcher.run(limit=limit)
-                await sync_sent(db)
+                await sync_customers(db)
+                await sync_investors(db)
                 await db.commit()
 
             return {
+                "campaigns": campaigns,
                 "sent": report.sent,
                 "failed": report.failed,
                 # Each ambiguous row needs a human to confirm whether it
                 # arrived. Surfaced here so monitoring can alert on it.
                 "ambiguous": [o.ledger_id for o in report.ambiguous],
             }
+
+        return asyncio.run(_run())
+
+    @staticmethod
+    @shared_task(bind=True, max_retries=0)
+    def sync_mail_replies(self):
+        """Bring replies in, if the owner allowed this service to read the mailbox."""
+        import asyncio
+
+        async def _run():
+            from src.integrations.gmail import GmailAuthError, GmailClient, GmailCredentials
+            from src.outreach.inbox import sync_replies
+
+            try:
+                client = GmailClient(GmailCredentials.from_settings())
+                if not await client.able_to("read"):
+                    return {"skipped": True, "reason": "Reading the mailbox is not allowed"}
+            except GmailAuthError as exc:
+                return {"skipped": True, "reason": str(exc)}
+            async with AsyncSessionLocal() as db:
+                counts = await sync_replies(db, client, get_settings())
+                await db.commit()
+            return counts
+
+        return asyncio.run(_run())
+
+    @staticmethod
+    @shared_task(bind=True, max_retries=0)
+    def discover_leads(self):
+        """Search for new organisations and read their websites. Off unless enabled."""
+        import asyncio
+
+        async def _run():
+            from src.outreach.people import SYSTEM
+            from src.sales.leadgen import nightly
+            from src.search_engines.manager import licensed_search
+
+            if not get_settings().lead_discovery_nightly:
+                return {"skipped": True, "reason": "LEAD_DISCOVERY_NIGHTLY is off"}
+            search = licensed_search()
+            if search is None:
+                return {"skipped": True, "reason": "No search provider is configured"}
+            async with AsyncSessionLocal() as db:
+                return await nightly(db, SYSTEM, search)
 
         return asyncio.run(_run())
 
@@ -364,14 +417,23 @@ celery_app.conf.beat_schedule = {
         "task": "src.scheduler.tasks.grant_deadline_report",
         "schedule": crontab(hour=7, minute=0),
     },
-    # Every 15 minutes during working hours only. Outreach that arrives at
-    # 03:00 reads as automated, which is the opposite of the intent.
     "task-deadlines": {
         "task": "src.scheduler.tasks.remind_task_deadlines",
         "schedule": crontab(minute=10),
     },
+    "mail-replies": {
+        "task": "src.scheduler.tasks.sync_mail_replies",
+        "schedule": crontab(minute="5-59/15"),
+    },
+    "lead-discovery": {
+        "task": "src.scheduler.tasks.discover_leads",
+        "schedule": crontab(hour=20, minute=20),
+    },
+    # Runs all day because this schedule is in UTC; the task itself does nothing
+    # outside the company's working hours. Outreach that arrives at 03:00 reads
+    # as automated, which is the opposite of the intent.
     "outreach-dispatch": {
         "task": "src.scheduler.tasks.dispatch_reserved_sends",
-        "schedule": crontab(minute="*/15", hour="9-18", day_of_week="1-5"),
+        "schedule": crontab(minute="*/15"),
     },
 }

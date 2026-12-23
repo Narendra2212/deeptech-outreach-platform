@@ -114,8 +114,9 @@ MANAGED_SECRETS: tuple[SecretDescriptor, ...] = (
         label="Gmail refresh token",
         group="Outreach email",
         help_text=(
-            "Obtained once through the consent flow with the gmail.send scope. "
-            "Send-only: this token cannot read the mailbox."
+            "Obtained once through the consent flow. The gmail.send scope is enough to "
+            "send. Add gmail.compose to leave drafts in Gmail, and gmail.readonly to bring "
+            "replies in by themselves; that lets this service read the mailbox."
         ),
         required_for="Sending outreach",
     ),

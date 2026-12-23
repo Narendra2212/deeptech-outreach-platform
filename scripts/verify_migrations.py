@@ -35,6 +35,10 @@ NEW_SINCE = {
     "users", "user_roles", "user_sessions", "audit_events", "approval_policies",
     "approval_requests", "approval_decisions", "work_items", "notifications", "erp_links",
     "compliance_obligations", "compliance_filings", "compliance_evidence",
+    "campaigns", "campaign_steps", "campaign_recipients", "investor_activities",
+    "data_room_files", "data_room_links", "data_room_link_files", "data_room_views",
+    "grant_applications", "grant_requirements", "grant_budget_lines", "grant_milestones",
+    "grant_expenses", "sales_account_findings",
     "customer_orders", "company_capabilities", "tenders", "tender_requirements",
 }  # fmt: skip
 

@@ -402,7 +402,7 @@ def extract_trl_range(text: str) -> tuple[int | None, int | None]:
 
     lowered = text.lower()
 
-    span = re.search(r"trl\s*:?\s*(\d)\s*(?:to|-|–)\s*(\d)", lowered)
+    span = re.search(r"trl\s*:?\s*(\d)\s*(?:to|-|–)\s*(?:trl\s*:?\s*)?(\d)", lowered)
     if span:
         low, high = int(span.group(1)), int(span.group(2))
         if 1 <= low <= 9 and 1 <= high <= 9:

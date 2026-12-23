@@ -1,754 +1,1114 @@
-"""API over the fundraising pipeline.
+"""Investors, rounds, outreach, meetings, diligence, commitments and data room.
 
-Exposes rounds, targets, outreach messages, approvals, meetings, diligence and
-commitments. Mirrors the conventions already used by the finance router:
-monetary values are serialised as **strings**, because JSON has no decimal type
-and most parsers read numbers as IEEE-754 doubles.
-
-Send safety at the boundary
----------------------------
-Sending is deliberately split across two endpoints. ``/approve`` records human
-consent bound to the message's exact content; ``/reserve-send`` checks that
-consent is still valid, that the recipient is not suppressed, and that nobody
-has been sent to already. There is no single "send" call that could skip the
-review, and no endpoint dispatches mail: reservation is as far as the API goes,
-so a test or a mistaken call cannot deliver anything.
+Drafting, approving and queueing a message are separate steps, and nothing here
+sends mail: the worker does, once a message is approved and queued.
 """
 
-from decimal import Decimal, InvalidOperation
-from typing import Any
+from datetime import date, datetime
+from html import escape
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
-from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse
+from pydantic import Field, model_validator
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import undefer
 
 from src.config.constants import (
+    ClaimStatus,
     CommitmentStatus,
     InvestmentStage,
     MessageState,
     RoundStatus,
-    SuppressionScope,
-    SuppressionSource,
     TargetStage,
-    TaskStatus,
 )
-from src.core.identity import recorded_actor
-from src.database.connection import get_db
+from src.config.settings import get_settings
+from src.core.audit import apply_changes, json_safe, record
+from src.dashboard.backend.deps import Caller, Session
+from src.dashboard.backend.routers.common import (
+    Currency,
+    In,
+    Limit,
+    Link,
+    Money,
+    Offset,
+    Short,
+    SourceIn,
+    Text,
+    as_download,
+    find,
+    mailbox,
+    out,
+    page,
+    patch_of,
+    read_upload,
+    refusals,
+    search_provider,
+    sender_name,
+    sent,
+)
+from src.dashboard.backend.routers.core import approval_out
 from src.database.models import (
     Commitment,
     DiligenceRequest,
     FundraisingRound,
-    FundraisingTask,
     InvestorFirm,
     InvestorMeeting,
     InvestorPerson,
     InvestorTarget,
     OutreachMessage,
+    ResearchClaim,
     WarmIntroduction,
 )
-from src.investors.pipeline import InvalidTransitionError, PipelineService
-from src.investors.scoring import score_investor_fit
-from src.outreach.sending import (
-    OutreachGuardError,
-    SendControls,
-    normalize_address,
+from src.database.types import utcnow
+from src.investors import dataroom
+from src.investors.dataroom import DataRoom
+from src.investors.desk import InvestorDesk, InvestorError, known_facts
+from src.investors.models import (
+    DataRoomFile,
+    DataRoomLink,
+    DataRoomView,
+    FileAccess,
+    InvestorActivity,
 )
+from src.investors.outreach import InvestorOutreach, Purpose, sync_sent
+from src.sales.enums import ActivityKind, LawfulBasis, ReplyClass
 
 router = APIRouter(prefix="/api/fundraising", tags=["fundraising"])
+public_router = APIRouter(prefix="/api/public", tags=["public"])
+
+Reason = Annotated[str, Field(min_length=3, max_length=5000)]
+Day = Annotated[int, Field(ge=1, le=dataroom.MAX_DAYS)]
 
 
-async def get_session() -> AsyncSession:
-    async for session in get_db():
-        yield session
+def _desk(session, caller) -> InvestorDesk:
+    return InvestorDesk(session, caller, get_settings())
 
 
-def _dec(value: Decimal | None) -> str | None:
-    """Exact decimal string; scale reflects the stored column."""
-    return None if value is None else str(value)
+def _naive(moment: datetime) -> datetime:
+    """Times are stored in UTC without a zone. One must be given on the way in."""
+    if moment.tzinfo is None:
+        raise HTTPException(status_code=422, detail="Give the time zone with the time")
+    from datetime import UTC
+
+    return moment.astimezone(UTC).replace(tzinfo=None)
 
 
-def _parse_decimal(raw: str, field: str) -> Decimal:
-    try:
-        return Decimal(raw)
-    except InvalidOperation as exc:
-        raise HTTPException(
-            status_code=422, detail=f"{field} is not a valid decimal: {raw!r}"
-        ) from exc
+# -- rounds -----------------------------------------------------------------------
 
 
-# ---------------------------------------------------------------------------
-# Request bodies
-# ---------------------------------------------------------------------------
-
-
-class RoundIn(BaseModel):
-    name: str = Field(min_length=1, max_length=300)
+class RoundIn(In):
+    name: Short
     stage: InvestmentStage
-    target_amount: Decimal | None = Field(default=None, ge=0)
-    minimum_check: Decimal | None = Field(default=None, ge=0)
-    maximum_check: Decimal | None = Field(default=None, ge=0)
-    currency: str = Field(default="INR", min_length=3, max_length=3)
-    thesis: str | None = None
-
-    @field_validator("currency")
-    @classmethod
-    def _upper(cls, v: str) -> str:
-        return v.upper()
+    target_amount: Money | None = None
+    minimum_check: Money | None = None
+    maximum_check: Money | None = None
+    currency: Currency = "INR"
+    thesis: Text | None = None
+    sectors: Annotated[list[Short], Field(max_length=20)] = []
+    country: Annotated[str, Field(max_length=100)] | None = None
 
 
-class TargetIn(BaseModel):
-    firm_id: int | None = None
-    person_id: int | None = None
-    priority: int = Field(default=50, ge=0, le=100)
-    owner_note: str | None = None
+RoundPatch = patch_of(RoundIn, "currency")
 
 
-class TransitionIn(BaseModel):
-    to_stage: TargetStage
-    actor: str = Field(min_length=1, max_length=200)
-    reason: str | None = None
-    allow_regression: bool = False
+class RoundStatusIn(In):
+    status: RoundStatus
+    reason: Text | None = None
 
 
-class MessageIn(BaseModel):
-    recipient_address: str = Field(min_length=3, max_length=300)
-    subject: str = Field(min_length=1, max_length=500)
-    body_text: str = Field(min_length=1)
-    target_id: int | None = None
-    recipient_person_id: int | None = None
-    round_id: int | None = None
-
-
-class MessageEditIn(BaseModel):
-    subject: str | None = None
-    body_text: str | None = None
-    recipient_address: str | None = None
-
-
-class ApproveIn(BaseModel):
-    approved_by: str = Field(min_length=1, max_length=200)
-
-
-class SuppressionIn(BaseModel):
-    scope: SuppressionScope
-    value: str = Field(min_length=1, max_length=500)
-    reason: str = Field(min_length=1)
-    source: SuppressionSource = SuppressionSource.FOUNDER
-
-
-class CommitmentIn(BaseModel):
-    investor_name: str = Field(min_length=1, max_length=300)
-    amount: Decimal = Field(gt=0)
-    status: CommitmentStatus = CommitmentStatus.SOFT_CIRCLED
-    target_id: int | None = None
-    currency: str = Field(default="INR", min_length=3, max_length=3)
-    note: str | None = None
-
-
-class ScoreIn(BaseModel):
-    """Inputs for scoring a target against its round."""
-
-    sectors: list[str] = Field(default_factory=list)
-    investment_stages: list[str] = Field(default_factory=list)
-    geographies: list[str] = Field(default_factory=list)
-    ticket_size_min: Decimal | None = None
-    ticket_size_max: Decimal | None = None
-    company_sectors: list[str] = Field(default_factory=list)
-    company_country: str | None = None
-    claim_count: int = 0
-    evidenced_claim_count: int = 0
-
-
-# ---------------------------------------------------------------------------
-# Serialisers
-# ---------------------------------------------------------------------------
-
-
-def _round_out(r: FundraisingRound) -> dict[str, Any]:
-    return {
-        "id": r.id,
-        "name": r.name,
-        "stage": r.stage,
-        "status": r.status,
-        "is_open": r.is_open,
-        "target_amount": _dec(r.target_amount),
-        "minimum_check": _dec(r.minimum_check),
-        "maximum_check": _dec(r.maximum_check),
-        "currency": r.currency,
-        "thesis": r.thesis,
-        "opened_on": r.opened_on.isoformat() if r.opened_on else None,
-        "closed_on": r.closed_on.isoformat() if r.closed_on else None,
-    }
-
-
-def _target_out(t: InvestorTarget) -> dict[str, Any]:
-    return {
-        "id": t.id,
-        "round_id": t.round_id,
-        "firm_id": t.firm_id,
-        "person_id": t.person_id,
-        "stage": t.stage,
-        "is_terminal": t.is_terminal,
-        "priority": t.priority,
-        "fit_score": _dec(t.fit_score),
-        "fit_rationale": t.fit_rationale,
-        "owner_note": t.owner_note,
-        "next_action_at": t.next_action_at.isoformat() if t.next_action_at else None,
-    }
-
-
-def _message_out(m: OutreachMessage) -> dict[str, Any]:
-    return {
-        "id": m.id,
-        "round_id": m.round_id,
-        "target_id": m.target_id,
-        "recipient_address": m.recipient_address,
-        "recipient_person_id": m.recipient_person_id,
-        "subject": m.subject,
-        "body_text": m.body_text,
-        "state": m.state,
-        "is_editable": m.state
-        not in (MessageState.RESERVED, MessageState.SENT, MessageState.CANCELLED),
-    }
-
-
-# ---------------------------------------------------------------------------
-# Rounds
-# ---------------------------------------------------------------------------
+def _check_cheques(low, high) -> None:
+    # A reversed pair would quietly spoil every score.
+    if low is not None and high is not None and low > high:
+        raise HTTPException(status_code=422, detail="minimum_check cannot exceed maximum_check")
 
 
 @router.get("/rounds")
-async def list_rounds(
-    status: RoundStatus | None = Query(None),
-    session: AsyncSession = Depends(get_session),
-):
-    """List fundraising rounds, newest first."""
-    query = select(FundraisingRound)
+async def list_rounds(session: Session, status: RoundStatus | None = None):
+    query = select(FundraisingRound).order_by(FundraisingRound.id.desc())
     if status:
         query = query.where(FundraisingRound.status == status)
-    result = await session.execute(query.order_by(FundraisingRound.id.desc()))
-    rounds = result.scalars().all()
-    return {"items": [_round_out(r) for r in rounds], "total": len(rounds)}
+    rows = list(await session.scalars(query))
+    return {"total": len(rows), "items": [out(r) for r in rows]}
 
 
 @router.post("/rounds", status_code=201)
-async def create_round(payload: RoundIn, session: AsyncSession = Depends(get_session)):
-    """Create a round.
-
-    Cheque bounds are validated here as well as in the model: a reversed pair
-    silently breaks target qualification rather than failing loudly.
-    """
-    if (
-        payload.minimum_check is not None
-        and payload.maximum_check is not None
-        and payload.minimum_check > payload.maximum_check
-    ):
-        raise HTTPException(
-            status_code=422,
-            detail="minimum_check cannot exceed maximum_check",
-        )
-
-    fundraising_round = FundraisingRound(**payload.model_dump(), status=RoundStatus.PLANNING)
-    session.add(fundraising_round)
+async def add_round(payload: RoundIn, session: Session, caller: Caller):
+    _check_cheques(payload.minimum_check, payload.maximum_check)
+    round_ = FundraisingRound(**payload.model_dump(), status=RoundStatus.PLANNING)
+    session.add(round_)
+    await session.flush()
+    record(session, caller, "round.created", "fundraising_round", round_.id)
     await session.commit()
-    # Refresh so the response reports the stored NUMERIC scale. Without this a
-    # POST would echo the submitted precision while a later GET showed the
-    # column's, making the same field differ between endpoints.
-    await session.refresh(fundraising_round)
-    return _round_out(fundraising_round)
-
-
-async def _get_round(session: AsyncSession, round_id: int) -> FundraisingRound:
-    fundraising_round = await session.get(FundraisingRound, round_id)
-    if fundraising_round is None:
-        raise HTTPException(status_code=404, detail=f"No round {round_id}")
-    return fundraising_round
+    await session.refresh(round_)
+    return out(round_)
 
 
 @router.get("/rounds/{round_id}")
-async def get_round(round_id: int = Path(ge=1), session: AsyncSession = Depends(get_session)):
-    return _round_out(await _get_round(session, round_id))
+async def get_round(round_id: int, session: Session):
+    return out(await find(session, FundraisingRound, round_id))
+
+
+@router.patch("/rounds/{round_id}")
+async def change_round(
+    round_id: int, payload: RoundPatch, session: Session, caller: Caller  # type: ignore
+):
+    round_ = await find(session, FundraisingRound, round_id)
+    values = sent(payload, "name", "stage", "sectors")
+    _check_cheques(
+        values.get("minimum_check", round_.minimum_check),
+        values.get("maximum_check", round_.maximum_check),
+    )
+    changes = apply_changes(round_, values)
+    record(session, caller, "round.saved", "fundraising_round", round_.id, changes)
+    await session.commit()
+    await session.refresh(round_)
+    return out(round_)
+
+
+@router.post("/rounds/{round_id}/status")
+async def move_round(round_id: int, payload: RoundStatusIn, session: Session, caller: Caller):
+    round_ = await find(session, FundraisingRound, round_id)
+    async with refusals():
+        await _desk(session, caller).move_round(round_, payload.status, payload.reason)
+        await session.commit()
+    return out(round_)
 
 
 @router.get("/rounds/{round_id}/progress")
-async def get_round_progress(
-    round_id: int = Path(ge=1), session: AsyncSession = Depends(get_session)
+async def round_progress(round_id: int, session: Session, caller: Caller):
+    """Soft circles and signed money are separate; only signed money counts."""
+    round_ = await find(session, FundraisingRound, round_id)
+    desk = _desk(session, caller)
+    progress = await desk.pipeline.progress(round_id)
+    received = await session.scalar(
+        select(func.sum(Commitment.amount)).where(
+            Commitment.round_id == round_id, Commitment.status == CommitmentStatus.WIRED
+        )
+    )
+    return json_safe(
+        {
+            "round_id": round_id,
+            "currency": round_.currency,
+            "target_amount": progress.target_amount,
+            "soft_committed": progress.soft_committed,
+            "hard_committed": progress.hard_committed,
+            "received": received or 0,
+            "remaining_against_hard": progress.remaining,
+            "hard_pct": progress.hard_pct,
+            "total_targets": progress.total_targets,
+            "active_targets": progress.active_targets,
+            "passed": progress.passed,
+            "committed": progress.committed,
+            "stage_counts": [{"stage": s.stage, "count": s.count} for s in progress.stage_counts],
+        }
+    ) | {"analytics": await desk.analytics(round_)}
+
+
+@router.post("/rounds/{round_id}/discover")
+async def discover(round_id: int, session: Session, caller: Caller):
+    """Search the web for firms that may suit this round."""
+    round_ = await find(session, FundraisingRound, round_id)
+    async with refusals():
+        result = await _desk(session, caller).discover(round_, search_provider())
+        await session.commit()
+    return result
+
+
+@router.post("/rounds/{round_id}/rank")
+async def rank(round_id: int, session: Session, caller: Caller):
+    round_ = await find(session, FundraisingRound, round_id)
+    count = await _desk(session, caller).rank(round_)
+    await session.commit()
+    return {"scored": count}
+
+
+# -- investors and people --------------------------------------------------------------
+
+
+class FirmIn(SourceIn):
+    name: Short
+    investor_type: Annotated[str, Field(min_length=1, max_length=100)] = "unknown"
+    website: Annotated[str, Field(max_length=500)] | None = None
+    headquarters: Annotated[str, Field(max_length=300)] | None = None
+    description: Text | None = None
+
+
+FirmPatch = patch_of(FirmIn)
+
+
+class NewFirmIn(FirmIn):
+    allow_similar: bool = False
+
+
+class PersonIn(In):
+    full_name: Annotated[str, Field(min_length=1, max_length=200)]
+    title: Annotated[str, Field(max_length=200)] | None = None
+    city: Annotated[str, Field(max_length=200)] | None = None
+    work_email: (
+        Annotated[str, Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$", max_length=300)] | None
+    ) = None
+    linkedin_url: Annotated[str, Field(pattern=r"^https?://", max_length=500)] | None = None
+    source_url: Link | None = None
+    evidence: Text | None = None
+    last_verified_on: date | None = None
+    lawful_basis: LawfulBasis = LawfulBasis.NONE
+    lawful_basis_note: Text | None = None
+
+
+PersonPatch = patch_of(PersonIn)
+
+
+class FactIn(In):
+    field: Annotated[str, Field(max_length=100)]
+    value: Any
+    source_url: Link
+    excerpt: Annotated[str, Field(max_length=500)] | None = None
+
+
+class JudgeIn(In):
+    verified: bool
+
+
+class ImportIn(In):
+    filename: Annotated[str, Field(min_length=1, max_length=140)]
+    content: Annotated[str, Field(max_length=2_000_000)]
+    round_id: int | None = None
+    commit: bool = False
+
+
+def _facts_out(facts: dict) -> list[dict[str, Any]]:
+    return [
+        json_safe(
+            {
+                "id": f.id,
+                "field": name,
+                "value": f.value,
+                "is_verified": f.is_verified,
+                "source_url": f.source_url,
+                "excerpt": f.excerpt,
+                "observed_at": f.observed_at,
+            }
+        )
+        for name, f in sorted(facts.items())
+    ]
+
+
+@router.get("/investors")
+async def list_firms(
+    session: Session,
+    q: Annotated[str, Query(max_length=200)] = "",
+    limit: Limit = 100,
+    offset: Offset = 0,
 ):
-    """Round progress.
-
-    Soft circles and hard commitments are reported separately, and
-    ``remaining`` counts hard commitments only. Combining them would overstate
-    how much of the round is actually closed.
-    """
-    await _get_round(session, round_id)
-    progress = await PipelineService(session).progress(round_id)
-
-    return {
-        "round_id": progress.round_id,
-        "target_amount": _dec(progress.target_amount),
-        "soft_committed": _dec(progress.soft_committed),
-        "hard_committed": _dec(progress.hard_committed),
-        "remaining_against_hard": _dec(progress.remaining),
-        "hard_pct": _dec(progress.hard_pct),
-        "total_targets": progress.total_targets,
-        "active_targets": progress.active_targets,
-        "passed": progress.passed,
-        "committed": progress.committed,
-        "stage_counts": [{"stage": s.stage, "count": s.count} for s in progress.stage_counts],
-    }
+    query = select(InvestorFirm)
+    if q:
+        query = query.where(
+            or_(
+                InvestorFirm.name.icontains(q, autoescape=True),
+                InvestorFirm.website.icontains(q, autoescape=True),
+            )
+        )
+    total, rows = await page(session, query, [InvestorFirm.name, InvestorFirm.id], limit, offset)
+    return {"total": total, "items": [out(r) for r in rows]}
 
 
-# ---------------------------------------------------------------------------
-# Targets and pipeline
-# ---------------------------------------------------------------------------
+@router.post("/investors", status_code=201)
+async def add_firm(payload: NewFirmIn, session: Session, caller: Caller):
+    async with refusals():
+        firm = await _desk(session, caller).create_firm(**payload.model_dump())
+        await session.commit()
+    return out(firm)
+
+
+@router.post("/investors/imports")
+async def import_firms(payload: ImportIn, session: Session, caller: Caller):
+    """Preview a CSV of investors, or with ``commit`` add its valid rows."""
+    round_ = await find(session, FundraisingRound, payload.round_id) if payload.round_id else None
+    async with refusals():
+        result = await _desk(session, caller).import_csv(
+            payload.content, source=payload.filename, commit=payload.commit, round_=round_
+        )
+        await session.commit()
+    return result
+
+
+@router.get("/investors/{firm_id}")
+async def get_firm(firm_id: int, session: Session):
+    firm = await find(session, InvestorFirm, firm_id)
+    people = await session.scalars(
+        select(InvestorPerson)
+        .where(InvestorPerson.firm_id == firm_id)
+        .order_by(InvestorPerson.full_name)
+    )
+    targets = await session.execute(
+        select(InvestorTarget, FundraisingRound.name)
+        .join(FundraisingRound)
+        .where(InvestorTarget.firm_id == firm_id)
+    )
+    timeline = await session.scalars(
+        select(InvestorActivity)
+        .where(InvestorActivity.firm_id == firm_id)
+        .order_by(InvestorActivity.occurred_at.desc())
+        .limit(100)
+    )
+    return out(
+        firm,
+        facts=_facts_out(await known_facts(session, firm_id)),
+        people=[out(p) for p in people],
+        targets=[out(t, round_name=name) for t, name in targets],
+        timeline=[out(a) for a in timeline],
+    )
+
+
+@router.patch("/investors/{firm_id}")
+async def change_firm(
+    firm_id: int, payload: FirmPatch, session: Session, caller: Caller  # type: ignore
+):
+    firm = await find(session, InvestorFirm, firm_id)
+    async with refusals():
+        await _desk(session, caller).update_firm(
+            firm, sent(payload, "name", "investor_type", "confidence")
+        )
+        await session.commit()
+        await session.refresh(firm)
+    return out(firm)
+
+
+@router.post("/investors/{firm_id}/research")
+async def research_firm(firm_id: int, session: Session, caller: Caller):
+    """Read the firm's own website for its thesis and published addresses."""
+    firm = await find(session, InvestorFirm, firm_id)
+    async with refusals():
+        result = await _desk(session, caller).research(firm)
+        await session.commit()
+    return result
+
+
+@router.post("/investors/{firm_id}/facts", status_code=201)
+async def add_fact(firm_id: int, payload: FactIn, session: Session, caller: Caller):
+    firm = await find(session, InvestorFirm, firm_id)
+    async with refusals():
+        await _desk(session, caller).add_fact(
+            firm,
+            payload.field,
+            payload.value,
+            source_url=payload.source_url,
+            excerpt=payload.excerpt,
+        )
+        await session.commit()
+    return {"items": _facts_out(await known_facts(session, firm_id))}
+
+
+@router.post("/facts/{fact_id}/judge")
+async def judge_fact(fact_id: int, payload: JudgeIn, session: Session, caller: Caller):
+    """Confirm a fact against its source, or reject it."""
+    claim = await find(session, ResearchClaim, fact_id)
+    async with refusals():
+        await _desk(session, caller).judge_fact(
+            claim, ClaimStatus.VERIFIED if payload.verified else ClaimStatus.REJECTED
+        )
+        await session.commit()
+    return {"id": claim.id, "status": claim.status}
+
+
+@router.post("/investors/{firm_id}/people", status_code=201)
+async def add_person(firm_id: int, payload: PersonIn, session: Session, caller: Caller):
+    await find(session, InvestorFirm, firm_id)
+    async with refusals():
+        person = await _desk(session, caller).save_person(
+            None, payload.model_dump() | {"firm_id": firm_id}
+        )
+        await session.commit()
+    return out(person)
+
+
+@router.patch("/people/{person_id}")
+async def change_person(
+    person_id: int, payload: PersonPatch, session: Session, caller: Caller  # type: ignore
+):
+    person = await find(session, InvestorPerson, person_id)
+    async with refusals():
+        await _desk(session, caller).save_person(person, sent(payload, "full_name", "lawful_basis"))
+        await session.commit()
+        await session.refresh(person)
+    return out(person)
+
+
+# -- the pipeline -------------------------------------------------------------------------
+
+
+class TargetIn(In):
+    firm_id: int | None = None
+    person_id: int | None = None
+    priority: Annotated[int, Field(ge=0, le=100)] = 50
+    owner_note: Text | None = None
+
+    @model_validator(mode="after")
+    def _someone(self):
+        if self.firm_id is None and self.person_id is None:
+            raise ValueError("A target needs either a firm_id or a person_id")
+        return self
+
+
+class TargetPatch(In):
+    priority: Annotated[int, Field(ge=0, le=100)] | None = None
+    owner_note: Text | None = None
+
+
+class TransitionIn(In):
+    to_stage: TargetStage
+    reason: Text | None = None
+    allow_regression: bool = False
+
+
+class NoteIn(In):
+    kind: ActivityKind = ActivityKind.NOTE
+    summary: Annotated[str, Field(min_length=1, max_length=20_000)]
 
 
 @router.get("/rounds/{round_id}/targets")
-async def list_targets(
-    round_id: int = Path(ge=1),
-    stage: TargetStage | None = Query(None),
-    session: AsyncSession = Depends(get_session),
-):
-    """Targets in a round, highest priority first."""
-    await _get_round(session, round_id)
-    targets = await PipelineService(session).targets_for_round(round_id, stage=stage)
-    return {"items": [_target_out(t) for t in targets], "total": len(targets)}
+async def list_targets(round_id: int, session: Session, stage: TargetStage | None = None):
+    await find(session, FundraisingRound, round_id)
+    query = (
+        select(InvestorTarget, InvestorFirm.name, InvestorPerson.full_name)
+        .outerjoin(InvestorFirm, InvestorFirm.id == InvestorTarget.firm_id)
+        .outerjoin(InvestorPerson, InvestorPerson.id == InvestorTarget.person_id)
+        .where(InvestorTarget.round_id == round_id)
+        .order_by(
+            InvestorTarget.fit_score.desc().nulls_last(),
+            InvestorTarget.priority.desc(),
+            InvestorTarget.id,
+        )
+    )
+    if stage:
+        query = query.where(InvestorTarget.stage == stage)
+    rows = (await session.execute(query)).all()
+    return {
+        "total": len(rows),
+        "items": [
+            out(t, name=firm or person, is_terminal=t.is_terminal) for t, firm, person in rows
+        ],
+    }
 
 
 @router.post("/rounds/{round_id}/targets", status_code=201)
-async def create_target(
-    payload: TargetIn,
-    round_id: int = Path(ge=1),
-    session: AsyncSession = Depends(get_session),
-):
-    """Add an investor to a round's pipeline."""
-    await _get_round(session, round_id)
+async def add_target(round_id: int, payload: TargetIn, session: Session, caller: Caller):
+    round_ = await find(session, FundraisingRound, round_id)
+    if payload.firm_id:
+        await find(session, InvestorFirm, payload.firm_id)
+    if payload.person_id:
+        await find(session, InvestorPerson, payload.person_id)
+    async with refusals():
+        target = await _desk(session, caller).add_target(round_, **payload.model_dump())
+        await session.commit()
+        await session.refresh(target)
+    return out(target)
 
-    if payload.firm_id is None and payload.person_id is None:
-        raise HTTPException(
-            status_code=422, detail="A target needs either a firm_id or a person_id"
-        )
-    if payload.firm_id is not None and await session.get(InvestorFirm, payload.firm_id) is None:
-        raise HTTPException(status_code=404, detail=f"No firm {payload.firm_id}")
-    if (
-        payload.person_id is not None
-        and await session.get(InvestorPerson, payload.person_id) is None
-    ):
-        raise HTTPException(status_code=404, detail=f"No person {payload.person_id}")
 
-    existing = await session.execute(
-        select(InvestorTarget).where(
-            InvestorTarget.round_id == round_id,
-            InvestorTarget.firm_id == payload.firm_id,
-            InvestorTarget.person_id == payload.person_id,
-        )
-    )
-    if existing.scalar_one_or_none() is not None:
-        raise HTTPException(
-            status_code=409, detail="This investor is already a target in the round"
-        )
+@router.get("/targets/{target_id}")
+async def get_target(target_id: int, session: Session, caller: Caller):
+    """The investor brief: everything recorded, and what is missing."""
+    target = await find(session, InvestorTarget, target_id)
+    brief = await _desk(session, caller).brief(target)
+    many = ("people", "introductions", "meetings", "commitments", "messages", "history", "timeline")
+    return {key: [out(i) for i in brief[key]] for key in many} | {
+        "target": out(target, is_terminal=target.is_terminal),
+        "round": out(await session.get(FundraisingRound, target.round_id)),
+        "firm": out(brief["firm"]) if brief["firm"] else None,
+        "facts": _facts_out(brief["facts"]),
+        "diligence": [out(d, is_overdue=d.is_overdue) for d in brief["diligence"]],
+        "gaps": brief["gaps"],
+    }
 
-    target = InvestorTarget(round_id=round_id, stage=TargetStage.RESEARCH, **payload.model_dump())
-    session.add(target)
-    await session.flush()
+
+@router.patch("/targets/{target_id}")
+async def change_target(target_id: int, payload: TargetPatch, session: Session, caller: Caller):
+    target = await find(session, InvestorTarget, target_id)
+    changes = apply_changes(target, sent(payload, "priority"))
+    record(session, caller, "target.saved", "investor_target", target.id, changes)
     await session.commit()
-    return _target_out(target)
-
-
-async def _get_target(session: AsyncSession, target_id: int) -> InvestorTarget:
-    target = await session.get(InvestorTarget, target_id)
-    if target is None:
-        raise HTTPException(status_code=404, detail=f"No target {target_id}")
-    return target
+    await session.refresh(target)
+    return out(target)
 
 
 @router.post("/targets/{target_id}/transition")
-async def transition_target(
-    payload: TransitionIn,
-    target_id: int = Path(ge=1),
-    session: AsyncSession = Depends(get_session),
-):
-    """Move a target to a new pipeline stage.
-
-    Every transition is journalled. A terminal move requires a reason, and
-    moving backwards requires ``allow_regression``.
-    """
-    target = await _get_target(session, target_id)
-
-    try:
-        event = await PipelineService(session).transition(
-            target,
-            payload.to_stage,
-            actor=payload.actor,
-            reason=payload.reason,
-            allow_regression=payload.allow_regression,
+async def transition(target_id: int, payload: TransitionIn, session: Session, caller: Caller):
+    target = await find(session, InvestorTarget, target_id)
+    async with refusals():
+        event = await _desk(session, caller).move(
+            target, payload.to_stage, payload.reason, allow_regression=payload.allow_regression
         )
-    except InvalidTransitionError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-    await session.commit()
-    return {
-        "target": _target_out(target),
-        "event": {
-            "from_stage": event.from_stage,
-            "to_stage": event.to_stage,
-            "reason": event.reason,
-            "actor": event.actor,
-            "occurred_at": event.occurred_at.isoformat(),
-        },
-    }
-
-
-@router.get("/targets/{target_id}/history")
-async def target_history(target_id: int = Path(ge=1), session: AsyncSession = Depends(get_session)):
-    """Pipeline history for a target, oldest first."""
-    await _get_target(session, target_id)
-    events = await PipelineService(session).history(target_id)
-    return {
-        "items": [
-            {
-                "from_stage": e.from_stage,
-                "to_stage": e.to_stage,
-                "reason": e.reason,
-                "actor": e.actor,
-                "occurred_at": e.occurred_at.isoformat(),
-            }
-            for e in events
-        ],
-        "total": len(events),
-    }
+        await session.commit()
+        await session.refresh(target)
+    return {"target": out(target), "event": out(event)}
 
 
 @router.post("/targets/{target_id}/score")
-async def score_target(
-    payload: ScoreIn,
-    target_id: int = Path(ge=1),
-    session: AsyncSession = Depends(get_session),
-):
-    """Score a target's fit and store the explanation.
-
-    The score is computed deterministically and the rationale is persisted
-    alongside it, so a ranking can always be explained to whoever acts on it.
-    """
-    target = await _get_target(session, target_id)
-    fundraising_round = await _get_round(session, target.round_id)
-
-    result = score_investor_fit(
-        {
-            "sectors": payload.sectors,
-            "investment_stages": payload.investment_stages,
-            "geographies": payload.geographies,
-            "ticket_size_min": payload.ticket_size_min,
-            "ticket_size_max": payload.ticket_size_max,
-            "claim_count": payload.claim_count,
-            "evidenced_claim_count": payload.evidenced_claim_count,
-            "warm_introductions": [
-                {"connector_name": i.connector_name, "strength": i.strength}
-                for i in (
-                    await session.execute(
-                        select(WarmIntroduction).where(WarmIntroduction.target_id == target_id)
-                    )
-                )
-                .scalars()
-                .all()
-            ],
-        },
-        {
-            "sectors": payload.company_sectors,
-            "stage": str(fundraising_round.stage),
-            "country": payload.company_country,
-            "minimum_check": fundraising_round.minimum_check,
-            "maximum_check": fundraising_round.maximum_check,
-        },
-    )
-
-    target.fit_score = result.score
-    target.fit_rationale = result.rationale
+async def score_target(target_id: int, session: Session, caller: Caller):
+    """Score fit from the recorded facts, keeping the explanation."""
+    target = await find(session, InvestorTarget, target_id)
+    score = await _desk(session, caller).score(target)
     await session.commit()
-
-    return {"target": _target_out(target), "score": result.as_dict()}
-
-
-# ---------------------------------------------------------------------------
-# Outreach
-# ---------------------------------------------------------------------------
+    await session.refresh(target)
+    return {"target": out(target), "score": score}
 
 
-@router.post("/messages", status_code=201)
-async def create_message(payload: MessageIn, session: AsyncSession = Depends(get_session)):
-    """Draft an outreach message. Always created as a draft."""
-    message = OutreachMessage(
-        recipient_address=payload.recipient_address,
-        recipient_normalized=normalize_address(payload.recipient_address),
-        subject=payload.subject,
-        body_text=payload.body_text,
-        target_id=payload.target_id,
-        recipient_person_id=payload.recipient_person_id,
-        round_id=payload.round_id,
-        state=MessageState.DRAFT,
+@router.post("/targets/{target_id}/notes", status_code=201)
+async def add_note(target_id: int, payload: NoteIn, session: Session, caller: Caller):
+    target = await find(session, InvestorTarget, target_id)
+    if payload.kind not in (ActivityKind.NOTE, ActivityKind.CALL):
+        raise HTTPException(status_code=422, detail=f"{payload.kind} is recorded by the system")
+    entry = _desk(session, caller).note(
+        firm_id=target.firm_id,
+        person_id=target.person_id,
+        target_id=target.id,
+        kind=payload.kind,
+        summary=payload.summary,
     )
-    session.add(message)
+    await session.commit()
+    return out(entry)
+
+
+# -- introductions, meetings and diligence ---------------------------------------------------
+
+
+class IntroductionIn(In):
+    connector_name: Short
+    connector_email: Annotated[str, Field(pattern=r"^[^@\s]+@[^@\s]+$", max_length=300)] | None = (
+        None
+    )
+    relationship_note: Text | None = None
+    strength: Annotated[int, Field(ge=0, le=100)] | None = None
+
+
+class IntroductionAnswerIn(In):
+    introduced: bool
+    note: Reason
+
+
+class MeetingIn(In):
+    title: Short
+    starts_at: datetime
+    ends_at: datetime
+    location: Annotated[str, Field(max_length=300)] | None = None
+
+
+class MeetingOutcomeIn(In):
+    held: bool
+    outcome: Reason
+    next_step: Short | None = None
+    next_step_on: date | None = None
+
+
+class DiligenceIn(In):
+    item: Short
+    category: Annotated[str, Field(min_length=1, max_length=100)] = "general"
+    description: Text | None = None
+    due_at: datetime | None = None
+
+
+class ProvidedIn(In):
+    where: Reason
+
+
+@router.post("/targets/{target_id}/introductions", status_code=201)
+async def add_introduction(
+    target_id: int, payload: IntroductionIn, session: Session, caller: Caller
+):
+    await find(session, InvestorTarget, target_id)
+    intro = WarmIntroduction(target_id=target_id, **payload.model_dump())
+    session.add(intro)
     await session.flush()
+    record(session, caller, "introduction.added", "warm_introduction", intro.id)
     await session.commit()
-    return _message_out(message)
+    return out(intro)
 
 
-async def _get_message(session: AsyncSession, message_id: int) -> OutreachMessage:
-    message = await session.get(OutreachMessage, message_id)
-    # Sales messages share the table but need sales permissions, so they are
-    # out of reach here.
-    if message is None or message.sales_contact_id is not None:
-        raise HTTPException(status_code=404, detail=f"No message {message_id}")
-    return message
+@router.post("/introductions/{intro_id}/ask")
+async def ask_introduction(intro_id: int, session: Session, caller: Caller):
+    """Create the task to ask for the introduction by hand."""
+    intro = await find(session, WarmIntroduction, intro_id)
+    async with refusals():
+        await _desk(session, caller).ask_introduction(intro, await sender_name(session, caller))
+        await session.commit()
+        await session.refresh(intro)
+    return out(intro)
 
 
-@router.patch("/messages/{message_id}")
-async def edit_message(
-    payload: MessageEditIn,
-    message_id: int = Path(ge=1),
-    session: AsyncSession = Depends(get_session),
+@router.post("/introductions/{intro_id}/answer")
+async def answer_introduction(
+    intro_id: int, payload: IntroductionAnswerIn, session: Session, caller: Caller
 ):
-    """Edit a message.
+    intro = await find(session, WarmIntroduction, intro_id)
+    async with refusals():
+        await _desk(session, caller).answer_introduction(intro, payload.introduced, payload.note)
+        await session.commit()
+        await session.refresh(intro)
+    return out(intro)
 
-    Any change to the recipient, subject or body revokes an existing approval
-    and returns the message to draft, so consent never carries over to wording a
-    reviewer did not see.
-    """
-    message = await _get_message(session, message_id)
-    controls = SendControls(session)
 
-    try:
-        await controls.update_content(
-            message,
-            subject=payload.subject,
-            body_text=payload.body_text,
-            recipient_address=payload.recipient_address,
+@router.post("/targets/{target_id}/meetings", status_code=201)
+async def schedule_meeting(target_id: int, payload: MeetingIn, session: Session, caller: Caller):
+    target = await find(session, InvestorTarget, target_id)
+    async with refusals():
+        meeting = await _desk(session, caller).schedule(
+            target,
+            title=payload.title,
+            location=payload.location,
+            starts_at=_naive(payload.starts_at),
+            ends_at=_naive(payload.ends_at),
         )
-    except OutreachGuardError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-    await session.commit()
-    return _message_out(message)
+        await session.commit()
+        await session.refresh(meeting)
+    return out(meeting)
 
 
-@router.post("/messages/{message_id}/approve")
-async def approve_message(
-    request: Request,
-    payload: ApproveIn,
-    message_id: int = Path(ge=1),
-    session: AsyncSession = Depends(get_session),
+@router.post("/meetings/{meeting_id}/outcome")
+async def close_meeting(
+    meeting_id: int, payload: MeetingOutcomeIn, session: Session, caller: Caller
 ):
-    """Record human approval, bound to the message's exact current content."""
-    message = await _get_message(session, message_id)
-    controls = SendControls(session)
-
-    try:
-        approval = await controls.approve(
-            message, approved_by=recorded_actor(request, payload.approved_by)
-        )
-    except OutreachGuardError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-    await session.commit()
-    return {
-        "message": _message_out(message),
-        "approval": {
-            "id": approval.id,
-            "content_sha256": approval.content_sha256,
-            "approved_by": approval.approved_by,
-            "approved_at": approval.approved_at.isoformat(),
-            "status": approval.status,
-        },
-    }
+    meeting = await find(session, InvestorMeeting, meeting_id)
+    async with refusals():
+        await _desk(session, caller).close_meeting(meeting, **payload.model_dump())
+        await session.commit()
+        await session.refresh(meeting)
+    return out(meeting)
 
 
-@router.post("/messages/{message_id}/reserve-send")
-async def reserve_send(
-    message_id: int = Path(ge=1),
-    provider: str = Query("gmail", min_length=1),
-    session: AsyncSession = Depends(get_session),
-):
-    """Reserve a send after checking every guard.
-
-    This writes the send-ledger row; it does **not** dispatch mail. Dispatch is
-    a separate worker concern, so no API call can deliver a message.
-
-    Returns 409 when approval is missing or stale, the recipient is suppressed,
-    or a send has already been reserved for this recipient.
-    """
-    message = await _get_message(session, message_id)
-    controls = SendControls(session)
-
-    try:
-        entry = await controls.reserve_send(message, provider=provider)
-    except OutreachGuardError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-    await session.commit()
-    return {
-        "message": _message_out(message),
-        "ledger": {
-            "id": entry.id,
-            "dispatch_status": entry.dispatch_status,
-            "provider": entry.provider,
-            "recipient_normalized": entry.recipient_normalized,
-            "reserved_at": entry.reserved_at.isoformat(),
-        },
-    }
+@router.post("/targets/{target_id}/diligence", status_code=201)
+async def ask_diligence(target_id: int, payload: DiligenceIn, session: Session, caller: Caller):
+    target = await find(session, InvestorTarget, target_id)
+    values = payload.model_dump()
+    if values["due_at"]:
+        values["due_at"] = _naive(values["due_at"])
+    async with refusals():
+        item = await _desk(session, caller).ask_diligence(target, **values)
+        await session.commit()
+        await session.refresh(item)
+    return out(item)
 
 
-@router.post("/suppressions", status_code=201)
-async def add_suppression(payload: SuppressionIn, session: AsyncSession = Depends(get_session)):
-    """Add a do-not-contact entry, or reactivate an existing one."""
-    suppression = await SendControls(session).add_suppression(
-        scope=payload.scope,
-        value=payload.value,
-        reason=payload.reason,
-        source=payload.source,
-    )
-    await session.commit()
-    return {
-        "id": suppression.id,
-        "scope": suppression.scope,
-        "value": suppression.value,
-        "reason": suppression.reason,
-        "active": suppression.active,
-    }
+@router.post("/diligence/{item_id}/provided")
+async def answer_diligence(item_id: int, payload: ProvidedIn, session: Session, caller: Caller):
+    item = await find(session, DiligenceRequest, item_id)
+    async with refusals():
+        await _desk(session, caller).answer_diligence(item, payload.where)
+        await session.commit()
+        await session.refresh(item)
+    return out(item)
 
 
-# ---------------------------------------------------------------------------
-# Meetings, diligence, commitments, tasks
-# ---------------------------------------------------------------------------
+# -- commitments -----------------------------------------------------------------------------
 
 
-@router.get("/targets/{target_id}/meetings")
-async def list_meetings(target_id: int = Path(ge=1), session: AsyncSession = Depends(get_session)):
-    await _get_target(session, target_id)
-    result = await session.execute(
-        select(InvestorMeeting)
-        .where(InvestorMeeting.target_id == target_id)
-        .order_by(InvestorMeeting.starts_at)
-    )
-    meetings = result.scalars().all()
-    return {
-        "items": [
-            {
-                "id": m.id,
-                "title": m.title,
-                "starts_at": m.starts_at.isoformat(),
-                "ends_at": m.ends_at.isoformat(),
-                "status": m.status,
-                "location": m.location,
-                "outcome_note": m.outcome_note,
-            }
-            for m in meetings
-        ],
-        "total": len(meetings),
-    }
+class CommitmentIn(In):
+    investor_name: Short
+    amount: Annotated[Money, Field(gt=0)]
+    target_id: int | None = None
+    is_verbal: bool = False
+    note: Text | None = None
 
 
-@router.get("/targets/{target_id}/diligence")
-async def list_diligence(
-    target_id: int = Path(ge=1),
-    status: TaskStatus | None = Query(None),
-    session: AsyncSession = Depends(get_session),
-):
-    """Diligence requests for a target, with overdue items flagged."""
-    await _get_target(session, target_id)
-    query = select(DiligenceRequest).where(DiligenceRequest.target_id == target_id)
-    if status:
-        query = query.where(DiligenceRequest.status == status)
-    result = await session.execute(query.order_by(DiligenceRequest.due_at))
-    items = result.scalars().all()
-
-    return {
-        "items": [
-            {
-                "id": d.id,
-                "item": d.item,
-                "category": d.category,
-                "status": d.status,
-                "due_at": d.due_at.isoformat() if d.due_at else None,
-                "provided_at": d.provided_at.isoformat() if d.provided_at else None,
-                "artifact_uri": d.artifact_uri,
-                "is_overdue": d.is_overdue,
-            }
-            for d in items
-        ],
-        "total": len(items),
-        "overdue": sum(1 for d in items if d.is_overdue),
-    }
+class CommitmentMoveIn(In):
+    status: CommitmentStatus
+    #: Where the agreement is filed, the bank's reference, or the reason.
+    evidence: Reason
+    amount: Annotated[Money, Field(gt=0)] | None = None
 
 
 @router.get("/rounds/{round_id}/commitments")
-async def list_commitments(
-    round_id: int = Path(ge=1), session: AsyncSession = Depends(get_session)
-):
-    await _get_round(session, round_id)
-    result = await session.execute(select(Commitment).where(Commitment.round_id == round_id))
-    commitments = result.scalars().all()
-    return {
-        "items": [
-            {
-                "id": c.id,
-                "investor_name": c.investor_name,
-                "amount": _dec(c.amount),
-                "currency": c.currency,
-                "status": c.status,
-                "is_hard": c.is_hard,
-                "note": c.note,
-            }
-            for c in commitments
-        ],
-        "total": len(commitments),
-    }
+async def list_commitments(round_id: int, session: Session):
+    await find(session, FundraisingRound, round_id)
+    rows = list(
+        await session.scalars(
+            select(Commitment).where(Commitment.round_id == round_id).order_by(Commitment.id)
+        )
+    )
+    return {"total": len(rows), "items": [out(c, is_hard=c.is_hard) for c in rows]}
 
 
 @router.post("/rounds/{round_id}/commitments", status_code=201)
-async def create_commitment(
-    payload: CommitmentIn,
-    round_id: int = Path(ge=1),
-    session: AsyncSession = Depends(get_session),
-):
-    """Record a soft circle or firm commitment."""
-    await _get_round(session, round_id)
+async def add_commitment(round_id: int, payload: CommitmentIn, session: Session, caller: Caller):
+    """Record interest. It counts as money only once it is signed."""
+    round_ = await find(session, FundraisingRound, round_id)
+    values = payload.model_dump()
+    verbal = values.pop("is_verbal")
+    async with refusals():
+        item = await _desk(session, caller).commit_money(
+            round_,
+            **values,
+            currency=round_.currency,
+            status=CommitmentStatus.VERBAL if verbal else CommitmentStatus.SOFT_CIRCLED,
+        )
+        await session.commit()
+        await session.refresh(item)
+    return out(item, is_hard=item.is_hard)
 
-    commitment = Commitment(round_id=round_id, **payload.model_dump())
-    session.add(commitment)
+
+@router.post("/commitments/{commitment_id}/status")
+async def move_commitment(
+    commitment_id: int, payload: CommitmentMoveIn, session: Session, caller: Caller
+):
+    item = await session.scalar(
+        select(Commitment).where(Commitment.id == commitment_id).with_for_update()
+    )
+    if item is None:
+        raise HTTPException(status_code=404, detail=f"No commitment {commitment_id}")
+    async with refusals():
+        await _desk(session, caller).move_commitment(
+            item, payload.status, evidence=payload.evidence, amount=payload.amount
+        )
+        await session.commit()
+        await session.refresh(item)
+    return out(item, is_hard=item.is_hard)
+
+
+# -- messages --------------------------------------------------------------------------------
+
+
+class MessageIn(In):
+    person_id: int
+    target_id: int
+    purpose: Purpose
+
+
+class MessagePatch(In):
+    subject: Annotated[str, Field(min_length=1, max_length=500)] | None = None
+    body_text: Annotated[str, Field(min_length=1, max_length=50_000)] | None = None
+
+
+class SettleIn(In):
+    sent: bool
+    note: Annotated[str, Field(min_length=1, max_length=2000)]
+
+
+class ReplyIn(In):
+    text: Annotated[str, Field(min_length=1, max_length=20_000)]
+    target_id: int | None = None
+    reply_class: ReplyClass | None = None
+
+
+def _outreach(session, caller) -> InvestorOutreach:
+    return InvestorOutreach(session, caller, get_settings())
+
+
+async def _message(session, message_id: int) -> tuple[OutreachMessage, InvestorPerson | None]:
+    message = await session.get(OutreachMessage, message_id)
+    # Sales messages share the table but need sales permissions.
+    if message is None or message.sales_contact_id is not None:
+        raise HTTPException(status_code=404, detail=f"No message {message_id}")
+    return message, await session.get(InvestorPerson, message.recipient_person_id or 0)
+
+
+def _person_of(person: InvestorPerson | None) -> InvestorPerson:
+    if person is None:
+        raise InvestorError(
+            "This message is not addressed to a recorded investor. Draft it from their page."
+        )
+    return person
+
+
+@router.get("/messages")
+async def list_messages(
+    session: Session, state: MessageState | None = None, limit: Limit = 100, offset: Offset = 0
+):
+    query = select(OutreachMessage).where(OutreachMessage.sales_contact_id.is_(None))
+    if state:
+        query = query.where(OutreachMessage.state == state)
+    total, rows = await page(session, query, [OutreachMessage.id.desc()], limit, offset)
+    return {"total": total, "items": [out(m) for m in rows]}
+
+
+@router.post("/messages", status_code=201)
+async def draft_message(payload: MessageIn, session: Session, caller: Caller):
+    person = await find(session, InvestorPerson, payload.person_id)
+    target = await find(session, InvestorTarget, payload.target_id)
+    async with refusals():
+        message = await _outreach(session, caller).draft(
+            person, target, payload.purpose, sender=await sender_name(session, caller)
+        )
+        await session.commit()
+        await session.refresh(message)
+    return out(message)
+
+
+@router.patch("/messages/{message_id}")
+async def edit_message(message_id: int, payload: MessagePatch, session: Session, caller: Caller):
+    message, _ = await _message(session, message_id)
+    async with refusals():
+        await _outreach(session, caller).edit(message, payload.model_dump())
+        await session.commit()
+        await session.refresh(message)
+    return out(message)
+
+
+@router.post("/messages/{message_id}/approve")
+async def approve_message(message_id: int, session: Session, caller: Caller):
+    """Approve this exact text. Editing it afterwards withdraws the approval."""
+    message, person = await _message(session, message_id)
+    async with refusals():
+        _person_of(person)
+        await _outreach(session, caller).approve(message)
+        await session.commit()
+        await session.refresh(message)
+    return out(message)
+
+
+@router.post("/messages/{message_id}/reserve-send")
+async def queue_message(message_id: int, session: Session, caller: Caller):
+    message, person = await _message(session, message_id)
+    async with refusals():
+        await _outreach(session, caller).reserve_for(_person_of(person), message)
+        await session.commit()
+        await session.refresh(message)
+    return out(message)
+
+
+@router.post("/messages/{message_id}/gmail-draft")
+async def leave_draft(message_id: int, session: Session, caller: Caller):
+    """Put an approved message in Gmail's Drafts, to be sent by hand."""
+    message, person = await _message(session, message_id)
+    async with refusals():
+        await _outreach(session, caller).leave_draft(_person_of(person), message, mailbox())
+        await session.commit()
+        await session.refresh(message)
+    return out(message)
+
+
+@router.post("/messages/{message_id}/settle")
+async def settle_message(message_id: int, payload: SettleIn, session: Session, caller: Caller):
+    message, _ = await _message(session, message_id)
+    async with refusals():
+        await _outreach(session, caller).settle(message, payload.sent, payload.note)
+        await sync_sent(session)
+        await session.commit()
+        await session.refresh(message)
+    return out(message)
+
+
+@router.post("/people/{person_id}/replies", status_code=201)
+async def log_reply(person_id: int, payload: ReplyIn, session: Session, caller: Caller):
+    """Record a reply that arrived outside the connected mailbox."""
+    person = await find(session, InvestorPerson, person_id)
+    target = await find(session, InvestorTarget, payload.target_id) if payload.target_id else None
+    if target and target.firm_id != person.firm_id and target.person_id != person.id:
+        raise HTTPException(status_code=422, detail="That belongs to a different investor")
+    async with refusals():
+        entry = await _outreach(session, caller).log_reply(
+            person,
+            payload.text,
+            about=target,
+            target_id=target.id if target else None,
+            reply_class=payload.reply_class,
+        )
+        await session.commit()
+    return out(entry)
+
+
+# -- data room --------------------------------------------------------------------------------
+
+
+class AccessIn(In):
+    access: FileAccess
+
+
+class LinkIn(In):
+    target_id: int
+    recipient: Short
+    file_ids: Annotated[list[int], Field(min_length=1, max_length=100)]
+    valid_days: Day = 14
+
+
+class WithdrawIn(In):
+    reason: Reason
+
+
+@router.get("/files")
+async def list_files(session: Session):
+    rows = await session.scalars(
+        select(DataRoomFile).order_by(DataRoomFile.category, DataRoomFile.title, DataRoomFile.id)
+    )
+    return {"items": [_file_out(f) for f in rows]}
+
+
+def _file_out(item: DataRoomFile) -> dict[str, Any]:
+    # Not ``out``: that would load every file's contents.
+    names = [c.key for c in DataRoomFile.__table__.columns if c.key != "content"]
+    return json_safe({n: getattr(item, n) for n in names})
+
+
+@router.post("/files", status_code=201)
+async def add_file(
+    request: Request,
+    session: Session,
+    caller: Caller,
+    title: Annotated[str, Query(min_length=1, max_length=300)],
+    category: Annotated[str, Query(min_length=1, max_length=100)],
+    filename: Annotated[str, Query(min_length=1, max_length=300)],
+):
+    """Store a file. The request body is the file itself. Internal by default."""
+    content, name = await read_upload(request, filename)
+    async with refusals():
+        item = await DataRoom(session, caller).add(
+            title=title, category=category, filename=name, content=content
+        )
+        await session.commit()
+    return _file_out(item)
+
+
+@router.get("/files/{file_id}/content")
+async def download_file(file_id: int, session: Session, caller: Caller):
+    item = await session.scalar(
+        select(DataRoomFile)
+        .where(DataRoomFile.id == file_id)
+        .options(undefer(DataRoomFile.content))
+    )
+    if item is None:
+        raise HTTPException(status_code=404, detail=f"No file {file_id}")
+    record(session, caller, "data_room.downloaded", "data_room_file", file_id)
+    content, name = item.content, item.filename
     await session.commit()
-    await session.refresh(commitment)
-    return {
-        "id": commitment.id,
-        "investor_name": commitment.investor_name,
-        "amount": _dec(commitment.amount),
-        "status": commitment.status,
-        "is_hard": commitment.is_hard,
-    }
+    return as_download(content, name)
 
 
-@router.get("/rounds/{round_id}/tasks")
-async def list_tasks(
-    round_id: int = Path(ge=1),
-    status: TaskStatus | None = Query(None),
-    session: AsyncSession = Depends(get_session),
-):
-    await _get_round(session, round_id)
-    query = select(FundraisingTask).where(FundraisingTask.round_id == round_id)
-    if status:
-        query = query.where(FundraisingTask.status == status)
-    result = await session.execute(query.order_by(FundraisingTask.due_at))
-    tasks = result.scalars().all()
-    return {
-        "items": [
-            {
-                "id": t.id,
-                "title": t.title,
-                "assignee": t.assignee,
-                "status": t.status,
-                "due_at": t.due_at.isoformat() if t.due_at else None,
-            }
-            for t in tasks
+@router.post("/files/{file_id}/access")
+async def clear_file(file_id: int, payload: AccessIn, session: Session, caller: Caller):
+    item = await find(session, DataRoomFile, file_id)
+    async with refusals():
+        await DataRoom(session, caller).clear(item, payload.access)
+        await session.commit()
+        await session.refresh(item)
+    return _file_out(item)
+
+
+@router.post("/files/{file_id}/withdraw")
+async def withdraw_file(file_id: int, payload: WithdrawIn, session: Session, caller: Caller):
+    item = await find(session, DataRoomFile, file_id)
+    await DataRoom(session, caller).withdraw(item, payload.reason)
+    await session.commit()
+    await session.refresh(item)
+    return _file_out(item)
+
+
+async def _link_out(session, link: DataRoomLink) -> dict[str, Any]:
+    views = await session.execute(
+        select(DataRoomView.viewed_at, DataRoomFile.title)
+        .outerjoin(DataRoomFile, DataRoomFile.id == DataRoomView.file_id)
+        .where(DataRoomView.link_id == link.id)
+        .order_by(DataRoomView.viewed_at.desc())
+        .limit(100)
+    )
+    values = out(
+        link,
+        files=[
+            {"id": f.id, "title": f.title} for f in await DataRoom(session, None).files_of(link)
         ],
-        "total": len(tasks),
-    }
+        views=[{"at": json_safe(at), "file": title} for at, title in views],
+        is_open=bool(link.issued_at and not link.revoked_at and link.expires_at > utcnow()),
+    )
+    values.pop("token_sha256")
+    return values
+
+
+@router.get("/links")
+async def list_links(session: Session):
+    rows = await session.execute(
+        select(DataRoomLink, InvestorFirm.name)
+        .join(InvestorTarget, InvestorTarget.id == DataRoomLink.target_id)
+        .outerjoin(InvestorFirm, InvestorFirm.id == InvestorTarget.firm_id)
+        .order_by(DataRoomLink.id.desc())
+        .limit(200)
+    )
+    return {"items": [await _link_out(session, link) | {"firm": name} for link, name in rows]}
+
+
+@router.post("/links", status_code=201)
+async def propose_link(payload: LinkIn, session: Session, caller: Caller):
+    """Ask for approval to show these files to one named investor."""
+    target = await find(session, InvestorTarget, payload.target_id)
+    async with refusals():
+        link, request = await DataRoom(session, caller).propose(
+            target, payload.recipient, payload.file_ids, payload.valid_days
+        )
+        await session.commit()
+        await session.refresh(link)
+    return await _link_out(session, link) | {"approval": approval_out(request, caller)}
+
+
+@router.post("/links/{link_id}/issue")
+async def issue_link(link_id: int, session: Session, caller: Caller):
+    """Make an approved link work. The address is shown here once and not stored."""
+    link = await session.scalar(
+        select(DataRoomLink).where(DataRoomLink.id == link_id).with_for_update()
+    )
+    if link is None:
+        raise HTTPException(status_code=404, detail=f"No link {link_id}")
+    async with refusals():
+        token = await DataRoom(session, caller).issue(link)
+        await session.commit()
+        await session.refresh(link)
+    base = (get_settings().public_base_url or "").rstrip("/")
+    return await _link_out(session, link) | {"url": f"{base}/api/public/data-room/{token}"}
+
+
+@router.post("/links/{link_id}/revoke")
+async def revoke_link(link_id: int, session: Session, caller: Caller):
+    link = await find(session, DataRoomLink, link_id)
+    await DataRoom(session, caller).revoke(link)
+    await session.commit()
+    await session.refresh(link)
+    return await _link_out(session, link)
+
+
+_ROOM_PAGE = """<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width"><meta name="robots" content="noindex">
+<title>{title}</title>
+<body style="font-family:system-ui;max-width:42rem;margin:4rem auto;padding:0 1rem">
+<h1>{title}</h1>{body}</body></html>"""
+#: The address itself is the secret, so it must not travel in a Referer header.
+_ROOM_HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+
+
+def _closed() -> HTMLResponse:
+    # The same answer whether it never existed, ran out or was withdrawn.
+    return HTMLResponse(
+        _ROOM_PAGE.format(title="This link does not work", body="<p>Ask us for a new one.</p>"),
+        status_code=404,
+        headers=_ROOM_HEADERS,
+    )
+
+
+@public_router.get("/data-room/{token}", response_class=HTMLResponse)
+async def room(token: str, session: Session):
+    link = await dataroom.open_link(session, token)
+    if link is None:
+        return _closed()
+    files = await dataroom.visible_files(session, link)
+    dataroom.log_view(session, link)
+    items = "".join(
+        f'<li><a href="{escape(token)}/{f.id}">{escape(f.title)}</a> '
+        f"({escape(f.category)}, {max(1, f.size // 1024)} KB)</li>"
+        for f in files
+    )
+    page_ = _ROOM_PAGE.format(
+        title=escape(get_settings().company_name),
+        body=f"<p>For {escape(link.recipient)}. Confidential; please do not forward. "
+        f"This page closes on {link.expires_at:%d %B %Y}.</p><ul>{items}</ul>",
+    )
+    await session.commit()
+    return HTMLResponse(page_, headers=_ROOM_HEADERS)
+
+
+@public_router.get("/data-room/{token}/{file_id}")
+async def room_file(token: str, file_id: int, session: Session):
+    link = await dataroom.open_link(session, token)
+    item = await dataroom.open_file(session, link, file_id) if link else None
+    if item is None:
+        return _closed()
+    dataroom.log_view(session, link, file_id)
+    content, name = item.content, item.filename
+    await session.commit()
+    response = as_download(content, name)
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response

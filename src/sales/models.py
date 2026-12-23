@@ -7,6 +7,7 @@ up counting a phone number as revenue.
 
 from datetime import date, datetime
 from decimal import Decimal
+from enum import StrEnum
 
 from sqlalchemy import (
     JSON,
@@ -74,6 +75,10 @@ class SalesSegment(Base, Stamped):
     search_terms: Mapped[list] = mapped_column(JSON, nullable=False)
     geographies: Mapped[list] = mapped_column(JSON, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    #: Where the next search continues, so repeated runs cover every combination.
+    next_query: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    last_searched_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
 
 class QualificationWeight(Base):
@@ -116,6 +121,9 @@ class SalesAccount(Base, Stamped, Sourced):
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: When their website was last read, and what came of it.
+    researched_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    research_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
 
@@ -145,6 +153,37 @@ class SalesContact(Base, Stamped, Sourced):
     email_invalid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     __table_args__ = (UniqueConstraint("account_id", "email", name="uq_contact_account_email"),)
+
+
+class FindingKind(StrEnum):
+    EMAIL = "email"
+    PHONE = "phone"
+    TENDER_PAGE = "tender_page"
+    VENDOR_PAGE = "vendor_page"
+
+
+class AccountFinding(Base, Stamped):
+    """Something published on an organisation's own website, with its page."""
+
+    __tablename__ = "sales_account_findings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(
+        ForeignKey("sales_accounts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    kind: Mapped[FindingKind] = mapped_column(str_enum(FindingKind), nullable=False)
+    value: Mapped[str] = mapped_column(String(1000), nullable=False)
+    #: The words around it on the page.
+    context: Mapped[str | None] = mapped_column(Text, nullable=True)
+    page_url: Mapped[str] = mapped_column(String(1000), nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    #: The contact a person made from it.
+    contact_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sales_contacts.id", ondelete="SET NULL"), nullable=True
+    )
+    is_dismissed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+    __table_args__ = (UniqueConstraint("account_id", "kind", "value", name="uq_finding_once"),)
 
 
 class SalesLead(Base, Stamped, Sourced):

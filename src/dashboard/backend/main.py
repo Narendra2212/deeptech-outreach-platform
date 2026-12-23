@@ -18,11 +18,13 @@ from src.core.middleware import install as install_guard
 from src.crm.manager import CRMManager
 from src.dashboard.backend.routers import (
     agents as agents_router,
+    campaigns as campaigns_router,
     compliance as compliance_router,
     core as core_router,
     erp as erp_router,
     finance as finance_router,
     fundraising as fundraising_router,
+    grants as grants_router,
     overview as overview_router,
     sales as sales_router,
     settings as settings_router,
@@ -82,6 +84,9 @@ app.include_router(skills_router.router)
 app.include_router(finance_router.router)
 app.include_router(agents_router.router)
 app.include_router(fundraising_router.router)
+app.include_router(fundraising_router.public_router)
+app.include_router(grants_router.router)
+app.include_router(campaigns_router.router)
 app.include_router(settings_router.router)
 app.include_router(core_router.router)
 app.include_router(sales_router.router)

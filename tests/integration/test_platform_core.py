@@ -8,6 +8,7 @@ from sqlalchemy.exc import DBAPIError
 
 from src.core.approvals import ApprovalError, ApprovalService
 from src.core.identity import Principal
+from src.core.middleware import is_public
 from src.core.permissions import ALL_PERMISSIONS, required_permission
 from src.core.work import sweep_deadlines
 from src.dashboard.backend.main import app, settings as app_settings
@@ -26,7 +27,7 @@ def test_every_api_route_has_an_access_rule():
     missing = [
         (method, path)
         for path, operations in app.openapi()["paths"].items()
-        if path.startswith("/api/") and path not in ("/api/auth/login", "/api/public/unsubscribe")
+        if path.startswith("/api/") and not is_public(path)
         for method in operations
         if required_permission(method.upper(), path.replace("{", "").replace("}", "")) is None
     ]

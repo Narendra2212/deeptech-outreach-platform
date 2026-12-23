@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.audit import apply_changes, record
 from src.core.identity import Principal
 from src.core.models import AuditEvent
+from src.database.models import OutreachMessage
 from src.database.types import utcnow
 from src.sales.enums import (
     AccountKind,
@@ -393,12 +394,14 @@ class Pipeline:
         Finds organisations, never people. Everything lands unverified with the
         page it came from; names are read from page titles and may be wrong.
         """
-        queries = [f"{t} {g}" for t in segment.search_terms for g in segment.geographies]
+        every = [f"{t} {g}" for t in segment.search_terms for g in segment.geographies]
+        start = segment.next_query % len(every)
+        queries = (every[start:] + every[:start])[:max_queries]
         found: list[SalesAccount] = []
         skipped = {"not_a_company_site": 0, "already_known": 0}
         errors: list[str] = []
         hosts: set[str] = set()
-        for query in queries[:max_queries]:
+        for query in queries:
             try:
                 hits = await search.search(query, num_results=10)
             except Exception as exc:  # noqa: BLE001 - one failed query is reported, not fatal
@@ -435,9 +438,13 @@ class Pipeline:
                     confidence=Confidence.UNVERIFIED,
                 )
                 found.append(account)
+        segment.next_query = (start + len(queries)) % len(every)
+        segment.last_searched_at = utcnow()
+        segment.last_result = {"found": len(found), "queries": queries, "errors": errors, **skipped}
+        await self.session.flush()
         return {
-            "queries": queries[:max_queries],
-            "queries_not_run": max(0, len(queries) - max_queries),
+            "queries": queries,
+            "queries_not_run": len(every) - len(queries),
             "created": [{"id": a.id, "name": a.name, "source_url": a.source_url} for a in found],
             "skipped": skipped,
             "errors": errors,
@@ -453,8 +460,8 @@ class Pipeline:
         headers = [h.strip().lower() for h in reader.fieldnames or []]
         if "name" not in headers:
             raise SalesError(f"The file needs a 'name' column; it has: {', '.join(headers)}")
-        unknown = sorted(set(headers) - set(IMPORT_COLUMNS))
-        rows, created, seen = [], [], set()
+        rows, made = [], {"accounts": [], "contacts": [], "leads": []}
+        seen: dict[str, SalesAccount] = {}
         for number, raw in enumerate(reader, start=2):
             row = {
                 (k or "").strip().lower(): v.strip()
@@ -463,42 +470,40 @@ class Pipeline:
             }
             values = {k: row[k] for k in IMPORT_COLUMNS if k in row}
             problem = None
+            point = await self.session.begin_nested()
             try:
-                if not values.get("name"):
-                    raise SalesError("No name")
-                too_long = [k for k, v in values.items() if len(v) > IMPORT_COLUMNS[k]]
-                if too_long:
-                    raise SalesError(f"Too long: {', '.join(too_long)}")
-                domain = normalize_domain(values.get("domain"))
-                key = domain or normalize_name(values["name"])
-                if key in seen:
-                    raise SalesError("Repeated in this file")
-                duplicate = await self.similar_accounts(values["name"], domain)
-                if duplicate:
-                    raise SalesError(f"Already have {duplicate[0].name} ({duplicate[0].id})")
-                seen.add(key)
-                if commit:
-                    values.setdefault("evidence", f"Imported from {source}, row {number}")
-                    account = await self.create_account(**values)
-                    created.append(account.id)
+                ids = await self._import_row(values, f"Imported from {source}, row {number}", seen)
+                await point.commit()
+                for kind, item_id in ids.items():
+                    made[kind].append(item_id)
             except SalesError as exc:
+                await point.rollback()
                 problem = str(exc)
             rows.append({"row": number, "name": values.get("name"), "problem": problem})
         result = {
             "rows": rows,
             "valid": sum(r["problem"] is None for r in rows),
-            "ignored_columns": unknown,
-            "created": len(created),
+            "ignored_columns": sorted(set(headers) - set(IMPORT_COLUMNS)),
+            "created": len(made["accounts"]) if commit else 0,
+            "contacts": len(made["contacts"]),
+            "leads": len(made["leads"]),
             "import_id": None,
         }
-        if created:
+        if not commit:
+            # The same work as the real thing, then undone, so the preview is honest.
+            await self.session.rollback()
+        elif any(made.values()):
             record(
                 self.session,
                 self.by,
                 "accounts.imported",
                 "import",
                 source[:140],
-                {"account_ids": {"to": created}},
+                {
+                    "account_ids": {"to": made["accounts"]},
+                    "contact_ids": {"to": made["contacts"]},
+                    "lead_ids": {"to": made["leads"]},
+                },
             )
             await self.session.flush()
             result["import_id"] = await self.session.scalar(
@@ -506,19 +511,116 @@ class Pipeline:
             )
         return result
 
+    async def _import_row(
+        self, values: dict[str, str], origin: str, seen: dict[str, SalesAccount]
+    ) -> dict[str, int]:
+        """Create what one row describes. Several rows may name one account."""
+        if not values.get("name"):
+            raise SalesError("No name")
+        too_long = [k for k, v in values.items() if len(v) > IMPORT_COLUMNS[k]]
+        if too_long:
+            raise SalesError(f"Too long: {', '.join(too_long)}")
+        source_url = values.get("source_url")
+        if source_url and not re.match(r"https?://", source_url):
+            raise SalesError("source_url must be a web link")
+        origin_of = {"source_url": source_url, "evidence": values.get("evidence") or origin}
+        ids: dict[str, int] = {}
+        domain = normalize_domain(values.get("domain"))
+        key = domain or normalize_name(values["name"])
+        account = seen.get(key)
+        if account is None:
+            known = await self.similar_accounts(values["name"], domain)
+            account = known[0] if known else None
+            if known and not values.get("contact_name"):
+                raise SalesError(f"Already have {account.name} ({account.id})")
+        elif not values.get("contact_name"):
+            raise SalesError("Repeated in this file")
+        if account is None:
+            details = ("domain", "industry", "country", "region", "city", "notes")
+            account = await self.create_account(
+                name=values["name"],
+                **{k: values[k] for k in details if k in values},
+                **origin_of,
+            )
+            ids["accounts"] = account.id
+        if values.get("contact_name"):
+            email = values.get("contact_email", "").lower() or None
+            if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+                raise SalesError(f"{email} is not an email address")
+            same = func.lower(SalesContact.full_name) == values["contact_name"].lower()
+            if email:
+                same = same | (func.lower(SalesContact.email) == email)
+            if await self.session.scalar(
+                select(SalesContact.id).where(SalesContact.account_id == account.id, same)
+            ):
+                raise SalesError(f"Already have {values['contact_name']} at {account.name}")
+            contact = await self.save_contact(
+                None,
+                {
+                    "account_id": account.id,
+                    "full_name": values["contact_name"],
+                    "title": values.get("contact_title"),
+                    "email": email,
+                    "phone": values.get("contact_phone"),
+                    "linkedin_url": values.get("contact_linkedin"),
+                    # Where it came from. The lawful basis is for a person to record.
+                    "lawful_basis_note": None if source_url else origin,
+                    **origin_of,
+                },
+            )
+            ids["contacts"] = contact.id
+        if values.get("lead_title"):
+            lead = await self.create_lead(
+                account_id=account.id,
+                title=values["lead_title"],
+                use_case=values.get("use_case"),
+                **origin_of,
+            )
+            ids["leads"] = lead.id
+        # Only once the whole row is good; a refused row leaves no account behind.
+        seen[key] = account
+        return ids
+
     async def undo_import(self, import_id: int) -> dict[str, int]:
         """Archive what an import created, except accounts used since."""
         event = await self.session.get(AuditEvent, import_id)
         if event is None or event.action != "accounts.imported":
             raise LookupError(f"No import {import_id}")
         ids = event.changes["account_ids"]["to"]
+        contacts = event.changes.get("contact_ids", {}).get("to", [])
+        leads = event.changes.get("lead_ids", {}).get("to", [])
+        # What came in with the file does not count as use; anything since does.
         used = {
             row
-            for model in (SalesLead, SalesContact, SalesOpportunity, SalesActivity)
+            for model, own in (
+                (SalesLead, leads),
+                (SalesContact, contacts),
+                (SalesOpportunity, []),
+                (SalesActivity, []),
+            )
             for row in await self.session.scalars(
-                select(model.account_id).where(model.account_id.in_(ids))
+                select(model.account_id).where(model.account_id.in_(ids), model.id.not_in(own))
             )
         }
+        written_to = set(
+            await self.session.scalars(
+                select(OutreachMessage.sales_contact_id).where(
+                    OutreachMessage.sales_contact_id.in_(contacts)
+                )
+            )
+        )
+        removed = 0
+        for contact in await self.session.scalars(
+            select(SalesContact).where(SalesContact.id.in_(set(contacts) - written_to))
+        ):
+            if contact.account_id not in ids:
+                await self.session.delete(contact)
+                removed += 1
+        used |= set(
+            await self.session.scalars(
+                select(SalesContact.account_id).where(SalesContact.id.in_(written_to))
+            )
+        )
         archived = 0
         for account in await self.session.scalars(
             select(SalesAccount).where(
@@ -533,9 +635,17 @@ class Pipeline:
             "accounts.import_undone",
             "import",
             import_id,
-            {"archived": {"to": archived}, "kept_in_use": {"to": len(used)}},
+            {
+                "archived": {"to": archived},
+                "kept_in_use": {"to": len(used & set(ids))},
+                "contacts_removed": {"to": removed},
+            },
         )
-        return {"archived": archived, "kept_in_use": len(used)}
+        return {
+            "archived": archived,
+            "kept_in_use": len(used & set(ids)),
+            "contacts_removed": removed,
+        }
 
     # -- shared ------------------------------------------------------------
 
@@ -581,6 +691,13 @@ IMPORT_COLUMNS = {
     "source_url": 1000,
     "evidence": 5000,
     "notes": 5000,
+    "contact_name": 200,
+    "contact_title": 200,
+    "contact_email": 320,
+    "contact_phone": 40,
+    "contact_linkedin": 500,
+    "lead_title": 300,
+    "use_case": 5000,
 }
 
 

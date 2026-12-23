@@ -25,6 +25,9 @@ from src.database.types import utcnow
 
 #: Every action that can need approval. Policies may be set for these only.
 KNOWN_ACTIONS = (
+    "campaign.start",
+    "data_room.share",
+    "grant.submit",
     "sales_document.issue",
     "erp.bom.submit",
     "erp.delivery_note.submit",

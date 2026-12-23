@@ -35,6 +35,17 @@ class Settings(BaseSettings):
     company_timezone: str = Field(default="Asia/Kolkata", alias="COMPANY_TIMEZONE")
     # Address this service is reached at, for unsubscribe links in outreach.
     public_base_url: str | None = Field(default=None, alias="PUBLIC_BASE_URL")
+    # Where the company applies for grants from, and what it works on.
+    company_country: str = Field(default="india", alias="COMPANY_COUNTRY")
+    company_sectors: list[str] = Field(
+        default=["drone", "ai", "robotics", "aerospace"], alias="COMPANY_SECTORS"
+    )
+    # Technology readiness level, 1 to 9. Unset means not yet assessed.
+    company_trl: int | None = Field(default=None, ge=1, le=9, alias="COMPANY_TRL")
+    # Off by default because search providers may charge for each query.
+    lead_discovery_nightly: bool = Field(default=False, alias="LEAD_DISCOVERY_NIGHTLY")
+    # Most outreach emails sent in one day, over every campaign and person.
+    outreach_daily_limit: int = Field(default=50, ge=1, le=500, alias="OUTREACH_DAILY_LIMIT")
 
     # ERPNext: ledger, stock, purchasing and production.
     erp_base_url: str | None = Field(default=None, alias="ERP_BASE_URL")

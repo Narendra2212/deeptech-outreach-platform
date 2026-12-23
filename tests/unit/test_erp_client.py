@@ -6,6 +6,9 @@ import pytest
 from src.core.approvals import KNOWN_ACTIONS, fingerprint
 from src.erp.client import ErpClient, ErpError, ErpUnavailableError
 from src.erp.controlled import CONTROLLED, action_for, content_of
+from src.grants import applications
+from src.investors import dataroom
+from src.outreach import campaigns
 from src.sales.documents import ISSUE_ACTION
 
 
@@ -68,4 +71,10 @@ def test_an_approval_covers_table_rows_but_not_bookkeeping():
 
 
 def test_every_approvable_action_can_have_a_policy():
-    assert set(KNOWN_ACTIONS) == {ISSUE_ACTION, *(action_for(d) for d in CONTROLLED)}
+    assert set(KNOWN_ACTIONS) == {
+        ISSUE_ACTION,
+        campaigns.START,
+        dataroom.SHARE,
+        applications.SUBMIT,
+        *(action_for(d) for d in CONTROLLED),
+    }
