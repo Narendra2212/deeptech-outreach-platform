@@ -20,7 +20,7 @@ it applies with particular force here.
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Path
+from fastapi import APIRouter, Depends, HTTPException, Path, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -31,6 +31,7 @@ from src.config.secrets import (
     UnknownSecretError,
     apply_stored_credentials,
 )
+from src.core.identity import recorded_actor
 from src.database.connection import get_db
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
@@ -99,6 +100,7 @@ async def list_credentials(session: AsyncSession = Depends(get_session)):
 
 @router.put("/credentials/{name}")
 async def set_credential(
+    request: Request,
     payload: SecretIn,
     name: str = Path(min_length=1, max_length=100),
     session: AsyncSession = Depends(get_session),
@@ -110,7 +112,7 @@ async def set_credential(
     store = SecretStore(session)
 
     try:
-        await store.set(name, payload.value, actor=payload.actor)
+        await store.set(name, payload.value, actor=recorded_actor(request, payload.actor))
     except UnknownSecretError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
@@ -127,6 +129,7 @@ async def set_credential(
 
 @router.delete("/credentials/{name}")
 async def delete_credential(
+    request: Request,
     name: str = Path(min_length=1, max_length=100),
     actor: str = "unknown",
     session: AsyncSession = Depends(get_session),
@@ -135,7 +138,7 @@ async def delete_credential(
     store = SecretStore(session)
 
     try:
-        removed = await store.delete(name, actor=actor)
+        removed = await store.delete(name, actor=recorded_actor(request, actor))
     except UnknownSecretError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

@@ -15,12 +15,13 @@ reason.
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Path, Query, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config.constants import FinancialAuditAction, FinancialBasis, ReviewStatus
+from src.core.identity import recorded_actor
 from src.database.connection import get_db
 from src.database.models import FinancialPeriod
 from src.finance.metrics import LatestMetrics, RoundModel
@@ -209,6 +210,7 @@ async def list_periods(
 
 @router.post("/periods", status_code=201)
 async def create_period(
+    request: Request,
     payload: PeriodIn,
     actor: str = Query(..., min_length=1, description="Who is recording this period"),
     session: AsyncSession = Depends(get_session),
@@ -243,7 +245,7 @@ async def create_period(
         entity_type="financial_period",
         entity_id=period.id,
         action=FinancialAuditAction.CREATED,
-        actor=actor,
+        actor=recorded_actor(request, actor),
         changes={k: v for k, v in payload.model_dump().items() if v is not None},
     )
     await session.commit()
@@ -259,6 +261,7 @@ async def _get_period(session: AsyncSession, period_id: int) -> FinancialPeriod:
 
 @router.post("/periods/{period_id}/approve")
 async def approve_period(
+    request: Request,
     payload: ReviewIn,
     period_id: int = Path(ge=1),
     session: AsyncSession = Depends(get_session),
@@ -268,7 +271,9 @@ async def approve_period(
     period = await _get_period(session, period_id)
 
     try:
-        await service.approve_period(period, actor=payload.actor, reason=payload.reason)
+        await service.approve_period(
+            period, actor=recorded_actor(request, payload.actor), reason=payload.reason
+        )
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -278,6 +283,7 @@ async def approve_period(
 
 @router.post("/periods/{period_id}/reject")
 async def reject_period(
+    request: Request,
     payload: ReviewIn,
     period_id: int = Path(ge=1),
     session: AsyncSession = Depends(get_session),
@@ -289,7 +295,9 @@ async def reject_period(
     if not payload.reason or not payload.reason.strip():
         raise HTTPException(status_code=422, detail="A reason is required when rejecting a period")
 
-    await service.reject_period(period, actor=payload.actor, reason=payload.reason)
+    await service.reject_period(
+        period, actor=recorded_actor(request, payload.actor), reason=payload.reason
+    )
     await session.commit()
     return _period_out(period)
 

@@ -7,9 +7,14 @@ call — and no test — can put a message in front of an investor.
 Ordering is the safety property
 -------------------------------
 A ledger row exists in ``RESERVED`` state *before* any provider call. The worker
-moves it to ``DISPATCHING``, calls Gmail, then records the outcome. If the
-process dies at any point, the row is still there and the unique constraint on
-the recipient prevents a second attempt from becoming a second send.
+claims it by moving it to ``DISPATCHING`` and **commits**, calls Gmail, then
+records the outcome and commits again.
+
+The first commit is what makes this safe. Only ``RESERVED`` rows are picked up,
+so a worker that dies after Gmail accepted a message must not leave the row
+looking reserved -- and an uncommitted change does exactly that when the
+transaction rolls back. The claim is a conditional UPDATE, so two overlapping
+workers cannot both win it.
 
 Three outcomes, kept distinct:
 
@@ -27,11 +32,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config.constants import DispatchStatus
-from src.database.models import OutreachMessage, SendLedger
+from src.database.models import InvestorPerson, OutreachMessage, SendLedger
 from src.integrations.gmail.client import (
     GmailAuthError,
     GmailSendError,
@@ -179,9 +184,43 @@ class OutreachDispatcher:
                 error="content_changed",
             )
 
-        entry.dispatch_status = DispatchStatus.DISPATCHING
-        entry.dispatch_started_at = _utcnow()
-        await self.session.flush()
+        # Someone may have opted out between reservation and now.
+        person = (
+            await self.session.get(InvestorPerson, message.recipient_person_id)
+            if message.recipient_person_id
+            else None
+        )
+        suppression = await self.controls.suppression_for(
+            recipient_normalized=entry.recipient_normalized, person=person
+        )
+        if suppression is not None:
+            await self.controls.mark_failed(
+                entry, error_code="suppressed", error_detail=suppression.reason
+            )
+            return DispatchOutcome(
+                ledger_id=entry.id,
+                status=DispatchStatus.FAILED_PRE_DISPATCH,
+                error="suppressed",
+            )
+
+        claimed = await self.session.execute(
+            update(SendLedger)
+            .where(
+                SendLedger.id == entry.id,
+                SendLedger.dispatch_status == DispatchStatus.RESERVED,
+            )
+            .values(dispatch_status=DispatchStatus.DISPATCHING, dispatch_started_at=_utcnow())
+            .execution_options(synchronize_session=False)
+        )
+        await self.session.commit()
+        await self.session.refresh(entry)
+        if claimed.rowcount != 1:
+            logger.info("Send already claimed by another worker", ledger_id=entry.id)
+            return DispatchOutcome(
+                ledger_id=entry.id,
+                status=DispatchStatus.DISPATCHING,
+                error="claimed_elsewhere",
+            )
 
         try:
             receipt = await self.sender.send(
@@ -237,6 +276,7 @@ class OutreachDispatcher:
 
         for entry in await self.pending(limit=limit):
             outcome = await self.dispatch_one(entry)
+            await self.session.commit()
             outcomes.append(outcome)
 
             if outcome.is_credentials_failure:

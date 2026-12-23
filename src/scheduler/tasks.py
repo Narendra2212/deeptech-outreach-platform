@@ -279,6 +279,7 @@ class OutreachTasks:
                 GmailCredentials,
                 OutreachDispatcher,
             )
+            from src.sales.outreach import sync_sent
 
             try:
                 credentials = GmailCredentials.from_settings()
@@ -291,6 +292,7 @@ class OutreachTasks:
             async with AsyncSessionLocal() as db:
                 dispatcher = OutreachDispatcher(db, client)
                 report = await dispatcher.run(limit=limit)
+                await sync_sent(db)
                 await db.commit()
 
             return {
@@ -300,6 +302,22 @@ class OutreachTasks:
                 # arrived. Surfaced here so monitoring can alert on it.
                 "ambiguous": [o.ledger_id for o in report.ambiguous],
             }
+
+        return asyncio.run(_run())
+
+    @staticmethod
+    @shared_task
+    def remind_task_deadlines():
+        """Notify people whose tasks are due soon or overdue."""
+        import asyncio
+
+        async def _run():
+            from src.core.work import sweep_deadlines
+
+            async with AsyncSessionLocal() as db:
+                counts = await sweep_deadlines(db)
+                await db.commit()
+            return counts
 
         return asyncio.run(_run())
 
@@ -344,6 +362,10 @@ celery_app.conf.beat_schedule = {
     },
     # Every 15 minutes during working hours only. Outreach that arrives at
     # 03:00 reads as automated, which is the opposite of the intent.
+    "task-deadlines": {
+        "task": "src.scheduler.tasks.remind_task_deadlines",
+        "schedule": crontab(minute=10),
+    },
     "outreach-dispatch": {
         "task": "src.scheduler.tasks.dispatch_reserved_sends",
         "schedule": crontab(minute="*/15", hour="9-18", day_of_week="1-5"),

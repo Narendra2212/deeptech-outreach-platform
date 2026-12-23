@@ -1,0 +1,128 @@
+"""Roles, permissions, and which permission each API path needs.
+
+A permission is ``<module>.<action>``. Actions:
+
+* ``read``    see records
+* ``write``   create and change drafts and working records
+* ``approve`` give the human authority an action is waiting for
+
+``approve`` never follows from ``write``. Someone who can draft a purchase order
+should not, by that fact alone, be able to commit the company to it.
+"""
+
+from __future__ import annotations
+
+import re
+
+MODULES = (
+    "fundraising",
+    "sales",
+    "finance",
+    "procurement",
+    "inventory",
+    "manufacturing",
+    "projects",
+    "agents",
+    "settings",
+    "admin",
+)
+ACTIONS = ("read", "write", "approve")
+ALL_PERMISSIONS = frozenset(f"{m}.{a}" for m in MODULES for a in ACTIONS)
+
+
+def _all(*modules: str) -> set[str]:
+    return {f"{m}.{a}" for m in modules for a in ACTIONS}
+
+
+def _rw(*modules: str) -> set[str]:
+    return {f"{m}.{a}" for m in modules for a in ("read", "write")}
+
+
+def _r(*modules: str) -> set[str]:
+    return {f"{m}.read" for m in modules}
+
+
+#: Customer and supplier portal roles are deliberately absent. They need
+#: record-level isolation that does not exist, and a role that implied it would
+#: be worse than none.
+ROLES: dict[str, frozenset[str]] = {
+    "founder": ALL_PERMISSIONS,
+    # Runs the system; does not get to commit the company's money or word.
+    "administrator": frozenset(_all("settings", "admin") | _r(*MODULES)),
+    "finance": frozenset(
+        _all("finance") | _r("procurement", "inventory", "sales", "projects", "agents")
+    ),
+    "fundraising": frozenset(_rw("fundraising", "agents") | _r("finance")),
+    "sales": frozenset(_rw("sales", "agents") | _r("projects", "inventory")),
+    "sales_manager": frozenset(_all("sales") | _rw("agents") | _r("projects", "inventory")),
+    "procurement": frozenset(_rw("procurement") | _r("inventory", "manufacturing", "projects")),
+    "engineering": frozenset(
+        _rw("projects", "manufacturing") | _r("inventory", "procurement", "sales")
+    ),
+    "project_manager": frozenset(
+        _all("projects") | _r("sales", "procurement", "inventory", "manufacturing")
+    ),
+    "manufacturing": frozenset(_rw("manufacturing", "inventory") | _r("projects", "procurement")),
+    "quality": frozenset(
+        {"manufacturing.read", "manufacturing.approve", "inventory.read", "projects.read"}
+    ),
+    "advisor": frozenset(_r("fundraising", "sales", "finance", "projects")),
+    "accountant": frozenset(_r("finance", "procurement", "inventory")),
+}
+
+
+def permissions_for(roles: list[str]) -> frozenset[str]:
+    """Union of permissions over a set of roles. Unknown roles grant nothing."""
+    granted: set[str] = set()
+    for role in roles:
+        granted |= ROLES.get(role, frozenset())
+    return frozenset(granted)
+
+
+#: Signed in is enough. Everything here returns the caller's own records, or
+#: filters by the caller's permissions itself.
+SIGNED_IN = "*"
+
+#: First match wins, so specific rules come before general ones.
+_RULES: list[tuple[str, str, str]] = [
+    # (method pattern, path pattern, permission)
+    (r".*", r"/api/auth/(me|logout|password)", SIGNED_IN),
+    (r".*", r"/api/(tasks|notifications|approvals|search|overview|people)(/.*)?", SIGNED_IN),
+    (r"GET", r"/api/settings/readiness", SIGNED_IN),
+    (r"GET", r"/api/skills(/.*)?", SIGNED_IN),
+    (r"GET", r"/api/admin(/.*)?", "admin.read"),
+    (r".*", r"/api/admin(/.*)?", "admin.write"),
+    (r"GET", r"/api/settings(/.*)?", "settings.read"),
+    (r".*", r"/api/settings(/.*)?", "settings.write"),
+    (r"POST", r"/api/finance/.*/(approve|reject)", "finance.approve"),
+    (r"GET", r"/api/finance(/.*)?", "finance.read"),
+    # Modelling a round computes and stores nothing.
+    (r"POST", r"/api/finance/round-model", "finance.read"),
+    (r".*", r"/api/finance(/.*)?", "finance.write"),
+    (r"POST", r"/api/fundraising/messages/.*/(approve|reserve-send)", "fundraising.approve"),
+    (r"GET", r"/api/fundraising(/.*)?", "fundraising.read"),
+    (r".*", r"/api/fundraising(/.*)?", "fundraising.write"),
+    (r"POST", r"/api/agents/runs/.*/(review|approve|reject)", "agents.approve"),
+    (r"GET", r"/api/agents(/.*)?", "agents.read"),
+    (r".*", r"/api/agents(/.*)?", "agents.write"),
+    (r"POST", r"/api/sales/messages/.*/(approve|reserve-send)", "sales.approve"),
+    (r"GET", r"/api/sales(/.*)?", "sales.read"),
+    (r".*", r"/api/sales(/.*)?", "sales.write"),
+    # The ERP router checks per document type; this is the floor.
+    (r".*", r"/api/erp(/.*)?", SIGNED_IN),
+    (r"GET", r"/api/(opportunities|investors|crm|export)(/.*)?", "fundraising.read"),
+    (r".*", r"/api/(opportunities|investors|crm|export)(/.*)?", "fundraising.write"),
+]
+_COMPILED = [(re.compile(m), re.compile(p), perm) for m, p, perm in _RULES]
+
+
+def required_permission(method: str, path: str) -> str | None:
+    """The permission a request needs, or ``None`` if no rule covers it.
+
+    ``None`` means *deny*. A new route nobody classified must fail closed; a
+    test asserts every registered route has a rule.
+    """
+    for method_re, path_re, permission in _COMPILED:
+        if method_re.fullmatch(method) and path_re.fullmatch(path):
+            return permission
+    return None

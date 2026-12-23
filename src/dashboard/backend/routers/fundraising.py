@@ -18,7 +18,7 @@ so a test or a mistaken call cannot deliver anything.
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,6 +33,7 @@ from src.config.constants import (
     TargetStage,
     TaskStatus,
 )
+from src.core.identity import recorded_actor
 from src.database.connection import get_db
 from src.database.models import (
     Commitment,
@@ -495,7 +496,9 @@ async def create_message(payload: MessageIn, session: AsyncSession = Depends(get
 
 async def _get_message(session: AsyncSession, message_id: int) -> OutreachMessage:
     message = await session.get(OutreachMessage, message_id)
-    if message is None:
+    # Sales messages share the table but need sales permissions, so they are
+    # out of reach here.
+    if message is None or message.sales_contact_id is not None:
         raise HTTPException(status_code=404, detail=f"No message {message_id}")
     return message
 
@@ -531,6 +534,7 @@ async def edit_message(
 
 @router.post("/messages/{message_id}/approve")
 async def approve_message(
+    request: Request,
     payload: ApproveIn,
     message_id: int = Path(ge=1),
     session: AsyncSession = Depends(get_session),
@@ -540,7 +544,9 @@ async def approve_message(
     controls = SendControls(session)
 
     try:
-        approval = await controls.approve(message, approved_by=payload.approved_by)
+        approval = await controls.approve(
+            message, approved_by=recorded_actor(request, payload.approved_by)
+        )
     except OutreachGuardError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 

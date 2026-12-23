@@ -19,9 +19,7 @@ import src.database.models  # noqa: F401  (registers the tables)
 def render_type(col) -> str:
     t = col.type
     if isinstance(t, SQLEnum):
-        return (
-            f'postgresql.ENUM(name="{t.name}", create_type=False)'
-        )
+        return f'postgresql.ENUM(name="{t.name}", create_type=False)'
     mod = type(t).__name__
     if mod == "Numeric":
         return f"sa.Numeric({t.precision}, {t.scale})"
@@ -55,10 +53,7 @@ def main(names: list[str]) -> None:
         # so iterating both would emit each index twice.
         for idx in sorted(table.indexes, key=lambda i: i.name):
             cols = ", ".join(f'"{c.name}"' for c in idx.columns)
-            print(
-                f'    op.create_index("{idx.name}", "{name}", [{cols}], '
-                f"unique={idx.unique})"
-            )
+            print(f'    op.create_index("{idx.name}", "{name}", [{cols}], ' f"unique={idx.unique})")
         print()
 
 

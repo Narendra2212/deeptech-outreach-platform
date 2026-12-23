@@ -45,7 +45,7 @@ dependencies = [
     "numpy>=1.26.0",
 
     # Database
-    "sqlalchemy>=2.0.0",
+    "sqlalchemy[asyncio]>=2.0.0",
     "psycopg2-binary>=2.9.9",
     "asyncpg>=0.29.0",
     "alembic>=1.12.0",
@@ -164,6 +164,8 @@ multi_line_output = 3
 # flag the result -- the two tools disagree only on this point, and CI runs
 # both as hard gates.
 combine_as_imports = true
+# The local alembic/ directory would otherwise make the library look first-party.
+known_third_party = ["alembic"]
 
 [tool.mypy]
 python_version = "3.11"
@@ -191,6 +193,7 @@ ignore = ["E501"]
 [tool.ruff.lint.isort]
 # Must match [tool.isort] above, or the two gates fight over aliased imports.
 combine-as-imports = true
+known-third-party = ["alembic"]
 
 [tool.ruff.lint.flake8-bugbear]
 # FastAPI's Depends()/Query() and Typer's Option() are designed to be called

@@ -34,8 +34,7 @@ DESCRIPTIONS = {
         "readiness."
     ),
     "investor-sourcing": (
-        "Source and qualify new investors. Use when the user asks to find or "
-        "research investors."
+        "Source and qualify new investors. Use when the user asks to find or " "research investors."
     ),
     "meeting-prep": (
         "Prepare for an investor meeting. Use when the user mentions meeting prep "
@@ -46,8 +45,7 @@ DESCRIPTIONS = {
         "IR for the first time."
     ),
     "round-kickoff": (
-        "Kick off a fundraising round. Use when the user mentions starting or "
-        "opening a round."
+        "Kick off a fundraising round. Use when the user mentions starting or " "opening a round."
     ),
     "safe-signed": (
         "Record a signed SAFE and its effect on the cap table. Use when a SAFE is "
@@ -69,9 +67,7 @@ def main() -> None:
             continue
 
         name = path.stem
-        description = DESCRIPTIONS.get(
-            name, f"IR Kit playbook: {name.replace('-', ' ')}."
-        )
+        description = DESCRIPTIONS.get(name, f"IR Kit playbook: {name.replace('-', ' ')}.")
         body = path.read_text(encoding="utf-8")
 
         frontmatter = (

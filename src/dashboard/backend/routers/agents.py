@@ -16,7 +16,7 @@ has to infer it.
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,6 +33,7 @@ from src.config.constants import (
     FinancialBasis,
     ReviewStatus,
 )
+from src.core.identity import recorded_actor
 from src.database.connection import get_db
 from src.database.models import AgentRun
 from src.finance.service import FinancialService, UnapprovedDataError
@@ -152,6 +153,7 @@ async def _reviewed(
     status: ReviewStatus,
     action: FinancialAuditAction,
     payload: ReviewIn,
+    actor: str,
 ) -> dict[str, Any]:
     run = await session.get(AgentRun, run_id)
     if run is None:
@@ -168,7 +170,7 @@ async def _reviewed(
         entity_type="agent_run",
         entity_id=run.id,
         action=action,
-        actor=payload.actor,
+        actor=actor,
         changes={"review_status": {"from": str(previous), "to": str(status)}},
         reason=payload.reason,
     )
@@ -178,6 +180,7 @@ async def _reviewed(
 
 @router.post("/runs/{run_id}/approve")
 async def approve_run(
+    request: Request,
     payload: ReviewIn,
     run_id: int = Path(ge=1),
     session: AsyncSession = Depends(get_session),
@@ -193,11 +196,13 @@ async def approve_run(
         status=ReviewStatus.APPROVED,
         action=FinancialAuditAction.APPROVED,
         payload=payload,
+        actor=recorded_actor(request, payload.actor),
     )
 
 
 @router.post("/runs/{run_id}/reject")
 async def reject_run(
+    request: Request,
     payload: ReviewIn,
     run_id: int = Path(ge=1),
     session: AsyncSession = Depends(get_session),
@@ -211,6 +216,7 @@ async def reject_run(
         status=ReviewStatus.REJECTED,
         action=FinancialAuditAction.REJECTED,
         payload=payload,
+        actor=recorded_actor(request, payload.actor),
     )
 
 
