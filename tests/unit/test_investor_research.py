@@ -265,7 +265,8 @@ def test_candidate_feeds_the_scoring_function():
         },
     )
 
-    assert result.score > D(80)
+    points = {c.key: c.points for c in result.contributions}
+    assert all(points[k] for k in ("drones_robotics", "stage", "geography", "check_size"))
 
 
 # --------------------------------------------------------------------------

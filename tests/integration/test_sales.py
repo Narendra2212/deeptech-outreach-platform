@@ -13,6 +13,7 @@ from src.core.permissions import ALL_PERMISSIONS
 from src.dashboard.backend.main import settings as app_settings
 from src.database.models import SendLedger, Suppression
 from src.database.types import utcnow
+from src.outreach import replies
 from src.sales import outreach
 from src.sales.enums import ReplyClass
 from src.sales.models import SalesAccount, SalesSegment
@@ -68,8 +69,8 @@ async def qualify(client, lead):
     )
 
 
-async def make_opportunity(client):
-    account, lead = await make_lead(client, estimated_value="500000.00")
+async def make_opportunity(client, **lead):
+    account, lead = await make_lead(client, estimated_value="500000.00", **lead)
     await qualify(client, lead)
     for stage in ("contacted", "engaged"):
         await ok(client.post(f"/api/sales/leads/{lead['id']}/stage", json={"stage": stage}))
@@ -136,7 +137,7 @@ async def test_import_previews_then_creates_then_undoes(company):
     done = await ok(sales.post("/api/sales/imports/accounts", json={**body, "commit": True}))
     assert done["created"] == 1
     undone = await ok(sales.post(f"/api/sales/imports/{done['import_id']}/undo"))
-    assert undone == {"archived": 1, "kept_in_use": 0}
+    assert undone == {"archived": 1, "kept_in_use": 0, "contacts_removed": 0}
 
 
 async def test_discovery_keeps_companies_and_their_source_only(maker):
@@ -423,7 +424,7 @@ async def test_a_sent_message_moves_its_lead_once(company, maker):
 async def test_opting_out_by_link(company, monkeypatch, maker):
     anyone = await company.anonymous()
     monkeypatch.setattr(app_settings, "secret_key", "a-real-secret")
-    token = outreach.unsubscribe_token("Buyer@Example.com", app_settings)
+    token = replies.unsubscribe_token("Buyer@Example.com", app_settings)
     url = "/api/public/unsubscribe"
     assert (await anyone.get(url, params={"token": token + "0"})).status_code == 400
     assert (await anyone.get(url, params={"token": token})).status_code == 200
@@ -450,7 +451,7 @@ async def test_opting_out_by_link(company, monkeypatch, maker):
     ],
 )
 def test_reply_classification(text, expected):
-    assert outreach.classify_reply(text) == expected
+    assert replies.classify_reply(text) == expected
 
 
 # -- tenders ----------------------------------------------------------------------------------

@@ -1,0 +1,58 @@
+# Architecture
+
+```mermaid
+flowchart LR
+  B[Browser /ui] --> A[FastAPI]
+  A --> P[(PostgreSQL)]
+  A --> R[(Redis)]
+  W[Celery worker and beat] --> P
+  W --> R
+  W --> G[Gmail]
+  A -- REST --> E[ERPNext, separate service]
+  A --> M[Language model]
+```
+
+| Package | Holds |
+|---|---|
+| `src/core` | Accounts, permissions, approvals, audit, tasks, notifications |
+| `src/sales` | Leads to purchase orders, tenders, sales email |
+| `src/erp` | ERPNext client, controlled submission, order handoff |
+| `src/investors`, `src/outreach`, `src/grants` | Fundraising, send safety, grants |
+| `src/finance` | Monthly figures, runway, round modelling |
+| `src/crm` | Directory, tags, duplicates, erasure, follow-ups, next actions |
+| `src/meetings`, `src/company` | Meetings and calendar; the company profile |
+| `src/automation` | Scheduled jobs, their runs and problems |
+| `src/agents` | The 29 agents, their tools and runs |
+| `src/ai_engine` | Model provider, finance agents and skill packs |
+| `src/scheduler` | Background jobs |
+| `src/dashboard` | HTTP routes and the interface |
+
+## A request
+
+1. `src/core/middleware.py` finds the caller and the permission the path needs.
+   A path with no rule is refused.
+2. The route calls a service. Services hold the rules; routes only translate.
+3. The service writes an audit entry in the same transaction as the change.
+
+## Approvals
+
+`ApprovalService.request` stores a hash of the content to be approved. Executing
+compares the hash again, so a change after approval cancels it. Rules by amount
+and number of approvers are set under Admin › Approvals. By default one approver
+other than the requester is needed.
+
+## ERPNext
+
+The platform drafts documents over REST. Each carries `aerora_ref`, a unique
+field, so a retry or double click finds the first document rather than making a
+second. Submission is the point of commitment and needs an approval. If the
+reply to a submission is lost, the platform asks ERPNext what happened instead of
+sending it again.
+
+If a reference is found on a document for a different customer, item or order,
+which can follow restoring an old backup, nothing is linked and the error says why.
+
+## Money
+
+`Decimal` in Python, `NUMERIC(20,2)` in PostgreSQL, strings in JSON. The
+interface groups digits as text and does no arithmetic on them.

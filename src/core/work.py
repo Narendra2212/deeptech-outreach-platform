@@ -5,14 +5,14 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.audit import apply_changes, record
 from src.core.enums import WorkPriority, WorkState
 from src.core.identity import Principal
 from src.core.models import Notification, User, WorkItem
-from src.core.permissions import ROLES
+from src.core.permissions import ALL_PERMISSIONS, ROLES
 from src.database.types import utcnow
 
 CLOSED = (WorkState.COMPLETED, WorkState.CANCELLED)
@@ -64,6 +64,27 @@ async def notify_user_named(session: AsyncSession, email: str, **notice: Any) ->
     return bool(user_id) and await notify(session, user_id, **notice)
 
 
+def visible_tasks(caller: Principal):
+    """Tasks a caller may see: their own, ones they raised, ones nobody has.
+
+    A founder sees all of them. Unassigned work is for people who can do some,
+    not for outside professionals and others who only read.
+    """
+    if caller.permissions == ALL_PERMISSIONS:
+        return select(WorkItem)
+    if not any(p.endswith(".write") for p in caller.permissions):
+        return select(WorkItem).where(
+            or_(WorkItem.assignee_id == caller.user_id, WorkItem.created_by == caller.name)
+        )
+    return select(WorkItem).where(
+        or_(
+            WorkItem.assignee_id == caller.user_id,
+            WorkItem.created_by == caller.name,
+            WorkItem.assignee_id.is_(None),
+        )
+    )
+
+
 async def create_task(
     session: AsyncSession, *, by: Principal, dedupe_key: str | None = None, **values: Any
 ) -> WorkItem:
@@ -89,9 +110,24 @@ async def create_task(
 
 
 async def update_task(
-    session: AsyncSession, item: WorkItem, values: dict[str, Any], *, by: Principal
+    session: AsyncSession,
+    item: WorkItem,
+    values: dict[str, Any],
+    *,
+    by: Principal,
+    from_source: bool = False,
 ) -> WorkItem:
-    """Change a task, enforcing that completion is backed by evidence."""
+    """Change a task, enforcing that completion is backed by evidence.
+
+    ``from_source`` is for the register that owns a compliance task. Closing one
+    by hand would silence the reminder while the obligation is still open.
+    """
+    if item.kind == "compliance" and not from_source:
+        fixed = {"title", "assignee_id", "due_at"} & {
+            name for name, value in values.items() if getattr(item, name) != value
+        }
+        if fixed or values.get("state") in CLOSED:
+            raise WorkError("Change this in the compliance register; the task follows it")
     changes = apply_changes(item, values)
     if not changes:
         return item

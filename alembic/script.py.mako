@@ -1,17 +1,21 @@
-"""Alembic script template."""
-from alembic import op
-import sqlalchemy as sa
+"""${message}
 
-# revision identifiers
-revision = "001"
-down_revision = None
-branch_labels = None
-depends_on = None
+Revision ID: ${up_revision}
+Revises: ${down_revision | comma,n}
+"""
+
+import sqlalchemy as sa
+from alembic import op
+
+revision = ${repr(up_revision)}
+down_revision = ${repr(down_revision)}
+branch_labels = ${repr(branch_labels)}
+depends_on = ${repr(depends_on)}
 
 
 def upgrade() -> None:
-    pass
+    ${upgrades if upgrades else "pass"}
 
 
 def downgrade() -> None:
-    pass
+    ${downgrades if downgrades else "pass"}

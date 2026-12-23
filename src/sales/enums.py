@@ -55,6 +55,7 @@ class LeadStage(StrEnum):
 
 class OpportunityStage(StrEnum):
     DISCOVERY_MEETING = "discovery_meeting"
+    SITE_ASSESSMENT = "site_assessment"
     TECHNICAL_EVALUATION = "technical_evaluation"
     PILOT_PROPOSAL = "pilot_proposal"
     COMMERCIAL_PROPOSAL = "commercial_proposal"
@@ -70,6 +71,7 @@ class Criterion(StrEnum):
     INDUSTRY = "industry"
     APPLICATION = "application"
     USE_CASE = "use_case"
+    INFRASTRUCTURE_SCALE = "infrastructure_scale"
     PROJECT_VALUE = "project_value"
     GEOGRAPHY = "geography"
     PROCUREMENT_READINESS = "procurement_readiness"
@@ -79,6 +81,19 @@ class Criterion(StrEnum):
     DECISION_MAKER_ACCESS = "decision_maker_access"
     STRATEGIC_IMPORTANCE = "strategic_importance"
     CONVERSION_PROBABILITY = "conversion_probability"
+
+
+class SiteOutcome(StrEnum):
+    SUITABLE = "suitable"
+    WITH_CONDITIONS = "suitable_with_conditions"
+    NOT_SUITABLE = "not_suitable"
+
+
+class CanMeet(StrEnum):
+    TO_CHECK = "to_check"
+    YES = "yes"
+    PARTLY = "partly"
+    NO = "no"
 
 
 class Feasibility(StrEnum):
@@ -157,11 +172,20 @@ class Met(StrEnum):
 
 class ReplyClass(StrEnum):
     POSITIVE = "positive"
+    MEETING_REQUESTED = "meeting_requested"
+    #: They asked for the pitch deck, or a brochure.
+    DECK_REQUESTED = "deck_requested"
+    #: They want to know more.
     QUESTION = "question"
     NOT_NOW = "not_now"
     NEGATIVE = "negative"
     UNSUBSCRIBE = "unsubscribe"
     OUT_OF_OFFICE = "out_of_office"
     BOUNCE = "bounce"
+    #: They named someone else to write to.
+    REFERRED = "referred"
     WRONG_PERSON = "wrong_person"
     UNCLEAR = "unclear"
+
+
+INTERESTED = (ReplyClass.POSITIVE, ReplyClass.MEETING_REQUESTED, ReplyClass.DECK_REQUESTED)

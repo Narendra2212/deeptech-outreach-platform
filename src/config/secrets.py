@@ -114,8 +114,10 @@ MANAGED_SECRETS: tuple[SecretDescriptor, ...] = (
         label="Gmail refresh token",
         group="Outreach email",
         help_text=(
-            "Obtained once through the consent flow with the gmail.send scope. "
-            "Send-only: this token cannot read the mailbox."
+            "Obtained once through the consent flow. The gmail.send scope is enough to "
+            "send. Add gmail.compose to leave drafts in Gmail, and gmail.readonly to bring "
+            "replies in by themselves; that lets this service read the mailbox. Add "
+            "calendar.events and calendar.freebusy to put meetings in Google Calendar when asked."
         ),
         required_for="Sending outreach",
     ),
@@ -154,6 +156,28 @@ MANAGED_SECRETS: tuple[SecretDescriptor, ...] = (
         group="Search providers",
         help_text="Optional fallback search provider.",
         required_for="Discovery (optional)",
+    ),
+    SecretDescriptor(
+        name="ERP_BASE_URL",
+        label="ERPNext address",
+        group="ERPNext",
+        help_text="Where the ERPNext service answers. scripts/setup_erpnext.py prepares it.",
+        required_for="Finance, purchasing, stock and production",
+        placeholder="https://erp.example.com",
+    ),
+    SecretDescriptor(
+        name="ERP_API_KEY",
+        label="ERPNext API key",
+        group="ERPNext",
+        help_text="Printed by scripts/setup_erpnext.py.",
+        required_for="Finance, purchasing, stock and production",
+    ),
+    SecretDescriptor(
+        name="ERP_API_SECRET",
+        label="ERPNext API secret",
+        group="ERPNext",
+        help_text="Printed by scripts/setup_erpnext.py. Running it again replaces this.",
+        required_for="Finance, purchasing, stock and production",
     ),
 )
 

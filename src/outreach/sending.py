@@ -31,6 +31,7 @@ import json
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -55,6 +56,14 @@ logger = get_logger(__name__)
 #: Follow-ups. A recipient hears from us at most this many times, this far apart.
 MAX_SEQUENCE_STEPS = 4
 MIN_DAYS_BETWEEN_STEPS = 4
+#: The limit counts what they were sent in this many days, so someone can be
+#: approached again much later.
+SEQUENCE_WINDOW_DAYS = 180
+
+#: Placed in the owner's Gmail drafts, to be sent by hand.
+DRAFT_PROVIDER = "gmail_draft"
+
+WORKDAY_HOURS = range(9, 18)
 
 __all__ = [
     "AlreadySentError",
@@ -138,6 +147,12 @@ def message_content_hash(message: OutreachMessage) -> str:
 def _utcnow() -> datetime:
     """Naive UTC, matching the DateTime columns used across the schema."""
     return datetime.now(UTC).replace(tzinfo=None)
+
+
+def in_working_hours(timezone: str, now: datetime | None = None) -> bool:
+    """Whether mail may go out now. Mail at 03:00 reads as automated."""
+    local = (now or datetime.now(UTC)).astimezone(ZoneInfo(timezone))
+    return local.weekday() < 5 and local.hour in WORKDAY_HOURS
 
 
 class SendControls:
@@ -395,7 +410,7 @@ class SendControls:
             raise AlreadySentError(
                 f"A send has already been reserved for {message.recipient_normalized}"
             )
-        self._check_follow_up(step, earlier)
+        self._check_follow_up(step, earlier, message.is_reply)
 
         entry = SendLedger(
             message_id=message.id,
@@ -424,7 +439,7 @@ class SendControls:
         return entry
 
     @staticmethod
-    def _check_follow_up(step: int, earlier: Sequence[SendLedger]) -> None:
+    def _check_follow_up(step: int, earlier: Sequence[SendLedger], is_reply: bool = False) -> None:
         """Allow a follow-up only when every earlier step is settled, and with a gap.
 
         An ambiguous step blocks the sequence: until a person settles whether
@@ -433,23 +448,34 @@ class SendControls:
         """
         if step == 1:
             return
-        if step > MAX_SEQUENCE_STEPS:
-            raise TooSoonError(f"No more than {MAX_SEQUENCE_STEPS} messages to one recipient")
         settled = (DispatchStatus.SENT, DispatchStatus.FAILED_PRE_DISPATCH)
         if not earlier or any(e.dispatch_status not in settled for e in earlier):
             raise TooSoonError("An earlier message has not been confirmed as sent")
         sent = [e for e in earlier if e.dispatch_status == DispatchStatus.SENT]
-        if not sent:
+        if not sent or is_reply:
             return
+        since = _utcnow() - timedelta(days=SEQUENCE_WINDOW_DAYS)
+        if sum((e.completed_at or e.reserved_at) >= since for e in sent) >= MAX_SEQUENCE_STEPS:
+            raise TooSoonError(
+                f"No more than {MAX_SEQUENCE_STEPS} messages to one recipient "
+                f"in {SEQUENCE_WINDOW_DAYS} days"
+            )
         latest = max(e.completed_at or e.reserved_at for e in sent)
         earliest = latest + timedelta(days=MIN_DAYS_BETWEEN_STEPS)
         if _utcnow() < earliest:
             raise TooSoonError(f"The next message can go no sooner than {earliest:%Y-%m-%d}")
 
     async def mark_dispatched(
-        self, entry: SendLedger, *, provider_message_id: str | None
+        self,
+        entry: SendLedger,
+        *,
+        provider_message_id: str | None,
+        thread_id: str | None = None,
+        rfc_message_id: str | None = None,
     ) -> SendLedger:
         """Record a confirmed send."""
+        entry.thread_id = thread_id
+        entry.rfc_message_id = rfc_message_id
         entry.dispatch_status = DispatchStatus.SENT
         entry.provider_message_id = provider_message_id
         entry.completed_at = _utcnow()

@@ -1,5 +1,6 @@
 """Application settings using Pydantic Settings."""
 
+from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 
@@ -31,8 +32,25 @@ class Settings(BaseSettings):
     # exists, set this to false so every action is tied to a person.
     allow_shared_api_key: bool = Field(default=True, alias="ALLOW_SHARED_API_KEY")
     company_name: str = Field(default="Aerora Dynamics Private Limited", alias="COMPANY_NAME")
+    # Decides when a legal deadline has passed.
+    company_timezone: str = Field(default="Asia/Kolkata", alias="COMPANY_TIMEZONE")
     # Address this service is reached at, for unsubscribe links in outreach.
     public_base_url: str | None = Field(default=None, alias="PUBLIC_BASE_URL")
+    # Where the company applies for grants from, and what it works on.
+    company_country: str = Field(default="india", alias="COMPANY_COUNTRY")
+    company_sectors: list[str] = Field(
+        default=["drone", "ai", "robotics", "aerospace"], alias="COMPANY_SECTORS"
+    )
+    # Technology readiness level, 1 to 9. Unset means not yet assessed.
+    company_trl: int | None = Field(default=None, ge=1, le=9, alias="COMPANY_TRL")
+    # Cash held before the first recorded month, for runway in the weekly report.
+    # Unset means unknown; it is never guessed.
+    opening_cash: Decimal | None = Field(default=None, alias="OPENING_CASH")
+    # Off by default because search providers may charge for each query.
+    lead_discovery_nightly: bool = Field(default=False, alias="LEAD_DISCOVERY_NIGHTLY")
+    investor_discovery_weekly: bool = Field(default=False, alias="INVESTOR_DISCOVERY_WEEKLY")
+    # Most outreach emails sent in one day, over every campaign and person.
+    outreach_daily_limit: int = Field(default=50, ge=1, le=500, alias="OUTREACH_DAILY_LIMIT")
 
     # ERPNext: ledger, stock, purchasing and production.
     erp_base_url: str | None = Field(default=None, alias="ERP_BASE_URL")
@@ -73,6 +91,11 @@ class Settings(BaseSettings):
     # OpenAI
     openai_api_key: str | None = Field(default=None, alias="OPENAI_API_KEY")
     openai_model: str = Field(default="gpt-4-turbo-preview", alias="OPENAI_MODEL")
+    # What the provider charges for a million tokens. Costs stay unknown without them.
+    openai_price_in: Decimal | None = Field(default=None, alias="OPENAI_PRICE_IN", ge=0)
+    openai_price_out: Decimal | None = Field(default=None, alias="OPENAI_PRICE_OUT", ge=0)
+    # Tokens the agents may use in 24 hours. After that they use the platform's own text.
+    agent_tokens: int = Field(default=200_000, alias="AGENT_TOKENS_A_DAY", ge=0)
 
     # Gmail (outreach dispatch). Send-only scope; see
     # src/integrations/gmail/client.py. Unset by default so no deployment can

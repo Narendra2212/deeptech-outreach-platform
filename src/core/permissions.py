@@ -22,7 +22,9 @@ MODULES = (
     "inventory",
     "manufacturing",
     "projects",
+    "compliance",
     "agents",
+    "reports",
     "settings",
     "admin",
 )
@@ -50,24 +52,37 @@ ROLES: dict[str, frozenset[str]] = {
     # Runs the system; does not get to commit the company's money or word.
     "administrator": frozenset(_all("settings", "admin") | _r(*MODULES)),
     "finance": frozenset(
-        _all("finance") | _r("procurement", "inventory", "sales", "projects", "agents")
+        _all("finance")
+        | _rw("compliance", "reports")
+        | _r("procurement", "inventory", "sales", "projects", "agents")
     ),
-    "fundraising": frozenset(_rw("fundraising", "agents") | _r("finance")),
-    "sales": frozenset(_rw("sales", "agents") | _r("projects", "inventory")),
-    "sales_manager": frozenset(_all("sales") | _rw("agents") | _r("projects", "inventory")),
-    "procurement": frozenset(_rw("procurement") | _r("inventory", "manufacturing", "projects")),
+    "fundraising": frozenset(_rw("fundraising", "agents", "reports") | _r("finance")),
+    "sales": frozenset(_rw("sales", "agents", "reports") | _r("projects", "inventory")),
+    "sales_manager": frozenset(
+        _all("sales") | _rw("agents", "reports") | _r("projects", "inventory")
+    ),
+    "procurement": frozenset(
+        _rw("procurement", "reports") | _r("inventory", "manufacturing", "projects")
+    ),
     "engineering": frozenset(
-        _rw("projects", "manufacturing") | _r("inventory", "procurement", "sales")
+        _rw("projects", "manufacturing", "reports") | _r("inventory", "procurement", "sales")
     ),
     "project_manager": frozenset(
-        _all("projects") | _r("sales", "procurement", "inventory", "manufacturing")
+        _all("projects") | _rw("reports") | _r("sales", "procurement", "inventory", "manufacturing")
     ),
-    "manufacturing": frozenset(_rw("manufacturing", "inventory") | _r("projects", "procurement")),
+    "manufacturing": frozenset(
+        _rw("manufacturing", "inventory", "reports") | _r("projects", "procurement")
+    ),
     "quality": frozenset(
         {"manufacturing.read", "manufacturing.approve", "inventory.read", "projects.read"}
+        | _rw("reports")
     ),
     "advisor": frozenset(_r("fundraising", "sales", "finance", "projects")),
     "accountant": frozenset(_r("finance", "procurement", "inventory")),
+    "compliance": frozenset(_rw("compliance", "reports")),
+    # An outside accountant, company secretary, lawyer or consultant. Sees only
+    # the obligations they are named as reviewer of.
+    "professional": frozenset({"compliance.read", "compliance.approve"}),
 }
 
 
@@ -87,7 +102,11 @@ SIGNED_IN = "*"
 _RULES: list[tuple[str, str, str]] = [
     # (method pattern, path pattern, permission)
     (r".*", r"/api/auth/(me|logout|password)", SIGNED_IN),
-    (r".*", r"/api/(tasks|notifications|approvals|search|overview|people)(/.*)?", SIGNED_IN),
+    (
+        r".*",
+        r"/api/(tasks|notifications|meetings|approvals|search|overview|people)(/.*)?",
+        SIGNED_IN,
+    ),
     (r"GET", r"/api/settings/readiness", SIGNED_IN),
     (r"GET", r"/api/skills(/.*)?", SIGNED_IN),
     (r"GET", r"/api/admin(/.*)?", "admin.read"),
@@ -99,15 +118,29 @@ _RULES: list[tuple[str, str, str]] = [
     # Modelling a round computes and stores nothing.
     (r"POST", r"/api/finance/round-model", "finance.read"),
     (r".*", r"/api/finance(/.*)?", "finance.write"),
-    (r"POST", r"/api/fundraising/messages/.*/(approve|reserve-send)", "fundraising.approve"),
-    (r"GET", r"/api/fundraising(/.*)?", "fundraising.read"),
-    (r".*", r"/api/fundraising(/.*)?", "fundraising.write"),
+    (
+        r"POST",
+        r"/api/fundraising/(messages/.*/(approve|reserve-send|gmail-draft)|files/.*/access)",
+        "fundraising.approve",
+    ),
+    (r"GET", r"/api/(fundraising|grants|company)(/.*)?", "fundraising.read"),
+    (r".*", r"/api/(fundraising|grants|company)(/.*)?", "fundraising.write"),
+    # Shared by sales and fundraising. Each route checks the audience's own area.
+    (r".*", r"/api/(campaigns|suppressions|sending-modes|automations|directory)(/.*)?", SIGNED_IN),
     (r"POST", r"/api/agents/runs/.*/(review|approve|reject)", "agents.approve"),
+    (r"POST", r"/api/agents/history/.*/review", "agents.approve"),
     (r"GET", r"/api/agents(/.*)?", "agents.read"),
     (r".*", r"/api/agents(/.*)?", "agents.write"),
-    (r"POST", r"/api/sales/messages/.*/(approve|reserve-send)", "sales.approve"),
+    (r"POST", r"/api/sales/messages/.*/(approve|reserve-send|gmail-draft)", "sales.approve"),
     (r"GET", r"/api/sales(/.*)?", "sales.read"),
     (r".*", r"/api/sales(/.*)?", "sales.write"),
+    (r"POST", r"/api/compliance/.*/review", "compliance.approve"),
+    (r"GET", r"/api/compliance(/.*)?", "compliance.read"),
+    (r".*", r"/api/compliance(/.*)?", "compliance.write"),
+    # Every internal role may open the weekly report; it shows each its own parts.
+    (r"POST", r"/api/reports/.*/review", "reports.approve"),
+    (r"GET", r"/api/reports(/.*)?", "reports.read"),
+    (r".*", r"/api/reports(/.*)?", "reports.write"),
     # The ERP router checks per document type; this is the floor.
     (r".*", r"/api/erp(/.*)?", SIGNED_IN),
     (r"GET", r"/api/(opportunities|investors|crm|export)(/.*)?", "fundraising.read"),

@@ -34,7 +34,14 @@ from src.database.migrate import _config, sync_url, upgrade_database
 NEW_SINCE = {
     "users", "user_roles", "user_sessions", "audit_events", "approval_policies",
     "approval_requests", "approval_decisions", "work_items", "notifications", "erp_links",
-    "customer_orders", "company_capabilities", "tenders", "tender_requirements",
+    "compliance_obligations", "compliance_filings", "compliance_evidence",
+    "campaigns", "campaign_steps", "campaign_recipients", "investor_activities",
+    "data_room_files", "data_room_links", "data_room_link_files", "data_room_views",
+    "grant_applications", "grant_requirements", "grant_budget_lines", "grant_milestones",
+    "grant_expenses", "sales_account_findings", "weekly_reports", "weekly_report_comments",
+    "company_facts", "grant_details", "grant_rules", "grant_sources",
+    "crm_tags", "crm_fields", "crm_values", "crm_lists", "crm_separate",
+    "automation_settings", "automation_runs", "sending_policies", "sales_requirements", "sales_site_assessments", "customer_orders", "company_capabilities", "tenders", "tender_requirements",
 }  # fmt: skip
 
 
@@ -117,7 +124,7 @@ def main() -> int:
         with engine.connect() as conn:
             kept = conn.execute(text("SELECT count(*) FROM suppressions")).scalar()
         assert kept == 1, "existing rows were lost"
-        assert NEW_SINCE <= set(inspect(engine).get_table_names())
+        assert set(inspect(engine).get_table_names()) >= NEW_SINCE
         print("create_all database  : adopted, upgraded, rows kept")
     return 0
 

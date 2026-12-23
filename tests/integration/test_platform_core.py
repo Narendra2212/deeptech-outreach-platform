@@ -8,6 +8,7 @@ from sqlalchemy.exc import DBAPIError
 
 from src.core.approvals import ApprovalError, ApprovalService
 from src.core.identity import Principal
+from src.core.middleware import is_public
 from src.core.permissions import ALL_PERMISSIONS, required_permission
 from src.core.work import sweep_deadlines
 from src.dashboard.backend.main import app, settings as app_settings
@@ -26,7 +27,7 @@ def test_every_api_route_has_an_access_rule():
     missing = [
         (method, path)
         for path, operations in app.openapi()["paths"].items()
-        if path.startswith("/api/") and path not in ("/api/auth/login", "/api/public/unsubscribe")
+        if path.startswith("/api/") and not is_public(path)
         for method in operations
         if required_permission(method.upper(), path.replace("{", "").replace("}", "")) is None
     ]
@@ -332,3 +333,19 @@ async def test_follow_ups_need_a_confirmed_earlier_step_and_a_gap(maker):
             await send(2)
         first.completed_at = utcnow() - timedelta(days=5)
         assert (await send(2)).sequence_step == 2
+
+
+# -- front page and search ---------------------------------------------------------
+
+
+async def test_the_front_page_and_search_show_only_permitted_records(company):
+    sales, accountant = await company("sales"), await company("accountant")
+    source = {"source_url": "https://example.com"}
+    body = {"name": "100% Findable Works", **source}
+    assert (await sales.post("/api/sales/accounts", json=body)).status_code == 201
+    query = {"q": "100% find"}
+    assert len((await sales.get("/api/search", params=query)).json()["items"]) == 1
+    assert (await sales.get("/api/search", params={"q": "%%"})).json()["items"] == []
+    assert (await accountant.get("/api/search", params=query)).json()["items"] == []
+    links = [t["link"] for t in (await accountant.get("/api/overview")).json()["tiles"]]
+    assert links == ["#/inbox", "#/inbox"]

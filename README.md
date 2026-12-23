@@ -1,30 +1,41 @@
 # DeepTech Startup Outreach Platform
 
-A **production-ready, automated platform** for discovering and engaging with funding opportunities, accelerators, grants, investors, and startup programs worldwide — optimized for DeepTech sectors including AI, Drones, Robotics, Aerospace, Defence Tech, and Industrial Automation.
+Aerora Dynamics' platform for fundraising, grants, B2B sales, approvals and, through
+a connected ERPNext, accounting, purchasing, stock and production. Parts of it are
+still being built: see the [status](docs/IMPLEMENTATION_STATUS.md).
+
+| To | Read |
+|---|---|
+| Use it | [User guide](docs/USER_GUIDE.md) |
+| Set it up and manage people | [Administrator guide](docs/ADMIN_GUIDE.md) |
+| Run it | [Operations](docs/OPERATIONS_MANUAL.md), [backup](docs/BACKUP_AND_RECOVERY.md), [deployment](docs/DEPLOYMENT_READINESS.md) |
+| Change it | [Architecture](docs/ARCHITECTURE.md), [API](docs/API_REFERENCE.md), [database](docs/DATABASE_ERD.md), [security](docs/SECURITY_MODEL.md), [plan](docs/MASTER_IMPLEMENTATION_PLAN.md) |
 
 ## Features
 
-### 17 Production Modules
+### Discovery and outreach modules
 
-| Module | Description | Status |
-|--------|-------------|--------|
-| **Global Web Crawler** | Multi-source web crawling (Scrapy + Playwright) | ✅ |
-| **Opportunity Collector** | Accelerators, incubators, grants, competitions | ✅ |
-| **Government Grant Collector** | DST, MeitY, Startup India, DRDO, iDEX, EU, NASA, etc. | ✅ |
-| **Investor Finder** | VC firms, angels, corporate funds, family offices | ✅ |
-| **Startup Database** | DeepTech startup discovery and tracking | ✅ |
-| **LinkedIn Discovery** | Public profile discovery (no login automation) | ✅ |
-| **Email Verification** | MX, SMTP validation + disposable detection | ✅ |
-| **AI Ranking Engine** | ML-powered opportunity scoring & ranking | ✅ |
-| **AI Outreach Generator** | GPT-4 powered personalized emails & applications | ✅ |
-| **CRM** | Application tracking with history & reminders | ✅ |
-| **Dashboard** | FastAPI backend with filtering & export | ✅ |
-| **Scheduler** | Celery-based daily/weekly/monthly automation | ✅ |
-| **Deduplication** | Fuzzy matching & automatic merge | ✅ |
-| **Search Engines** | Google, Bing, DuckDuckGo, SerpAPI integration | ✅ |
-| **Data Export** | CSV, Excel, JSON, PDF generation | ✅ |
-| **CLI** | Typer-based command line interface | ✅ |
-| **CI/CD** | GitHub Actions + Docker deployment | ✅ |
+What is tested, and what is not, is in the [status report](docs/IMPLEMENTATION_STATUS.md).
+
+| Module | Description |
+|--------|-------------|
+| **Global Web Crawler** | Multi-source web crawling (Scrapy + Playwright) |
+| **Opportunity Collector** | Accelerators, incubators, grants, competitions |
+| **Government Grant Collector** | DST, MeitY, Startup India, DRDO, iDEX, EU, NASA, etc. |
+| **Investor Finder** | VC firms, angels, corporate funds, family offices |
+| **Startup Database** | DeepTech startup discovery and tracking |
+| **LinkedIn Discovery** | Public profile discovery (no login automation) |
+| **Email Verification** | MX, SMTP validation + disposable detection |
+| **AI Ranking Engine** | ML-powered opportunity scoring & ranking |
+| **AI Outreach Generator** | GPT-4 powered personalized emails & applications |
+| **CRM** | Application tracking with history & reminders |
+| **Dashboard** | FastAPI backend with filtering & export |
+| **Scheduler** | Celery-based daily/weekly/monthly automation |
+| **Deduplication** | Fuzzy matching & automatic merge |
+| **Search Engines** | Google, Bing, DuckDuckGo, SerpAPI integration |
+| **Data Export** | CSV, Excel, JSON, PDF generation |
+| **CLI** | Typer-based command line interface |
+| **CI/CD** | GitHub Actions + Docker deployment |
 
 ## Supported Countries
 
@@ -254,35 +265,10 @@ deeptech_outreach_platform/
 └── .github/workflows/    # CI/CD pipeline
 ```
 
-## API Endpoints
+## API
 
-### Opportunities
-- `GET /api/opportunities` - List with filters
-- `GET /api/opportunities/{id}` - Get details
-- `POST /api/opportunities/{id}/rank` - Rank against profile
-
-### Investors
-- `GET /api/investors` - List with filters
-
-### CRM
-- `GET /api/crm/applications` - List applications
-- `POST /api/crm/applications` - Create application
-- `GET /api/crm/stats` - Dashboard statistics
-
-### Export
-- `GET /api/export/{type}?format=csv|excel|json`
-
-### Settings
-- `GET /api/settings/credentials` - Managed credentials with masked hints
-- `PUT /api/settings/credentials/{name}` - Set or replace a credential
-- `DELETE /api/settings/credentials/{name}` - Clear a credential
-- `GET /api/settings/readiness` - Which features have the credentials they need
-
-No endpoint returns a stored credential. `GET` gives the last four characters
-and whether a value is present, which identifies the key without disclosing it.
-
-### Health
-- `GET /health` - Health check
+Every route and the permission it needs is in [docs/API_REFERENCE.md](docs/API_REFERENCE.md).
+No endpoint returns a stored credential.
 
 ## Operator interface
 
@@ -291,16 +277,21 @@ Served by the API process at `/ui`. Static HTML and ES modules in
 
 | View | What it does |
 |---|---|
-| Overview | What needs attention, and which features lack credentials |
+| Overview | What needs attention, with links to the records |
+| Inbox | Approvals, tasks and notifications |
+| Weekly report | The past week in thirteen parts, with comments and management's review |
+| Sales | Accounts, leads, quotations, orders, messages, tenders |
+| Operations | ERPNext documents and reports |
 | Finance | Monthly figures, metrics, approval and rejection |
-| Fundraising | Rounds, pipeline stages, outreach drafts |
-| Grants | Discovered opportunities, ordered by what closes soonest |
+| Fundraising | Rounds, investors, messages, data room |
+| Campaigns | Email campaigns to customers and investors, do-not-contact list |
+| Grants | Programmes found, applications, awards and spending |
 | Agents | Run a skill, review the draft, approve or reject |
 | Skills | Browse the 70 skills across 4 packs |
 | Settings | Enter credentials; see feature readiness |
+| Admin | People, approval rules, audit trail |
 
-The page itself loads without an API key — you have to reach it in order to
-enter one — but every `/api` route it calls is still guarded.
+The page itself loads without signing in, but every `/api` route it calls is still guarded.
 
 Money is rendered from the decimal strings the API returns and is never parsed
 to a JavaScript number, which would silently round it.

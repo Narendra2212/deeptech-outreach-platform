@@ -7,6 +7,7 @@ up counting a phone number as revenue.
 
 from datetime import date, datetime
 from decimal import Decimal
+from enum import StrEnum
 
 from sqlalchemy import (
     JSON,
@@ -30,6 +31,7 @@ from src.sales.enums import (
     AccountKind,
     ActivityKind,
     BuyingRole,
+    CanMeet,
     Confidence,
     Criterion,
     DocumentKind,
@@ -42,6 +44,7 @@ from src.sales.enums import (
     OrderState,
     ReplyClass,
     RequirementKind,
+    SiteOutcome,
     TenderState,
 )
 
@@ -74,6 +77,10 @@ class SalesSegment(Base, Stamped):
     search_terms: Mapped[list] = mapped_column(JSON, nullable=False)
     geographies: Mapped[list] = mapped_column(JSON, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    #: Where the next search continues, so repeated runs cover every combination.
+    next_query: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    last_searched_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
 
 class QualificationWeight(Base):
@@ -116,6 +123,9 @@ class SalesAccount(Base, Stamped, Sourced):
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: When their website was last read, and what came of it.
+    researched_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    research_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
 
@@ -145,6 +155,37 @@ class SalesContact(Base, Stamped, Sourced):
     email_invalid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     __table_args__ = (UniqueConstraint("account_id", "email", name="uq_contact_account_email"),)
+
+
+class FindingKind(StrEnum):
+    EMAIL = "email"
+    PHONE = "phone"
+    TENDER_PAGE = "tender_page"
+    VENDOR_PAGE = "vendor_page"
+
+
+class AccountFinding(Base, Stamped):
+    """Something published on an organisation's own website, with its page."""
+
+    __tablename__ = "sales_account_findings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(
+        ForeignKey("sales_accounts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    kind: Mapped[FindingKind] = mapped_column(str_enum(FindingKind), nullable=False)
+    value: Mapped[str] = mapped_column(String(1000), nullable=False)
+    #: The words around it on the page.
+    context: Mapped[str | None] = mapped_column(Text, nullable=True)
+    page_url: Mapped[str] = mapped_column(String(1000), nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    #: The contact a person made from it.
+    contact_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sales_contacts.id", ondelete="SET NULL"), nullable=True
+    )
+    is_dismissed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+    __table_args__ = (UniqueConstraint("account_id", "kind", "value", name="uq_finding_once"),)
 
 
 class SalesLead(Base, Stamped, Sourced):
@@ -259,6 +300,77 @@ class SalesOpportunity(Base, Stamped):
     __table_args__ = (
         CheckConstraint("probability BETWEEN 0 AND 100", name="ck_opportunity_probability"),
     )
+
+
+class CustomerRequirement(Base, Stamped):
+    """One thing a customer said they need, and whether we can do it."""
+
+    __tablename__ = "sales_requirements"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    lead_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sales_leads.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    opportunity_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sales_opportunities.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    category: Mapped[str] = mapped_column(String(60), nullable=False, default="general")
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    is_essential: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    #: Who said so and where: an email, a call, a tender clause.
+    source: Mapped[str] = mapped_column(Text, nullable=False)
+    can_meet: Mapped[CanMeet] = mapped_column(
+        str_enum(CanMeet), nullable=False, default=CanMeet.TO_CHECK
+    )
+    #: Why we believe that. Needed for every answer but "to check".
+    basis: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(
+            "lead_id IS NOT NULL OR opportunity_id IS NOT NULL", name="ck_requirement_about"
+        ),
+        CheckConstraint("can_meet = 'to_check' OR basis IS NOT NULL", name="ck_requirement_basis"),
+    )
+
+
+class SiteAssessment(Base, Stamped):
+    """A visit to decide whether a site can be worked on, and how."""
+
+    __tablename__ = "sales_site_assessments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(
+        ForeignKey("sales_accounts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    opportunity_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sales_opportunities.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    site_name: Mapped[str] = mapped_column(String(300), nullable=False)
+    address: Mapped[str | None] = mapped_column(Text, nullable=True)
+    planned_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    assessed_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    assessor: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+    structure: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    material: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    height_m: Mapped[Decimal | None] = mapped_column(Numeric(8, 2), nullable=True)
+    area_sqm: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    surface_condition: Mapped[str | None] = mapped_column(Text, nullable=True)
+    existing_coating: Mapped[str | None] = mapped_column(Text, nullable=True)
+    access_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    utilities_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    obstacles: Mapped[str | None] = mapped_column(Text, nullable=True)
+    hazards: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: What applies at this site, where that was looked up, and when.
+    airspace_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    airspace_source: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    permissions_needed: Mapped[str | None] = mapped_column(Text, nullable=True)
+    customer_rules: Mapped[str | None] = mapped_column(Text, nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    outcome: Mapped[SiteOutcome | None] = mapped_column(str_enum(SiteOutcome), nullable=True)
+    outcome_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    concluded_by: Mapped[str | None] = mapped_column(String(320), nullable=True)
 
 
 class SalesActivity(Base):

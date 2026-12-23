@@ -21,11 +21,16 @@ this client.
 from __future__ import annotations
 
 import base64
+import mimetypes
+from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from email.message import EmailMessage
+from email.utils import make_msgid, parseaddr
 from typing import Any
 
 import httpx
+from bs4 import BeautifulSoup
 
 from src.utils.logging import get_logger
 
@@ -37,15 +42,30 @@ __all__ = [
     "GmailCredentials",
     "GmailSendError",
     "GmailTransientError",
+    "InboundMail",
     "SendReceipt",
     "build_mime_message",
 ]
 
 TOKEN_URL = "https://oauth2.googleapis.com/token"
-SEND_URL = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"
+API_URL = "https://gmail.googleapis.com/gmail/v1/users/me"
+SEND_URL = f"{API_URL}/messages/send"
 
 #: Send-only. Requesting more would let a leaked token read the mailbox.
 REQUIRED_SCOPE = "https://www.googleapis.com/auth/gmail.send"
+
+#: What each ability needs. Reading replies and leaving drafts are extras the
+#: owner grants by consenting to a wider scope; without them the rest works.
+_SCOPE = "https://www.googleapis.com/auth/gmail."
+_CALENDAR = "https://www.googleapis.com/auth/calendar"
+_ALL_MAIL = "https://mail.google.com/"
+ABILITIES = {
+    "send": {REQUIRED_SCOPE, f"{_SCOPE}compose", f"{_SCOPE}modify", _ALL_MAIL},
+    "draft": {f"{_SCOPE}compose", f"{_SCOPE}modify", _ALL_MAIL},
+    "read": {f"{_SCOPE}readonly", f"{_SCOPE}modify", _ALL_MAIL},
+    "calendar": {f"{_CALENDAR}.events", _CALENDAR},
+    "freebusy": {f"{_CALENDAR}.freebusy", f"{_CALENDAR}.readonly", _CALENDAR},
+}
 
 
 class GmailAuthError(RuntimeError):
@@ -116,6 +136,25 @@ class SendReceipt:
 
     provider_message_id: str
     thread_id: str | None = None
+    rfc_message_id: str | None = None
+
+
+@dataclass(frozen=True)
+class InboundMail:
+    """A message somebody sent into one of our conversations."""
+
+    id: str
+    thread_id: str
+    sender: str
+    subject: str
+    text: str
+    received_at: datetime
+    #: Marked by the sender's system as an automatic answer.
+    is_automatic: bool = False
+
+    @property
+    def is_from_mail_system(self) -> bool:
+        return self.sender.partition("@")[0] in ("mailer-daemon", "postmaster")
 
 
 def build_mime_message(
@@ -125,6 +164,10 @@ def build_mime_message(
     subject: str,
     body_text: str,
     reply_to: str | None = None,
+    message_id: str | None = None,
+    references: str | None = None,
+    unsubscribe_url: str | None = None,
+    attachments: Sequence[tuple[str, bytes]] = (),
 ) -> str:
     """Build a base64url-encoded RFC 5322 message for the Gmail API.
 
@@ -138,7 +181,19 @@ def build_mime_message(
     message["Subject"] = subject
     if reply_to:
         message["Reply-To"] = reply_to
+    if message_id:
+        message["Message-ID"] = message_id
+    if references:
+        message["In-Reply-To"] = references
+        message["References"] = references
+    if unsubscribe_url:
+        message["List-Unsubscribe"] = f"<{unsubscribe_url}>"
+        message["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
     message.set_content(body_text)
+    for name, content in attachments:
+        kind = mimetypes.guess_type(name)[0] or "application/octet-stream"
+        maintype, _, subtype = kind.partition("/")
+        message.add_attachment(content, maintype=maintype, subtype=subtype, filename=name)
 
     return base64.urlsafe_b64encode(message.as_bytes()).decode("ascii")
 
@@ -155,6 +210,7 @@ class GmailClient:
         self.credentials = credentials
         self.timeout = timeout
         self._access_token: str | None = None
+        self._scopes: set[str] = set()
 
     async def _refresh_access_token(self) -> str:
         """Exchange the refresh token for a short-lived access token."""
@@ -185,12 +241,97 @@ class GmailClient:
         if not token:
             raise GmailAuthError("Token response contained no access_token")
 
-        granted = data.get("scope", "")
-        if granted and REQUIRED_SCOPE not in granted:
-            raise GmailAuthError(f"Token lacks {REQUIRED_SCOPE}. Granted scopes: {granted}")
+        self._scopes = set(data.get("scope", "").split())
+        if self._scopes and not self._scopes & ABILITIES["send"]:
+            raise GmailAuthError(
+                f"Token lacks {REQUIRED_SCOPE}. Granted scopes: {' '.join(self._scopes)}"
+            )
 
         self._access_token = token
         return token
+
+    async def able_to(self, ability: str) -> bool:
+        """Whether the owner granted this. Scopes are known once a token is issued."""
+        if not self._access_token:
+            await self._refresh_access_token()
+        return bool(self._scopes & ABILITIES[ability])
+
+    async def _call(self, method: str, path: str, **options: Any) -> dict[str, Any]:
+        """A Gmail call that sends nothing, so any failure is safe to repeat."""
+        for attempt in (1, 2):
+            token = self._access_token or await self._refresh_access_token()
+            try:
+                async with httpx.AsyncClient(timeout=self.timeout) as client:
+                    response = await client.request(
+                        method,
+                        path if path.startswith("https:") else f"{API_URL}{path}",
+                        headers={"Authorization": f"Bearer {token}"},
+                        **options,
+                    )
+            except httpx.HTTPError as exc:
+                raise GmailTransientError(f"Gmail could not be reached: {exc}") from exc
+            if response.status_code != 401 or attempt == 2:
+                break
+            self._access_token = None
+        if response.status_code in (401, 403):
+            raise GmailAuthError(f"Gmail refused access ({response.status_code})")
+        if response.status_code >= 400:
+            raise GmailTransientError(f"Gmail returned {response.status_code}")
+        return response.json()
+
+    async def create_draft(self, *, recipient: str, subject: str, body_text: str) -> str:
+        """Leave a message in the owner's Drafts folder. Returns its id."""
+        if not await self.able_to("draft"):
+            raise GmailAuthError(
+                "Gmail has not been given permission to create drafts (gmail.compose)"
+            )
+        raw = build_mime_message(
+            sender=self.credentials.sender_address,
+            recipient=recipient,
+            subject=subject,
+            body_text=body_text,
+        )
+        made = await self._call("POST", "/drafts", json={"message": {"raw": raw}})
+        return made["id"]
+
+    async def replies(self, threads: set[str], *, days: int = 7) -> list[InboundMail]:
+        """Mail others sent into these conversations.
+
+        Only messages in conversations we started are opened. The rest of the
+        mailbox is listed by id and left unread.
+        """
+        found: list[InboundMail] = []
+        page: str | None = None
+        while True:
+            params = {"q": f"newer_than:{days}d -from:me", "maxResults": 100}
+            if page:
+                params["pageToken"] = page
+            listing = await self._call("GET", "/messages", params=params)
+            for item in listing.get("messages", []):
+                if item["threadId"] in threads:
+                    whole = await self._call(
+                        "GET", f"/messages/{item['id']}", params={"format": "full"}
+                    )
+                    if "SENT" not in whole.get("labelIds", []):
+                        found.append(read_message(whole))
+            page = listing.get("nextPageToken")
+            if not page:
+                return found
+
+    async def _message_id_header(self, message_id: str) -> str | None:
+        """The Message-ID Gmail really used. Only known when reading is allowed."""
+        if not self._scopes & ABILITIES["read"]:
+            return None
+        try:
+            data = await self._call(
+                "GET",
+                f"/messages/{message_id}",
+                params={"format": "metadata", "metadataHeaders": "Message-ID"},
+            )
+        except (GmailAuthError, GmailTransientError):
+            # The message has gone. Not knowing its header must not cast doubt on that.
+            return None
+        return _headers(data).get("message-id")
 
     async def send(
         self,
@@ -199,6 +340,10 @@ class GmailClient:
         subject: str,
         body_text: str,
         reply_to: str | None = None,
+        thread_id: str | None = None,
+        references: str | None = None,
+        unsubscribe_url: str | None = None,
+        attachments: Sequence[tuple[str, bytes]] = (),
     ) -> SendReceipt:
         """Send one message.
 
@@ -209,19 +354,25 @@ class GmailClient:
                 send as ambiguous and have a human confirm.
         """
         token = self._access_token or await self._refresh_access_token()
+        message_id = make_msgid(domain=self.credentials.sender_address.partition("@")[2] or None)
         raw = build_mime_message(
             sender=self.credentials.sender_address,
             recipient=recipient,
             subject=subject,
             body_text=body_text,
             reply_to=reply_to,
+            message_id=message_id,
+            references=references,
+            unsubscribe_url=unsubscribe_url,
+            attachments=attachments,
         )
+        payload = {"raw": raw} | ({"threadId": thread_id} if thread_id else {})
 
         async def _post(bearer: str) -> httpx.Response:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
                 return await client.post(
                     SEND_URL,
-                    json={"raw": raw},
+                    json=payload,
                     headers={"Authorization": f"Bearer {bearer}"},
                 )
 
@@ -254,14 +405,56 @@ class GmailClient:
             )
 
         data: dict[str, Any] = response.json()
-        message_id = data.get("id")
-        if not message_id:
+        sent_id = data.get("id")
+        if not sent_id:
             # Accepted but unidentifiable: cannot prove delivery, cannot retry.
             raise GmailTransientError("Gmail accepted the send but returned no id")
 
         logger.info(
             "Gmail send accepted",
-            provider_message_id=message_id,
+            provider_message_id=sent_id,
             recipient_domain=recipient.partition("@")[2],
         )
-        return SendReceipt(provider_message_id=message_id, thread_id=data.get("threadId"))
+        return SendReceipt(
+            provider_message_id=sent_id,
+            thread_id=data.get("threadId"),
+            rfc_message_id=await self._message_id_header(sent_id) or message_id,
+        )
+
+
+def _headers(message: dict[str, Any]) -> dict[str, str]:
+    return {h["name"].lower(): h["value"] for h in message.get("payload", {}).get("headers", [])}
+
+
+def _text_of(part: dict[str, Any]) -> str:
+    """The plain text of a message, or its HTML with the tags removed."""
+    plain, rich = [], []
+    stack = [part]
+    while stack:
+        node = stack.pop(0)
+        stack.extend(node.get("parts", []))
+        data = node.get("body", {}).get("data")
+        if not data or node.get("filename"):
+            continue
+        text = base64.urlsafe_b64decode(data + "=" * (-len(data) % 4)).decode("utf-8", "replace")
+        if node.get("mimeType") == "text/plain":
+            plain.append(text)
+        elif node.get("mimeType") == "text/html":
+            rich.append(BeautifulSoup(text, "html.parser").get_text("\n", strip=True))
+    return "\n".join(plain or rich).strip()
+
+
+def read_message(message: dict[str, Any]) -> InboundMail:
+    headers = _headers(message)
+    automatic = headers.get("auto-submitted", "no").lower() != "no"
+    return InboundMail(
+        id=message["id"],
+        thread_id=message["threadId"],
+        sender=parseaddr(headers.get("from", ""))[1].lower(),
+        subject=headers.get("subject", ""),
+        text=_text_of(message.get("payload", {})) or message.get("snippet", ""),
+        received_at=datetime.fromtimestamp(int(message["internalDate"]) / 1000, UTC).replace(
+            tzinfo=None
+        ),
+        is_automatic=automatic,
+    )

@@ -1,373 +1,63 @@
-"""Celery tasks for scheduled operations."""
+"""Celery's side of the automations.
 
-from datetime import datetime
+Beat knows one entry: a tick each minute. What is due, and everything about each
+job, is decided by :mod:`src.automation`, so a schedule changed on screen takes
+effect without restarting anything. The history there also shows what ran.
+"""
+
+import asyncio
+from datetime import timedelta
 
 from celery import shared_task
-from celery.schedules import crontab
 
 from src.config.settings import get_settings
-from src.crawler.engine import CrawlerEngine
-from src.database.connection import AsyncSessionLocal
-from src.database.models import Opportunity
-from src.deduplication.engine import DeduplicationEngine
-from src.email_verification.validator import EmailValidator
 from src.scheduler.celery_app import celery_app
-from src.utils.logging import get_logger
-
-logger = get_logger(__name__)
 
 
-class CrawlTasks:
-    """Crawl task collection."""
+def _alone(work):
+    """Run in a fresh event loop, and leave no connection tied to it behind.
 
-    @staticmethod
-    @shared_task(bind=True, max_retries=3)
-    def daily_crawl(self):
-        """Run daily crawl for all sources."""
-        logger.info("Starting daily crawl")
-        import asyncio
+    A pooled connection belongs to the loop that opened it. The next task in this
+    process has another loop, and would fail on a connection kept from this one.
+    """
+    from src.database.connection import engine
 
-        async def _run():
-            engine = CrawlerEngine()
-            return await engine.run_full_crawl()
+    async def run():
+        try:
+            return await work()
+        finally:
+            await engine.dispose()
 
-        return asyncio.run(_run())
-
-    @staticmethod
-    @shared_task(bind=True, max_retries=3)
-    def weekly_deep_crawl(self):
-        """Run weekly deep crawl."""
-        logger.info("Starting weekly deep crawl")
-        import asyncio
-
-        async def _run():
-            engine = CrawlerEngine()
-            return await engine.crawl_opportunities(
-                sectors=["ai", "drone", "robotics", "aerospace", "defence"],
-                countries=["india", "usa", "uk", "israel", "singapore"],
-            )
-
-        return asyncio.run(_run())
-
-    @staticmethod
-    @shared_task
-    def verify_emails_batch():
-        """Verify pending emails in batch."""
-        logger.info("Starting email verification batch")
-        import asyncio
-
-        async def _run():
-            async with AsyncSessionLocal() as db:
-                from sqlalchemy import select
-
-                from src.database.models import Contact
-
-                result = await db.execute(
-                    select(Contact)
-                    .where(Contact.email_status.in_(["unverified", "unknown"]))
-                    .limit(100)
-                )
-                contacts = result.scalars().all()
-                validator = EmailValidator()
-                emails = [c.email for c in contacts if c.email]
-                # Awaited, not batch_verify(): this task already runs inside an
-                # event loop and asyncio.run() cannot nest.
-                results = await validator.batch_verify_async(emails)
-                for contact, verification in zip(contacts, results, strict=True):
-                    contact.email_status = verification.status
-                    contact.email_verified_at = datetime.utcnow()
-                await db.commit()
-                return {"verified": len(contacts)}
-
-        return asyncio.run(_run())
-
-    @staticmethod
-    @shared_task
-    def deduplicate_records():
-        """Run deduplication on all entities."""
-        logger.info("Starting deduplication")
-        import asyncio
-
-        async def _run():
-            engine = DeduplicationEngine()
-            return await engine.deduplicate_all()
-
-        return asyncio.run(_run())
-
-    @staticmethod
-    @shared_task
-    def generate_rankings():
-        """Generate AI rankings for all opportunities."""
-        logger.info("Generating rankings")
-        import asyncio
-
-        async def _run():
-            from sqlalchemy import select
-
-            from src.ai_engine.ranker import OpportunityRanker, StartupProfile
-            from src.database.connection import AsyncSessionLocal
-
-            async with AsyncSessionLocal() as db:
-                result = await db.execute(select(Opportunity))
-                opportunities = result.scalars().all()
-                profile = StartupProfile(
-                    name="Example DeepTech Startup",
-                    sectors=["drone", "ai", "robotics"],
-                    stage="seed",
-                    trl_level="5",
-                    technology_description="Autonomous drone swarm for industrial inspection",
-                    location="india",
-                    funding_needed=500000,
-                )
-                ranker = OpportunityRanker()
-                scored = ranker.rank_opportunities(
-                    [
-                        {
-                            "id": o.id,
-                            "name": o.name,
-                            "opportunity_type": o.opportunity_type,
-                            "sectors": o.sectors,
-                            "country": o.country,
-                            "description": o.description,
-                            "funding_amount": o.funding_amount,
-                            "funding_max": o.funding_max,
-                            "application_closes": o.application_closes,
-                            "is_rolling": o.is_rolling,
-                            "investment_stage": o.investment_stage,
-                            "trl_level": o.trl_level,
-                        }
-                        for o in opportunities
-                    ],
-                    profile,
-                )
-                for item in scored:
-                    for opp in opportunities:
-                        if opp.id == item["id"]:
-                            opp.opportunity_score = item["opportunity_score"]
-                            opp.priority = item["priority"]
-                            break
-                await db.commit()
-                return {"ranked": len(scored)}
-
-        return asyncio.run(_run())
+    return asyncio.run(run())
 
 
-class GrantTasks:
-    """Grant discovery and deadline tracking."""
+@shared_task(ignore_result=True)
+def automation_tick():
+    """Queue the jobs that are due."""
+    from src.automation.service import tick
+    from src.database.connection import AsyncSessionLocal
 
-    @staticmethod
-    @shared_task(bind=True, max_retries=2)
-    def discover_grants(self, countries: list[str] | None = None):
-        """Crawl public funding portals and record what was found.
-
-        Runs weekly rather than daily: government portals publish on a slow
-        cycle, and crawling them nightly is impolite for no benefit.
-        """
-        logger.info("Starting grant discovery", countries=countries)
-        import asyncio
-
-        async def _run():
-            from src.grants import CrawlBudget, GrantDiscoveryService, RobotsCache
-            from src.utils.http import AsyncHTTPClient
-
-            settings = get_settings()
-
-            class _Fetcher:
-                async def fetch(self, url: str):
-                    async with AsyncHTTPClient(rate_limit=0.5) as client:
-                        html = await client.get_text(url)
-                        return (html, html) if html else None
-
-            async def _fetch_text(url: str) -> str:
-                async with AsyncHTTPClient(rate_limit=0.5) as client:
-                    return await client.get_text(url)
-
-            service = GrantDiscoveryService(
-                _Fetcher(),
-                robots=RobotsCache(user_agent=settings.user_agent, fetch_text=_fetch_text),
-                budget=CrawlBudget(min_interval_seconds=settings.crawl_delay),
-                respect_robots=settings.robotstxt_obey,
-            )
-            result = await service.discover(countries=countries)
-
-            return {
-                "grants": len(result.grants),
-                "pages_fetched": result.pages_fetched,
-                "robots_blocked": result.robots_blocked,
-                "needing_review": len(result.needing_review),
-                "errors": len(result.errors),
-            }
-
-        return asyncio.run(_run())
-
-    @staticmethod
-    @shared_task
-    def grant_deadline_report(trl_level: int | None = None):
-        """Report grants closing soon, ordered by what needs attention first.
-
-        Deliberately a report rather than an automated application: a grant
-        application is a multi-week commitment and nothing here should start one
-        without a person deciding to.
-        """
-        logger.info("Building grant deadline report")
-        import asyncio
-
-        async def _run():
-            from sqlalchemy import select
-
-            from src.grants import CompanyEligibility, Urgency, rank_grants
-            from src.grants.extraction import ExtractedGrant
-
-            async with AsyncSessionLocal() as db:
-                result = await db.execute(select(Opportunity).where(Opportunity.is_active))
-                opportunities = result.scalars().all()
-
-            grants = [
-                ExtractedGrant(
-                    name=o.name,
-                    source_url=o.website or "",
-                    country=o.country,
-                    funding_min=None,
-                    funding_max=None,
-                    deadline=o.application_closes,
-                    is_rolling=bool(o.is_rolling),
-                    sectors=tuple(o.sectors or ()),
-                )
-                for o in opportunities
-            ]
-
-            company = CompanyEligibility(
-                country="india",
-                sectors=("drone", "ai", "robotics", "aerospace"),
-                trl_level=trl_level,
-            )
-            ranked = rank_grants(grants, company)
-
-            urgent = [r for r in ranked if r.urgency in (Urgency.CRITICAL, Urgency.URGENT)]
-            return {
-                "assessed": len(ranked),
-                "urgent": len(urgent),
-                "names": [r.grant.name for r in urgent[:20]],
-            }
-
-        return asyncio.run(_run())
+    ids = _alone(lambda: tick(AsyncSessionLocal, get_settings()))
+    for run_id in ids:
+        run_automation.apply_async((run_id,), retry=False)
+    return ids
 
 
-class OutreachTasks:
-    """Outreach dispatch."""
+# No Celery retries: the run's own record decides whether and when to try again.
+@shared_task(max_retries=0, ignore_result=True)
+def run_automation(run_id: int):
+    from src.automation.service import execute
+    from src.database.connection import AsyncSessionLocal
 
-    @staticmethod
-    @shared_task(bind=True, max_retries=0)
-    def dispatch_reserved_sends(self, limit: int = 25):
-        """Deliver sends that a human has already approved and reserved.
-
-        ``max_retries=0`` is deliberate. Celery retrying this task would re-enter
-        dispatch for rows whose outcome is unknown, which is exactly how a
-        duplicate reaches an investor. Failures are recorded on the ledger and
-        resolved there, not by retrying.
-
-        Does nothing unless Gmail is configured, so an unconfigured deployment
-        cannot send.
-        """
-        logger.info("Starting outreach dispatch", limit=limit)
-        import asyncio
-
-        async def _run():
-            from src.integrations.gmail import (
-                GmailAuthError,
-                GmailClient,
-                GmailCredentials,
-                OutreachDispatcher,
-            )
-            from src.sales.outreach import sync_sent
-
-            try:
-                credentials = GmailCredentials.from_settings()
-            except GmailAuthError as exc:
-                logger.warning("Gmail not configured; dispatch skipped", reason=str(exc))
-                return {"skipped": True, "reason": str(exc)}
-
-            client = GmailClient(credentials)
-
-            async with AsyncSessionLocal() as db:
-                dispatcher = OutreachDispatcher(db, client)
-                report = await dispatcher.run(limit=limit)
-                await sync_sent(db)
-                await db.commit()
-
-            return {
-                "sent": report.sent,
-                "failed": report.failed,
-                # Each ambiguous row needs a human to confirm whether it
-                # arrived. Surfaced here so monitoring can alert on it.
-                "ambiguous": [o.ledger_id for o in report.ambiguous],
-            }
-
-        return asyncio.run(_run())
-
-    @staticmethod
-    @shared_task
-    def remind_task_deadlines():
-        """Notify people whose tasks are due soon or overdue."""
-        import asyncio
-
-        async def _run():
-            from src.core.work import sweep_deadlines
-
-            async with AsyncSessionLocal() as db:
-                counts = await sweep_deadlines(db)
-                await db.commit()
-            return counts
-
-        return asyncio.run(_run())
+    return _alone(lambda: execute(AsyncSessionLocal, get_settings(), run_id))
 
 
-# Celery Beat schedule
-# NOTE: @shared_task registers tasks under "<module>.<function_name>",
-# ignoring the wrapping `crawl_tasks` class used purely for namespacing here.
-# The task names below match what Celery actually registers (verified via
-# `celery_app.tasks.keys()`) -- the previous "...tasks.crawl_tasks.<name>"
-# form does not match any registered task and would fail at runtime with
-# "Received unregistered task" for every scheduled job.
 celery_app.conf.beat_schedule = {
-    "daily-crawl": {
-        "task": "src.scheduler.tasks.daily_crawl",
-        "schedule": crontab(hour=2, minute=0),
-    },
-    "weekly-deep-crawl": {
-        "task": "src.scheduler.tasks.weekly_deep_crawl",
-        "schedule": crontab(day_of_week=0, hour=3, minute=0),
-    },
-    "email-verification": {
-        "task": "src.scheduler.tasks.verify_emails_batch",
-        "schedule": crontab(hour=4, minute=0),
-    },
-    "deduplication": {
-        "task": "src.scheduler.tasks.deduplicate_records",
-        "schedule": crontab(day_of_week=1, hour=5, minute=0),
-    },
-    "ranking": {
-        "task": "src.scheduler.tasks.generate_rankings",
-        "schedule": crontab(hour=6, minute=0),
-    },
-    # Weekly, not daily: government portals publish on a slow cycle and
-    # crawling them nightly is impolite for no benefit.
-    "grant-discovery": {
-        "task": "src.scheduler.tasks.discover_grants",
-        "schedule": crontab(day_of_week=2, hour=3, minute=30),
-    },
-    "grant-deadline-report": {
-        "task": "src.scheduler.tasks.grant_deadline_report",
-        "schedule": crontab(hour=7, minute=0),
-    },
-    # Every 15 minutes during working hours only. Outreach that arrives at
-    # 03:00 reads as automated, which is the opposite of the intent.
-    "task-deadlines": {
-        "task": "src.scheduler.tasks.remind_task_deadlines",
-        "schedule": crontab(minute=10),
-    },
-    "outreach-dispatch": {
-        "task": "src.scheduler.tasks.dispatch_reserved_sends",
-        "schedule": crontab(minute="*/15", hour="9-18", day_of_week="1-5"),
+    "automation-tick": {
+        "task": "src.scheduler.tasks.automation_tick",
+        "schedule": timedelta(minutes=1),
+        # A backlog of ticks is worth no more than one.
+        "options": {"expires": 55},
     },
 }
+celery_app.conf.task_time_limit = 3900

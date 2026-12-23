@@ -54,6 +54,7 @@ jobs:
           black --check src tests
           isort --check-only src tests
           ruff check src tests
+          PYTHONPATH=. python scripts/generate_reference.py --check
 
       # mypy is advisory, not blocking. The repository has never passed it:
       # `mypy src` reports 271 errors under the strict settings in
@@ -71,6 +72,24 @@ jobs:
       - name: Type check (advisory)
         continue-on-error: true
         run: mypy src
+
+      # Runs the chain on scratch databases it creates and drops: empty, built by
+      # the old create_all startup, started by several processes, and reversed.
+      - name: Verify migrations
+        env:
+          VERIFY_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/deeptech_outreach_test
+          PYTHONPATH: .
+        run: python scripts/verify_migrations.py
+
+      # An advisory that cannot be fixed yet is ignored by name here, with the
+      # reason, so any new one still fails the build.
+      - name: Security checks
+        run: |
+          pip install --upgrade setuptools
+          pip install pip-audit bandit
+          bandit -q -r src -lll
+          # Pillow ImageMath crash, no fixed release yet. Nothing here uses ImageMath.
+          pip-audit --skip-editable --ignore-vuln CVE-2026-137940
 
       - name: Run tests
         env:

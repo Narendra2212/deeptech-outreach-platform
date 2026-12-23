@@ -94,6 +94,7 @@ class OpenAIModel:
         self._client = AsyncOpenAI(api_key=key, timeout=timeout)
         self.model = model or settings.openai_model
         self.temperature = temperature
+        self.last_usage: dict[str, int] | None = None
         self.max_output_tokens = max_output_tokens
 
     async def complete(self, prompt: str, *, system: str | None = None) -> str:
@@ -120,6 +121,10 @@ class OpenAIModel:
             logger.error("OpenAI call failed", model=self.model, error=str(exc))
             raise ModelCallError(f"OpenAI request failed: {exc}") from exc
 
+        usage = getattr(response, "usage", None)
+        self.last_usage = (
+            {"in": usage.prompt_tokens, "out": usage.completion_tokens} if usage else None
+        )
         if not response.choices:
             raise ModelCallError("OpenAI returned no choices")
 

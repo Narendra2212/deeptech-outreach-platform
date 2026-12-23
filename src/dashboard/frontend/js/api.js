@@ -19,7 +19,22 @@ export function setApiKey(key) {
   sessionStorage.setItem(KEY_STORAGE, key ?? '');
 }
 
+const TOKEN_STORAGE = 'aerora.token';
+
+/** A signed-in person's session. Kept until the tab closes, like the key. */
+export function setToken(token) {
+  sessionStorage.setItem(TOKEN_STORAGE, token);
+}
+
+let signedInAs = null;
+
+/** Told by the shell who is signed in, so nobody is asked to type their name. */
+export function setSignedInAs(name) {
+  signedInAs = name;
+}
+
 export function clearApiKey() {
+  sessionStorage.removeItem(TOKEN_STORAGE);
   sessionStorage.removeItem(KEY_STORAGE);
   sessionStorage.removeItem(OPERATOR_STORAGE);
 }
@@ -28,11 +43,11 @@ const OPERATOR_STORAGE = 'aerora.operator';
 
 /** Who is making a change, recorded against approvals and credential writes.
  *
- * Asked once per session and reused. This is attribution, not authentication:
- * the API trusts whatever is sent, because there is a single shared API key and
- * no user accounts. It makes an audit trail readable, and nothing more.
+ * For a signed-in person this is their account, and the server uses that whatever
+ * is sent. With the shared key it is asked once per session and is only a claim.
  */
 export function operator() {
+  if (signedInAs) return signedInAs;
   let who = sessionStorage.getItem(OPERATOR_STORAGE);
   if (!who) {
     who =
@@ -51,7 +66,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path, { method = 'GET', body, query } = {}) {
+async function request(path, { method = 'GET', body, query, blob, file } = {}) {
   const url = new URL(path, window.location.origin);
   if (query) {
     for (const [k, v] of Object.entries(query)) {
@@ -61,16 +76,20 @@ async function request(path, { method = 'GET', body, query } = {}) {
 
   const headers = { Accept: 'application/json' };
   const apiKey = getApiKey();
-  if (apiKey) headers['X-API-Key'] = apiKey;
+  const token = sessionStorage.getItem(TOKEN_STORAGE);
+  if (token) headers.Authorization = `Bearer ${token}`;
+  else if (apiKey) headers['X-API-Key'] = apiKey;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (file) headers['Content-Type'] = 'application/octet-stream';
 
   const response = await fetch(url, {
     method,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: file ?? (body === undefined ? undefined : JSON.stringify(body)),
   });
 
   if (response.status === 204) return null;
+  if (response.ok && blob) return response.blob();
 
   let payload = null;
   const text = await response.text();
@@ -83,9 +102,11 @@ async function request(path, { method = 'GET', body, query } = {}) {
   }
 
   if (!response.ok) {
-    const detail =
-      payload?.detail ??
-      (Array.isArray(payload) ? payload.map((e) => e.msg).join('; ') : null);
+    const raw = payload?.detail ?? payload;
+    // Validation errors arrive as a list, one entry per field.
+    const detail = Array.isArray(raw)
+      ? raw.map((e) => `${(e.loc ?? []).slice(1).join(' ')}: ${e.msg}`).join('; ')
+      : raw;
     throw new ApiError(
       response.status,
       typeof detail === 'string' ? detail : JSON.stringify(detail ?? {}),
@@ -99,6 +120,9 @@ export const api = {
   get: (path, query) => request(path, { query }),
   post: (path, body, query) => request(path, { method: 'POST', body, query }),
   put: (path, body) => request(path, { method: 'PUT', body }),
+  patch: (path, body) => request(path, { method: 'PATCH', body }),
+  file: (path, method) => request(path, { blob: true, method }),
+  upload: (path, file, query) => request(path, { method: 'POST', file, query }),
   del: (path, query) => request(path, { method: 'DELETE', query }),
 };
 

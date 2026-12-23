@@ -1,219 +1,96 @@
-/* Agents: run CFO skills and review what they produced. */
+/* AI agents: what each may do, running one, and reading what came of it. */
 
-import { api, dateTime, escapeHtml, operator, statusPill } from '../api.js';
-import { featureNote, featureReady, toast } from '../app.js';
+import { api, dateTime } from '../api.js';
+import { toast } from '../app.js';
+import { ask, button, can, facts, html, panel, pill, reload, show, subtabs, table, words } from '../ui.js';
+import { renderFinanceSkills } from './finance_skills.js';
 
-export async function renderAgents(host) {
-  const [runs, skills] = await Promise.all([
-    api.get('/api/agents/runs', { limit: 30 }),
-    api.get('/api/agents/cfo/skills').catch(() => ({ items: [] })),
-  ]);
+const A = '/api/agents';
+const TABS = ['agents', 'runs', 'to_review', 'finance_skills'];
 
-  const ready = featureReady('agents');
-
-  host.innerHTML = `
-    <h1>Agents</h1>
-    <p class="muted">
-      Agents draft prose from figures the platform computed. They never
-      calculate a financial value themselves.
-    </p>
-
-    ${
-      ready
-        ? ''
-        : `<div class="banner warn">
-             <strong>No language model configured.</strong>
-             <div>${escapeHtml(featureNote('agents'))}</div>
-             <div>Add the key in <a href="#/settings">Settings</a>.</div>
-           </div>`
-    }
-
-    <div class="panel">
-      <div class="panel-head"><h2 style="margin:0">Run a CFO skill</h2></div>
-      <form id="run-form">
-        <div class="field">
-          <label for="run-request">Request</label>
-          <input id="run-request" ${ready ? '' : 'disabled'}
-                 placeholder="What is our cash position?" required />
-        </div>
-        <div class="row">
-          <div class="field" style="flex:1 1 240px">
-            <label for="run-skill">Skill (optional)</label>
-            <select id="run-skill" ${ready ? '' : 'disabled'}>
-              <option value="">Select automatically from the request</option>
-              ${(skills.items ?? [])
-                .map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`)
-                .join('')}
-            </select>
-          </div>
-          <div class="field" style="flex:1 1 180px">
-            <label for="run-cash">Opening cash</label>
-            <input id="run-cash" ${ready ? '' : 'disabled'} inputmode="decimal"
-                   value="${escapeHtml(sessionStorage.getItem('aerora.openingCash') ?? '')}"
-                   placeholder="20000000" required />
-          </div>
-          <div class="field" style="flex:0 0 auto">
-            <label for="run-external">
-              <input type="checkbox" id="run-external" style="width:auto"
-                     ${ready ? '' : 'disabled'} />
-              Approved actuals only
-            </label>
-          </div>
-          <button type="submit" class="primary" ${ready ? '' : 'disabled'}>Run</button>
-        </div>
-      </form>
-      <p class="hint">
-        "Approved actuals only" is required for anything going to an investor
-        or the board. Without it the run may quote provisional figures and the
-        output is marked unpublishable.
-      </p>
-    </div>
-
-    ${runsPanel(runs)}
-  `;
-
-  wire(host);
+export async function renderAgents(host, [tab = 'agents', id] = []) {
+  const nav = html`<h1>AI agents</h1>${subtabs('agents', TABS, tab)}`;
+  if (tab === 'finance_skills') await renderFinanceSkills(host, nav.toString());
+  else if (tab === 'runs' && Number(id)) await renderRun(host, nav, id);
+  else if (tab === 'runs') await renderRuns(host, nav, id ? { agent: id } : {});
+  else if (tab === 'to_review') await renderRuns(host, nav, { to_review: true });
+  else await renderList(host, nav);
 }
 
-function runsPanel(runs) {
-  const items = runs.items ?? [];
-  if (!items.length) {
-    return `<div class="panel"><h2 style="margin-top:0">Runs</h2>
-      <p class="empty">No agent runs recorded yet.</p></div>`;
-  }
-
-  const rows = items
-    .map(
-      (run) => `
-      <tr>
-        <td class="mono">${escapeHtml(dateTime(run.created_at))}</td>
-        <td>${escapeHtml(run.skill_name)}</td>
-        <td>${statusPill(run.review_status)}</td>
-        <td>${
-          run.is_publishable
-            ? '<span class="pill ok">publishable</span>'
-            : '<span class="pill neutral">not publishable</span>'
-        }</td>
-        <td>
-          <div class="inline-actions">
-            <button class="link small view-run" data-id="${run.id}">View</button>
-            ${
-              run.review_status === 'draft'
-                ? `<button class="small primary approve-run" data-id="${run.id}">Approve</button>
-                   <button class="small reject-run" data-id="${run.id}">Reject</button>`
-                : ''
-            }
-          </div>
-        </td>
-      </tr>
-      <tr id="run-detail-${run.id}" hidden>
-        <td colspan="5">
-          ${
-            (run.warnings ?? []).length
-              ? `<div class="banner warn">${(run.warnings ?? [])
-                  .map((w) => escapeHtml(w))
-                  .join('<br />')}</div>`
-              : ''
-          }
-          <p class="muted" style="font-size:13px">
-            Figures as of ${escapeHtml(run.figures_month ?? '—')}
-            (${escapeHtml(run.figures_basis ?? '—')},
-            ${run.figures_approved ? 'approved' : 'unapproved'}):
-            <span class="mono">${escapeHtml(
-              JSON.stringify(run.figures_used ?? {}),
-            )}</span>
-          </p>
-          <pre class="output">${escapeHtml(run.output ?? '')}</pre>
-        </td>
-      </tr>`,
-    )
-    .join('');
-
-  return `
-    <div class="panel">
-      <div class="panel-head">
-        <h2 style="margin:0">Runs</h2>
-        <span class="muted">${items.length} most recent</span>
-      </div>
-      <table>
-        <thead><tr><th>When</th><th>Skill</th><th>Review</th>
-                   <th>External use</th><th>Action</th></tr></thead>
-        <tbody>${rows}</tbody>
-      </table>
-      <p class="hint">
-        Approving a run reviews the write-up, not the figures it quoted. A run
-        citing provisional numbers stays unpublishable however often it is
-        approved.
-      </p>
-    </div>`;
-}
-
-function wire(host) {
-  const form = host.querySelector('#run-form');
-  form?.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    const cash = host.querySelector('#run-cash').value.trim();
-    sessionStorage.setItem('aerora.openingCash', cash);
-
-    const button = form.querySelector('button[type=submit]');
-    button.disabled = true;
-    button.textContent = 'Running…';
-
-    try {
-      const run = await api.post('/api/agents/cfo/run', {
-        request: host.querySelector('#run-request').value.trim(),
-        actor: operator(),
-        opening_cash: cash,
-        skill: host.querySelector('#run-skill').value || null,
-        for_external_use: host.querySelector('#run-external').checked,
-      });
-      toast(`Ran ${run.skill_name}. Saved as a draft pending review.`);
-      renderAgents(host);
-    } catch (error) {
-      toast(error.message, 'bad');
-      button.disabled = false;
-      button.textContent = 'Run';
-    }
+async function renderList(host, nav) {
+  const { items, model_ready: model } = await api.get(`${A}/registry`);
+  show(host, html`${nav}
+    <p class="muted">An agent works with your permissions and only with the tools listed beside it.
+      None of them sends anything: messages are saved as drafts, and need approval like any other.</p>
+    ${model ? '' : html`<div class="banner warn">No language model is set up, so agents that write use the platform's own text.
+      ${can('settings.write') ? html`<a href="#/settings">Open Settings</a>` : ''}</div>`}
+    ${[...new Set(items.map((a) => a.group))].map((group) => panel(group, table([
+      ['Agent', (a) => html`<strong>${a.title}</strong><div class="muted">${a.what}</div>`],
+      ['May', (a) => html`<details><summary>${`${a.tools.length} ${a.tools.length === 1 ? 'tool' : 'tools'}`}${a.tools.some((t) => t.writes) ? ', can save' : ', reads only'}</summary>
+        <ul class="plain">${a.tools.map((t) => html`<li>${t.what}</li>`)}</ul>
+        <div class="muted">Stops after ${String(a.seconds)} seconds${a.uses_model ? '. May use the language model' : ''}</div></details>`],
+      ['', (a) => html`<div class="inline-actions">${a.can_run ? button('run', 'Run', { id: a.key }, 'small primary') : ''}
+        <a href="#/agents/runs/${a.key}">Runs</a></div>`],
+    ], items.filter((a) => a.group === group))))}`, {
+    run: async ({ id }) => run(items.find((a) => a.key === id)),
   });
+}
 
-  for (const button of host.querySelectorAll('.view-run')) {
-    button.addEventListener('click', () => {
-      const row = host.querySelector(`#run-detail-${button.dataset.id}`);
-      if (row) row.hidden = !row.hidden;
-    });
-  }
+/** Ask what the agent should work on, with the real records to choose from. */
+async function run(agent) {
+  const fields = await Promise.all(agent.inputs.map(async (f) => {
+    if (!f.pick) return { name: f.name, label: f.label, options: f.options.map((o) => [o, words(String(o))]), required: true, value: f.default, whole: typeof f.options[0] === 'number' };
+    const { items } = await api.get(`${A}/choices/${f.pick}`);
+    return { name: f.name, label: f.label, options: items.map((i) => [i.id, i.label]), required: true, whole: true,
+      hint: items.length ? '' : 'There are none yet. Add one first.' };
+  }));
+  const start = async (inputs) => {
+    const done = await api.post(`${A}/registry/${agent.key}/run`, { inputs });
+    toast('Done');
+    window.location.hash = `#/agents/runs/${done.id}`;
+  };
+  if (fields.length) ask(agent.title, fields, start, 'Run');
+  else await start({});
+}
 
-  for (const button of host.querySelectorAll('.approve-run')) {
-    button.addEventListener('click', async () => {
-      try {
-        await api.post(`/api/agents/runs/${button.dataset.id}/approve`, {
-          actor: operator(),
-        });
-        toast('Run approved.');
-        renderAgents(host);
-      } catch (error) {
-        toast(error.message, 'bad');
-      }
-    });
-  }
+async function renderRuns(host, nav, query) {
+  const { items, total } = await api.get(`${A}/history`, { limit: 100, ...query });
+  show(host, html`${nav}${panel(query.to_review ? 'Waiting to be read' : `Runs (${total})`, table([
+    ['Agent', (r) => html`<a href="#/agents/runs/${String(r.id)}">${r.title}</a>`],
+    ['When', (r) => `${dateTime(r.created_at)} UTC`], ['By', (r) => r.actor],
+    ['Result', (r) => html`${pill(r.state)} ${r.needs_review ? pill('to review') : ''}<div class="muted">${r.error ?? r.result?.summary}</div>`],
+  ], items, 'Nothing yet.'))}`);
+}
 
-  for (const button of host.querySelectorAll('.reject-run')) {
-    button.addEventListener('click', async () => {
-      const reason = window.prompt('Why is this run being rejected?');
-      if (!reason || !reason.trim()) {
-        toast('A reason is required to reject a run.', 'bad');
-        return;
-      }
-      try {
-        await api.post(`/api/agents/runs/${button.dataset.id}/reject`, {
-          actor: operator(),
-          reason,
-        });
-        toast('Run rejected.');
-        renderAgents(host);
-      } catch (error) {
-        toast(error.message, 'bad');
-      }
+/** A page or a screen that a line rests on. */
+const source = (url) => (url?.startsWith('#/') ? html`<a href="${url}">open</a>`
+  : /^https?:\/\//.test(url ?? '') ? html`<a href="${url}" target="_blank" rel="noopener noreferrer">source</a>` : '');
+
+async function renderRun(host, nav, id) {
+  const r = await api.get(`${A}/history/${id}`);
+  const found = r.result ?? { lines: [], warnings: [] };
+  const review = (approve) => ask(approve ? 'May be used' : 'Not to be used',
+    [{ name: 'note', label: 'What did you check?', type: 'textarea', required: true }],
+    async (v) => {
+      await api.post(`${A}/history/${id}/review`, { approve, ...v });
+      reload();
     });
-  }
+  show(host, html`${nav}${panel(r.title, html`
+    <p>${pill(r.state)} ${r.review_status !== 'draft' ? pill(r.review_status) : ''} ${r.error ?? found.summary}</p>
+    ${found.warnings.length ? html`<div class="banner warn">${found.warnings.map((w) => html`<div>${w}</div>`)}</div>` : ''}
+    ${found.text ? html`<h3>${found.subject ?? 'Text'}</h3><pre class="output">${found.text}</pre>
+      <p class="muted">Written by ${found.written_by === 'template' ? "the platform's own text" : found.written_by}.
+        ${found.message_id ? html`Saved as a draft: <a href="#/${r.area}/messages">open the messages</a>.` : ''}</p>` : ''}
+    ${r.needs_review && can('agents.approve') ? html`<div class="inline-actions">${button('yes', 'May be used', {}, 'primary')}${button('no', 'Not to be used')}</div>` : ''}
+    ${found.lines.length ? table([
+      ['Found', (l) => html`<span class="wrap">${l.text}</span>`],
+      ['Checked', (l) => (l.checked === true ? pill('verified') : l.checked === false ? pill('unverified') : '')],
+      ['', (l) => source(l.source)],
+    ], found.lines) : ''}`)}
+    ${panel('How it ran', facts([
+      ['Asked by', r.actor], ['When', `${dateTime(r.created_at)} UTC`], ['Took', r.seconds !== null && `${r.seconds} s`],
+      ['Attempts', String(r.attempts)], ['Tools used', (r.tools_used ?? []).map((t) => words(t)).join(', ')],
+      ['Language model', r.model ?? 'none'], ['Tokens', r.tokens_in ? `${r.tokens_in} in, ${r.tokens_out} out` : null],
+      ['Cost', r.cost ?? (r.tokens_in ? 'unknown: OPENAI_PRICE_IN and OPENAI_PRICE_OUT are not set' : null)],
+    ]))}`, { yes: () => review(true), no: () => review(false) });
 }

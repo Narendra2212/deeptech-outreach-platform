@@ -3,8 +3,16 @@
 # Registers every domain's tables on Base.metadata. Any import of
 # ``src.database`` therefore sees the whole schema, which create_all, Alembic
 # and foreign keys between domains all depend on.
-import src.core.models  # noqa: F401, E402, I001
+import src.automation.models  # noqa: F401, E402, I001
+import src.company.models  # noqa: F401, E402
+import src.compliance.models  # noqa: F401, E402
+import src.core.models  # noqa: F401, E402
+import src.crm.models  # noqa: F401, E402
 import src.erp.models  # noqa: F401, E402
+import src.grants.models  # noqa: F401, E402
+import src.investors.models  # noqa: F401, E402
+import src.outreach.models  # noqa: F401, E402
+import src.reports.models  # noqa: F401, E402
 import src.sales.models  # noqa: F401, E402
 from src.database.connection import AsyncSessionLocal, engine, get_db
 from src.database.models import Base

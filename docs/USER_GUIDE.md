@@ -1,0 +1,162 @@
+# User guide
+
+Sign in at `/ui` with your email and password. The menu shows what your role
+covers. Search at the top finds companies, people, documents and orders.
+
+**Executive overview** shows the company's figures. Click one to see the records.
+
+**Tasks and follow-ups** starts with *My next actions*: what is late first, then by
+date. Below are approvals waiting for you, tasks and notifications. A task
+with a *Done when* line needs evidence to complete. You cannot approve your own request.
+
+## Weekly report
+
+Every Monday morning a report for the week before is prepared from the records:
+decisions needed, fundraising, grants, sales, cash and runway, purchasing, stock
+shortages, projects, engineering, production, customer issues, workload and
+compliance. You see the parts your role covers, and red marks what needs attention.
+
+- Activity is for the week, Monday to Sunday. Balances and open work are as of the
+  time shown at the top. *was* gives the figure in the report of the week before.
+- **Missing** means a source did not answer or a record does not exist. It never means zero.
+- **Comment** on a part, or on the whole report. Everyone who can read it is told.
+- **Read the figures again** updates the report until it is reviewed. Comments stay,
+  marked as being about earlier figures.
+- A founder uses **Mark reviewed** and writes what was decided. The figures are
+  final from then on, but comments can still be added.
+
+Expected revenue is each opportunity's estimate times its probability, not income.
+Runway uses approved months only, and needs the opening cash to be set.
+
+## From lead to order
+
+1. **Accounts › Add account.** Give the source: a link or a note of how you know.
+2. **Add person.** Enter only an email you were given or found published, and the
+   basis for writing to them. Without a basis they cannot be emailed.
+3. **Add lead**, then **Rate** each criterion with what the rating rests on.
+   Qualifying needs a score of 50 with 60% of the criteria rated. Budget can be
+   rated only once a confirmed budget and its evidence are recorded.
+4. Move the lead to *engaged*, then **Convert to opportunity**.
+5. **New proposal or quotation**, add lines, **Request approval**. A manager
+   approves from their Tasks page, then you **Issue** it. Changing it afterwards needs
+   a new version.
+6. Record the customer's answer, then their purchase order. The amount must equal
+   the quotation.
+7. **Orders › Mark confirmed**, then **Send to ERPNext**. After the order is
+   submitted there, **Check stock** drafts a purchase request for what is missing.
+
+## Finding customers
+
+1. **Sales › Segments › Add ready-made segments**, or describe your own. **Find
+   companies** searches the next few combinations of term and place. Results
+   arrive as unverified leads with the page they came from.
+2. Open a company and choose **Read their website**. It lists published
+   addresses, tender pages and vendor registration pages.
+3. **Make a contact** from an address. Leave the name empty for a shared mailbox.
+4. **Confirm basis for all** once you are satisfied the addresses are published
+   for business enquiries. Only addresses found on the company's own site qualify.
+
+## Email campaigns
+
+1. **Campaigns › New campaign**, for customers or for investors. **Edit** the text.
+   `{{organisation}}` and the other listed fields are filled in for each person.
+2. **Add people.** Those who cannot be written to are listed with the reason.
+   **Suggest** proposes a sentence for `{{note}}` from your own records.
+3. **Request approval.** The approver sees every message to every person. Any
+   change afterwards needs a new approval.
+4. **Start.** Messages go out in working hours, within the daily limits. A reply,
+   bounce or opt-out stops the rest for that person. A positive reply becomes a task.
+5. If a message shows **Sending unclear**, look in Gmail's Sent folder and answer
+   **Did it go out?** It is never sent again by itself.
+
+**Do not contact** applies to every message, single ones included.
+
+## Raising money
+
+1. **Fundraising › Add round**, with your sectors, then **Mark active**.
+2. **Find investors**, import a CSV, or add them. **Read their website** collects
+   facts; mark each **Correct** or **Wrong**. Then **Score all**.
+3. Open an investor in the round. That page is the brief for a meeting: facts,
+   people, introductions, meetings, requests and what is missing.
+4. **Write** beside a person. An approver approves the text and either queues it
+   or puts it in Gmail drafts.
+5. **Schedule meeting**, then see *Meetings* below.
+6. **Add commitment**, and move it from interest to soft circle, committed in
+   writing, signed and money received, each with its evidence. Every step is shown
+   on its own. Only signed and received amounts count towards the round.
+
+**Data room.** An approver clears a file for investors. **Share files** makes a link
+for one named person, which a second person approves. The link is shown once.
+
+## Meetings
+
+A meeting's page has a preparation sheet: who, what is known, what to ask, what may
+be claimed. Two days before, it becomes a task. **Find free times** reads your
+calendar. **Put in my calendar** and **Invite people** happen only when you choose
+them. Afterwards, **Record outcome**; the next step becomes a task.
+
+## Directory
+
+Everyone on both sides. Give people and companies tags and fields of your own, save
+a search as a list, and export it. **Duplicates** lists records that look alike: say
+they are not the same, or have an approver merge them.
+
+## AI agents
+
+Choose one, **Run** it, and pick the record. The result shows what it found, where
+each line comes from and how it ran. Messages it writes are drafts: find them under
+the messages, and have them approved like any other. Check text under **To review**
+before you use it.
+
+## Grants
+
+1. **Found** lists programmes and whether we are eligible: *eligible*, *potentially*,
+   *needs checking*, *not enough information* or *not eligible*, with the reason for
+   each rule. **Read a page** adds one from pasted text. Confirm each rule against
+   the official page. The list is never complete.
+2. **Apply**, then **Show** how each condition is met, set the budget and write the
+   text. The page lists what is missing before approval.
+3. After approval, submit on the funder's portal yourself and **Record submission**
+   with the acknowledgement.
+4. After an award, add milestones, record money received, and charge each purchase
+   invoice to a budget category.
+
+## Writing to someone
+
+Open the account and choose **Write** beside the person. A manager approves the
+exact text and queues it. Four messages at most, at least four days apart.
+Record replies with **Log reply**; a refusal stops further messages. **Withdraw**
+gives up a message that has not gone out, so that you can write another.
+
+## Tenders
+
+Add the tender and each requirement, and match requirements to entries under
+**Capabilities**. The verdict stays undetermined until every mandatory one is
+matched to a verified capability. Submit the bid yourself on the buyer's portal,
+then record it.
+
+## Compliance
+
+The register holds what people and professionals decide. It gives no legal or tax
+advice and submits nothing.
+
+1. **Add common subjects** lists what to look into. Each starts *undetermined*,
+   with no rule and no date.
+2. Open one and use **Handoff pack** to ask your adviser. Enter the specific rule
+   and its official source, and the date you checked it, under **Edit**.
+3. **Assess** whether it applies and why. The reviewer confirms or returns it.
+   Reminders stop only when a professional agrees that it does not apply.
+4. **Add date**. The responsible person gets a task when it comes near, and
+   everyone who works on compliance is told if it passes.
+5. **Add evidence**, then **Hand over**. The reviewer answers with **Review**.
+   Adding papers or changing the date or the rule afterwards needs a new review.
+6. File it yourself with the authority. Attach the acknowledgement and
+   **Record submission**. If it repeats, the next date is worked out for you to confirm.
+
+If the professional has no account, a founder other than the person who prepared
+it can record their written opinion, with their name and membership number.
+
+## Operations
+
+Lists and reports from ERPNext. Open a draft, **Request approval to submit**, and
+**Submit** once someone else has approved it.

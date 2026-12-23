@@ -20,6 +20,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config.constants import (
+    COMMITTED_STAGES,
     TARGET_STAGE_ORDER,
     TERMINAL_TARGET_STAGES,
     CommitmentStatus,
@@ -54,9 +55,9 @@ class StageCount:
 class RoundProgress:
     """Where a round stands.
 
-    ``soft_committed`` and ``hard_committed`` are kept apart deliberately: a soft
-    circle is an indication, not money, and reporting the two as one number
-    overstates a round.
+    ``hard_committed`` is money under a signed agreement, received or not.
+    ``soft_committed`` is everything short of that. ``amounts`` gives each step on
+    its own, so interest is never reported as money.
     """
 
     round_id: int
@@ -67,7 +68,18 @@ class RoundProgress:
     active_targets: int
     passed: int
     committed: int
+    amount_requested: Decimal
+    amounts: dict[CommitmentStatus, Decimal]
     stage_counts: tuple[StageCount, ...]
+
+    @property
+    def received(self) -> Decimal:
+        return self.amounts[CommitmentStatus.WIRED]
+
+    @property
+    def promised(self) -> Decimal:
+        """Firm in writing or signed, and not yet in the bank."""
+        return self.amounts[CommitmentStatus.HARD] + self.amounts[CommitmentStatus.SIGNED]
 
     @property
     def hard_pct(self) -> Decimal | None:
@@ -198,19 +210,26 @@ class PipelineService:
         commitments_result = await self.session.execute(
             select(Commitment).where(Commitment.round_id == round_id)
         )
+        amounts = {s: Decimal(0) for s in CommitmentStatus if s != CommitmentStatus.WITHDRAWN}
         soft = Decimal(0)
         hard = Decimal(0)
         for commitment in commitments_result.scalars().all():
             if commitment.status == CommitmentStatus.WITHDRAWN:
                 continue
+            amounts[commitment.status] += commitment.amount
             if commitment.is_hard:
                 hard += commitment.amount
             else:
                 soft += commitment.amount
+        requested = await self.session.scalar(
+            select(func.sum(InvestorTarget.amount_requested)).where(
+                InvestorTarget.round_id == round_id, InvestorTarget.stage != TargetStage.PASSED
+            )
+        )
 
         total = sum(counts.values())
         passed = counts.get(TargetStage.PASSED, 0)
-        committed = counts.get(TargetStage.COMMITTED, 0)
+        committed = sum(counts.get(s, 0) for s in COMMITTED_STAGES)
 
         return RoundProgress(
             round_id=round_id,
@@ -221,6 +240,8 @@ class PipelineService:
             active_targets=total - passed - committed,
             passed=passed,
             committed=committed,
+            amount_requested=requested or Decimal(0),
+            amounts=amounts,
             stage_counts=tuple(
                 StageCount(stage=s, count=counts[s]) for s in sorted(counts, key=str)
             ),

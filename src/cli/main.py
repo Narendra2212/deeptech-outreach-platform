@@ -78,45 +78,33 @@ def crawl(
 def discover_grants(
     countries: list[str] | None = typer.Option(None, "--country", "-c"),
     max_pages: int = typer.Option(50, "--max-pages", help="Hard cap on pages fetched"),
-    ignore_robots: bool = typer.Option(
-        False, "--ignore-robots", help="Crawl despite robots.txt (not recommended)"
-    ),
 ):
     """Crawl public funding portals for grants.
 
-    Honours robots.txt by default. ``--ignore-robots`` exists because a portal
-    occasionally misconfigures it, but these are public institutions and being
-    blocked by one is a relationship problem as well as a technical one.
+    Always follows robots.txt: these are public institutions, and being blocked
+    by one is a relationship problem as well as a technical one.
     """
     configure_logging()
 
-    if ignore_robots:
-        console.print("[yellow]warning:[/yellow] ignoring robots.txt at your own risk")
-
     from src.config.settings import get_settings
     from src.grants import CrawlBudget, GrantDiscoveryService, RobotsCache
-    from src.utils.http import AsyncHTTPClient
+    from src.grants.programmes import PublicFetcher
 
     settings = get_settings()
-
-    class _Fetcher:
-        async def fetch(self, url: str):
-            async with AsyncHTTPClient(rate_limit=0.5) as client:
-                html = await client.get_text(url)
-                return (html, html) if html else None
+    fetcher = PublicFetcher()
 
     async def _fetch_text(url: str) -> str:
-        async with AsyncHTTPClient(rate_limit=0.5) as client:
-            return await client.get_text(url)
+        page = await fetcher.fetch(url)
+        return page[1] if page else ""
 
     async def _run():
         service = GrantDiscoveryService(
-            _Fetcher(),
+            fetcher,
             robots=RobotsCache(user_agent=settings.user_agent, fetch_text=_fetch_text),
             budget=CrawlBudget(
                 max_total_pages=max_pages, min_interval_seconds=settings.crawl_delay
             ),
-            respect_robots=not ignore_robots,
+            respect_robots=True,
         )
         return await service.discover(countries=countries)
 
@@ -488,13 +476,15 @@ def scheduler(
     from src.scheduler.tasks import celery_app
 
     if action == "schedule":
-        table = Table(title="Celery beat schedule")
-        table.add_column("Entry")
-        table.add_column("Task")
-        table.add_column("Registered", justify="center")
-        for name, config in sorted(celery_app.conf.beat_schedule.items()):
-            task = config["task"]
-            table.add_row(name, task, "yes" if task in celery_app.tasks else "[red]NO[/red]")
+        from src.automation.jobs import JOBS
+        from src.automation.schedule import in_words
+
+        table = Table(title="Built-in schedule, in the company's time zone")
+        table.add_column("Key")
+        table.add_column("Job")
+        table.add_column("When")
+        for job in JOBS.values():
+            table.add_row(job.key, job.title, in_words(job.schedule))
         console.print(table)
         return
 

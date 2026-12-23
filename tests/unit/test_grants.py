@@ -622,3 +622,7 @@ async def test_offsite_links_are_not_followed():
 
     assert result.grants == []
     assert "https://other.gov/g1" not in fetcher.requested
+
+
+def test_a_trl_range_that_repeats_the_word():
+    assert extract_trl_range("Open to projects at TRL 4 to TRL 7") == (4, 7)

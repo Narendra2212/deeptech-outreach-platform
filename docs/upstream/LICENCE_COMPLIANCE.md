@@ -1,13 +1,15 @@
 # Licence Compliance Report
 
 Aerora Dynamics Private Limited — DeepTech Outreach Platform
-Audit date: **2026-12-17**
+Audited 2026-12-17, checked against the code on **2026-12-23**. An engineering
+reading, not legal advice.
 
 This repository is MIT-licensed (`pyproject.toml`: `license = {text = "MIT"}`).
 
-## 1. Open action — vendored reference tree
+## 1. Closed action — vendored reference tree
 
-**Severity: high. Needs a decision before the next push.**
+**Resolved:** the directory was deleted and nothing from it was adopted. The
+finding is kept for the record.
 
 The working tree contains an untracked directory, `deeptech-outreach-platform-main/`,
 holding eight extracted third-party projects (~1.2 GB). It has no nested `.git`
@@ -34,10 +36,6 @@ Use Licence source into this MIT repository on the next commit.
 **Action taken:** the ignore rule was restored in commit `e33c92e`, with an
 inline comment explaining why. No files from this tree have been adopted.
 
-**Decision required from Aerora:** either delete the directory, or move it
-outside the repository. Nothing in it is referenced by the application. None of
-the three restricted projects should be adopted without legal review, and the
-directive's own Section 3 forbids it.
 
 ## 2. Adopted components
 
@@ -46,6 +44,9 @@ directive's own Section 3 forbids it.
 | `src/finance/metrics.py` | `ir-kit` @ `5f1c0b93`, `public/js/metrics.js` | MIT | Retain copyright and permission notice | **Met** |
 | `src/ai_engine/skills/fundraising/` | `fundraising-os` @ `5a17f8f0`, `skills/` | MIT | Retain copyright and permission notice | **Met** |
 | `src/ai_engine/skills/cfo/` | `crewm8-cfo-skills` @ `c814ff97`, `skills/` | MIT | Retain copyright and permission notice | **Met** |
+| `src/ai_engine/skills/investor_relations/` | `ir-kit` @ `5f1c0b93` | MIT | Retain copyright and permission notice | **Met** |
+| `src/ai_engine/skills/investor_research/`, `src/investors/research/`, `src/investors/enrichment/` | `vc-fundraising-skill` @ `04c37723` | MIT | Retain copyright and permission notice | **Met** |
+| `src/investors/pipeline.py`, `src/investors/scoring.py`, `src/outreach/sending.py`, tables in `src/database/models.py` | `outreachr` @ `203b66ad`, ported | Apache-2.0 | Include the licence, state changes, keep any `NOTICE` | **Met** since 2026-12-23, when its `NOTICE` was added to this repository; it had been left out. Origin and change to Python are in each header |
 
 MIT compliance for the two skill packs:
 
@@ -71,20 +72,14 @@ MIT does not require modification disclosure. It is recorded anyway, because the
 port changes numeric behaviour (binary float to decimal) and future maintainers
 need to know the Python results will not match upstream JavaScript bit-for-bit.
 
-## 3. Cloned but not adopted
+## 3. Dependencies used through an adapter
 
-Retained licence texts in `licenses/third_party/` for all seven checkouts. No
-obligations are currently triggered, because no code from these has shipped.
+`docling` (MIT) and `crawl4ai` (Apache-2.0) are called as packages. None of their
+source is here. Their licence texts are kept in `licenses/third_party/`. Crawl4AI also
+asks for a credit wherever it is distributed or used publicly; the root `NOTICE` has it.
 
-| Upstream | Licence | Obligations on adoption |
-|---|---|---|
-| `outreachr` | Apache-2.0 | Retain licence, state modifications, preserve `NOTICE` if present |
-| `crawl4ai` | Apache-2.0 | Same as above |
-| `vc-fundraising-skill` | MIT | Retain copyright and permission notice |
-| `docling` | MIT | Same as above; intended as a pinned dependency, so attribution flows through dependency metadata |
-
-Verified: no AGPL-licensed or commercially restricted component has been copied
-into the application.
+Verified: no AGPL-licensed, source-available or commercially restricted code has
+been copied into the application.
 
 ## 4. Data provenance
 
@@ -99,10 +94,16 @@ No upstream sample data has been imported. Specifically excluded:
 
 ## 5. Outstanding checks
 
-Deferred until the relevant component is actually adopted:
+- Licences of what Docling and Crawl4AI themselves depend on, before either is
+  installed in production.
 
-- Transitive dependency licence audit for Docling and Crawl4AI. Both pull large
-  dependency trees (Torch, Playwright) that need their own review. Blocked on
-  disk capacity; see `docs/IMPLEMENTATION_STATUS.md`.
-- Per-file header review of Outreachr before porting any of its TypeScript.
-- Enterprise-directory review for `activepieces` if it is ever reconsidered.
+## ERPNext, added 2026-12-22
+
+ERPNext is GPL-3.0. It runs unmodified from its published image as its own
+service with its own database, and the platform talks to it over its public REST
+API. No ERPNext code is copied, linked or imported, and `scripts/setup_erpnext.py`
+only calls that API. If ERPNext itself is ever modified or given to others, its
+licence terms apply to that copy. This is an engineering reading, not legal advice.
+
+Projects considered and not used are in
+[UPSTREAM_REUSE_MATRIX.md](../UPSTREAM_REUSE_MATRIX.md).

@@ -17,10 +17,21 @@ from src.config.settings import get_settings
 from src.core.middleware import install as install_guard
 from src.crm.manager import CRMManager
 from src.dashboard.backend.routers import (
+    agent_registry as agent_registry_router,
     agents as agents_router,
+    automations as automations_router,
+    campaigns as campaigns_router,
+    company as company_router,
+    compliance as compliance_router,
     core as core_router,
+    directory as directory_router,
+    erp as erp_router,
     finance as finance_router,
     fundraising as fundraising_router,
+    grants as grants_router,
+    meetings as meetings_router,
+    overview as overview_router,
+    reports as reports_router,
     sales as sales_router,
     settings as settings_router,
     skills as skills_router,
@@ -78,10 +89,22 @@ app.add_middleware(
 app.include_router(skills_router.router)
 app.include_router(finance_router.router)
 app.include_router(agents_router.router)
+app.include_router(agent_registry_router.router)
+app.include_router(directory_router.router)
 app.include_router(fundraising_router.router)
+app.include_router(fundraising_router.public_router)
+app.include_router(grants_router.router)
+app.include_router(company_router.router)
+app.include_router(campaigns_router.router)
 app.include_router(settings_router.router)
+app.include_router(meetings_router.router)
+app.include_router(automations_router.router)
 app.include_router(core_router.router)
 app.include_router(sales_router.router)
+app.include_router(erp_router.router)
+app.include_router(overview_router.router)
+app.include_router(compliance_router.router)
+app.include_router(reports_router.router)
 app.include_router(sales_router.public_router)
 
 # Everything except the interface's own files and /health needs a signed-in

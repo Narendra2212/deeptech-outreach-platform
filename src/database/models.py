@@ -48,6 +48,8 @@ from src.config.constants import (
     TRLLevel,
 )
 from src.database.connection import Base
+from src.database.types import str_enum
+from src.sales.enums import Confidence, LawfulBasis
 
 
 class TimestampMixin:
@@ -813,6 +815,27 @@ class AgentRun(Base):
 
     warnings: Mapped[dict | None] = mapped_column(JSON, default=dict)
 
+    #: Whose records it handled. Empty for the finance skills, which predate this.
+    area: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    state: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="succeeded", server_default="succeeded"
+    )
+    inputs: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    tools_used: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    seconds: Mapped[Decimal | None] = mapped_column(Numeric(8, 2), nullable=True)
+    model: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    tokens_in: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    tokens_out: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    #: In the currency the prices in Settings were entered in.
+    cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 6), nullable=True)
+    #: True while a person must still read what it wrote.
+    needs_review: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+
     __table_args__ = (
         Index("idx_agent_run_agent_skill", "agent_name", "skill_name", "created_at"),
         Index("idx_agent_run_review", "review_status", "created_at"),
@@ -877,6 +900,18 @@ class FundraisingRound(Base, TimestampMixin):
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="INR")
 
     thesis: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: What the company does and where, in investors' vocabulary, for scoring.
+    sectors: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    country: Mapped[str | None] = mapped_column(String(100), nullable=True)
+
+    #: equity, ccps, ccd, safe, convertible_note, debt or undecided.
+    instrument: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    #: What we assume, never what an investor has agreed.
+    valuation_assumption: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    valuation_basis: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: ``[{"purpose": "...", "amount": "..."}]``
+    use_of_funds: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    terms: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     opened_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     closed_on: Mapped[date | None] = mapped_column(Date, nullable=True)
@@ -910,6 +945,19 @@ class InvestorFirm(Base, TimestampMixin):
     investor_type: Mapped[str] = mapped_column(String(100), nullable=False)
     headquarters: Mapped[str | None] = mapped_column(String(300), nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    source_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    evidence: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_verified_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    confidence: Mapped[Confidence] = mapped_column(
+        str_enum(Confidence),
+        nullable=False,
+        default=Confidence.UNVERIFIED,
+        server_default=Confidence.UNVERIFIED.value,
+    )
+    #: When their website was last read, and why it could not be, if so.
+    researched_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    research_note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     #: Link to the pre-existing investor record, where one matches.
     investor_id: Mapped[int | None] = mapped_column(
@@ -945,6 +993,19 @@ class InvestorPerson(Base, TimestampMixin):
     linkedin_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
     is_investor: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+    source_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    evidence: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_verified_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    lawful_basis: Mapped[LawfulBasis] = mapped_column(
+        str_enum(LawfulBasis),
+        nullable=False,
+        default=LawfulBasis.NONE,
+        server_default=LawfulBasis.NONE.value,
+    )
+    lawful_basis_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: Set when mail to this address bounced.
+    email_invalid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     firm: Mapped["InvestorFirm | None"] = relationship("InvestorFirm", back_populates="people")
 
@@ -1059,7 +1120,7 @@ class InvestorTarget(Base, TimestampMixin):
     )
 
     stage: Mapped[TargetStage] = mapped_column(
-        SQLEnum(TargetStage), nullable=False, default=TargetStage.RESEARCH, index=True
+        str_enum(TargetStage), nullable=False, default=TargetStage.RESEARCH, index=True
     )
     priority: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
     fit_score: Mapped[Decimal | None] = mapped_column(Numeric(6, 2), nullable=True)
@@ -1069,6 +1130,11 @@ class InvestorTarget(Base, TimestampMixin):
     fit_rationale: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     owner_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    owner_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    #: What we asked them for. Not interest, and not money.
+    amount_requested: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
     next_action_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     round: Mapped["FundraisingRound"] = relationship("FundraisingRound", back_populates="targets")
@@ -1104,8 +1170,8 @@ class PipelineEvent(Base):
         index=True,
     )
 
-    from_stage: Mapped[TargetStage | None] = mapped_column(SQLEnum(TargetStage), nullable=True)
-    to_stage: Mapped[TargetStage] = mapped_column(SQLEnum(TargetStage), nullable=False)
+    from_stage: Mapped[TargetStage | None] = mapped_column(str_enum(TargetStage), nullable=True)
+    to_stage: Mapped[TargetStage] = mapped_column(str_enum(TargetStage), nullable=False)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     actor: Mapped[str | None] = mapped_column(String(200), nullable=True)
 
@@ -1186,10 +1252,20 @@ class OutreachMessage(Base, TimestampMixin):
     sales_lead_id: Mapped[int | None] = mapped_column(
         ForeignKey("sales_leads.id", ondelete="SET NULL"), nullable=True, index=True
     )
-    #: 1 is the first contact. Only sales follow-ups go higher; see
+    #: Set when a campaign wrote this. Such messages are approved together.
+    campaign_recipient_id: Mapped[int | None] = mapped_column(
+        ForeignKey("campaign_recipients.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    campaign_position: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    #: 1 is the first contact. Follow-ups go higher; see
     #: ``SendControls.reserve_send`` for the conditions.
     sequence_step: Mapped[int] = mapped_column(
         Integer, nullable=False, default=1, server_default="1"
+    )
+    #: Answers someone who wrote to us or met us, so the pacing of unasked-for
+    #: mail does not apply. Approval and the do-not-contact list still do.
+    is_reply: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
     )
 
     recipient_address: Mapped[str] = mapped_column(String(300), nullable=False)
@@ -1307,6 +1383,10 @@ class SendLedger(Base):
 
     provider: Mapped[str] = mapped_column(String(50), nullable=False)
     provider_message_id: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    #: The provider's conversation, where replies are looked for.
+    thread_id: Mapped[str | None] = mapped_column(String(300), nullable=True, index=True)
+    #: The Message-ID header, which a follow-up refers back to.
+    rfc_message_id: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
     dispatch_status: Mapped[DispatchStatus] = mapped_column(
         SQLEnum(DispatchStatus), nullable=False, default=DispatchStatus.RESERVED
@@ -1321,8 +1401,7 @@ class SendLedger(Base):
 
     __table_args__ = (
         # Per step, so a deliberate follow-up is possible but the same step can
-        # never go to the same address twice. Investor mail is always step 1,
-        # for which this is still "at most once, ever".
+        # never go to the same address twice.
         UniqueConstraint(
             "recipient_normalized", "sequence_step", name="uq_send_ledger_recipient_step"
         ),
@@ -1350,6 +1429,27 @@ class InvestorMeeting(Base, TimestampMixin):
     ends_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     location: Mapped[str | None] = mapped_column(String(500), nullable=True)
     attendees: Mapped[dict | None] = mapped_column(JSON, default=dict)
+
+    #: Set for a meeting with a customer, which sales sees and fundraising does not.
+    account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sales_accounts.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    lead_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sales_leads.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    opportunity_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sales_opportunities.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    agenda: Mapped[str | None] = mapped_column(Text, nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    action_items: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    #: The version of the presentation that was, or will be, shown.
+    deck_file_id: Mapped[int | None] = mapped_column(
+        ForeignKey("data_room_files.id", ondelete="SET NULL"), nullable=True
+    )
+    calendar_link: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    #: Addresses that were sent an invitation.
+    invited: Mapped[list | None] = mapped_column(JSON, nullable=True)
 
     status: Mapped[MeetingStatus] = mapped_column(
         SQLEnum(MeetingStatus), nullable=False, default=MeetingStatus.CONFIRMED
@@ -1421,23 +1521,28 @@ class Commitment(Base, TimestampMixin):
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="INR")
 
     status: Mapped[CommitmentStatus] = mapped_column(
-        SQLEnum(CommitmentStatus),
+        str_enum(CommitmentStatus),
         nullable=False,
         default=CommitmentStatus.SOFT_CIRCLED,
         index=True,
     )
 
     soft_circled_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    committed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     signed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     wired_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: Where the signed document is filed.
+    agreement: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: The bank's reference for the money received.
+    bank_reference: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
     __table_args__ = (Index("idx_commitment_round_status", "round_id", "status"),)
 
     @property
     def is_hard(self) -> bool:
-        """Whether this commitment counts as closed rather than indicated."""
+        """Whether an agreement is signed. Anything less is not counted as raised."""
         return self.status in (CommitmentStatus.SIGNED, CommitmentStatus.WIRED)
 
 

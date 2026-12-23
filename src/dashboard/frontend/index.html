@@ -7,21 +7,24 @@
   <link rel="stylesheet" href="/ui/css/app.css" />
 </head>
 <body>
-  <!-- Gate: the API requires X-API-Key, so the key is collected before
-       anything else loads. Held in sessionStorage rather than localStorage so
-       it does not survive the browser closing. -->
+  <!-- Gate: sign in before anything else loads. The session is held in
+       sessionStorage rather than localStorage so it does not survive the
+       browser closing. -->
   <div id="gate" class="gate" hidden>
     <form id="gate-form" class="gate-card">
       <h1>Aerora Dynamics</h1>
       <p class="muted">DeepTech Outreach Platform</p>
-      <label for="gate-key">API key</label>
-      <input id="gate-key" type="password" autocomplete="off"
-             placeholder="X-API-Key" />
-      <p class="hint">
-        Set <code>API_KEY</code> on the server. If it is unset, leave this
-        blank and continue.
-      </p>
-      <button type="submit" class="primary">Continue</button>
+      <label for="gate-email">Email</label>
+      <input id="gate-email" type="email" autocomplete="username" />
+      <label for="gate-password">Password</label>
+      <input id="gate-password" type="password" autocomplete="current-password" />
+      <details class="hint">
+        <summary>Use the shared API key instead</summary>
+        <label for="gate-key">API key</label>
+        <input id="gate-key" type="password" autocomplete="off" />
+        <p>For creating the first founder account. It cannot approve anything.</p>
+      </details>
+      <button type="submit" class="primary">Sign in</button>
       <p id="gate-error" class="error" hidden></p>
     </form>
   </div>
@@ -30,22 +33,45 @@
     <header class="topbar">
       <div class="brand">
         <strong>Aerora Dynamics</strong>
-        <span class="muted">Outreach Platform</span>
+        <span class="muted">Company platform</span>
       </div>
       <div class="topbar-right">
+        <div class="search" role="search">
+          <input id="search" type="search" placeholder="Search" aria-label="Search" />
+          <ul id="search-results" hidden></ul>
+        </div>
+        <span id="who" class="muted"></span>
+        <button id="change-password" class="link" hidden>Password</button>
         <span id="readiness-pill" class="pill" title="Feature readiness"></span>
         <button id="sign-out" class="link">Sign out</button>
       </div>
     </header>
 
     <nav class="tabs" id="tabs">
-      <a href="#/overview" data-view="overview">Overview</a>
-      <a href="#/finance" data-view="finance">Finance</a>
-      <a href="#/fundraising" data-view="fundraising">Fundraising</a>
-      <a href="#/grants" data-view="grants">Grants</a>
-      <a href="#/agents" data-view="agents">Agents</a>
+      <a href="#/overview" data-view="overview">Executive overview</a>
+      <a href="#/fundraising" data-view="fundraising" data-needs="fundraising.read">Fundraising</a>
+      <a href="#/grants" data-view="grants" data-needs="fundraising.read">Grants</a>
+      <a href="#/fundraising/investors" data-view="fundraising" data-needs="fundraising.read">Investors</a>
+      <a href="#/fundraising/messages" data-view="fundraising" data-needs="fundraising.read">Investor outreach</a>
+      <a href="#/sales/leads" data-view="sales" data-needs="sales.read">B2B leads</a>
+      <a href="#/sales" data-view="sales" data-needs="sales.read">Sales CRM</a>
+      <a href="#/sales/messages" data-view="sales" data-needs="sales.read">Client outreach</a>
+      <a href="#/campaigns" data-view="campaigns" data-needs="sales.read fundraising.read">Email &amp; communications</a>
+      <a href="#/meetings" data-view="meetings" data-needs="sales.read fundraising.read">Meetings</a>
+      <a href="#/inbox" data-view="inbox">Tasks &amp; follow-ups</a>
+      <a href="#/agents" data-view="agents" data-needs="agents.read">AI agents</a>
+      <a href="#/automations" data-view="automations" data-needs="settings.read sales.read fundraising.read">Automation centre</a>
+      <a href="#/fundraising/data_room" data-view="fundraising" data-needs="fundraising.read">Documents &amp; data room</a>
+      <a href="#/weekly" data-view="weekly" data-needs="reports.read">Reports</a>
+      <a href="#/settings" data-view="settings" data-needs="settings.read">Settings</a>
+      <span class="tabs-more" role="presentation">Also</span>
+      <a href="#/directory" data-view="directory" data-needs="sales.read fundraising.read">Directory</a>
+      <a href="#/company" data-view="company" data-needs="fundraising.read">Company profile</a>
+      <a href="#/erp" data-view="erp">Operations</a>
+      <a href="#/compliance" data-view="compliance" data-needs="compliance.read">Compliance</a>
+      <a href="#/finance" data-view="finance" data-needs="finance.read">Finance</a>
       <a href="#/skills" data-view="skills">Skills</a>
-      <a href="#/settings" data-view="settings">Settings</a>
+      <a href="#/admin" data-view="admin" data-needs="admin.read">Admin</a>
     </nav>
 
     <main id="view" class="view" aria-live="polite"></main>

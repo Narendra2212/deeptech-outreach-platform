@@ -6,6 +6,7 @@ from src.integrations.gmail.client import (
     GmailCredentials,
     GmailSendError,
     GmailTransientError,
+    InboundMail,
     SendReceipt,
     build_mime_message,
 )
@@ -26,6 +27,7 @@ __all__ = [
     "GmailTransientError",
     "MailSender",
     "OutreachDispatcher",
+    "InboundMail",
     "SendReceipt",
     "build_mime_message",
 ]

@@ -5,6 +5,8 @@
 scrapy>=2.11.0
 playwright>=1.40.0
 beautifulsoup4>=4.12.0
+defusedxml>=0.7.1
+pypdf>=6.0.0
 selenium>=4.15.0
 requests>=2.31.0
 aiohttp>=3.9.0
@@ -38,6 +40,7 @@ pydantic-settings>=2.1.0
 # pyOpenSSL); declaring it explicitly means the module that encrypts every
 # stored credential does not depend on another package's dependency choices.
 cryptography>=42.0.0
+tzdata>=2024.1
 
 # AI/ML
 sentence-transformers>=2.2.0
