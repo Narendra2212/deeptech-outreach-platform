@@ -9,6 +9,10 @@ Parts of this software were ported from TypeScript to Python from Outreachr
 Its full notice is in licenses/third_party/outreachr-NOTICE.txt and its licence in
 licenses/third_party/outreachr-LICENSE.txt. No investor data from it is included.
 
+The marketing content code in src/marketing is adapted from VyomQuant Growth OS
+(https://github.com/Narendra2212/vyomquant-os-growth, commit acd6dd6d), used at the
+request of its owner.
+
 This product includes software developed by UncleCode (https://x.com/unclecode) as
 part of the Crawl4AI project (https://github.com/unclecode/crawl4ai).
 

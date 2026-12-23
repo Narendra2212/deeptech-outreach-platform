@@ -51,6 +51,9 @@ from src.finance.service import FinancialService
 from src.grants.models import GrantApplication, GrantMilestone, GrantState
 from src.investors.models import InvestorActivity
 from src.investors.pipeline import PipelineService
+from src.marketing.channels import CHANNELS
+from src.marketing.models import ContentOutput, ContentResult, OutputState
+from src.marketing.service import MEASURES, due_to_publish
 from src.outreach.campaigns import AREA
 from src.outreach.models import Campaign, CampaignState
 from src.sales.enums import (
@@ -287,6 +290,7 @@ class Builder:
             (self._fundraising, "fundraising", "Fundraising", "fundraising.read"),
             (self._grants, "grants", "Grants", "fundraising.read"),
             (self._sales, "sales", "Sales and expected revenue", "sales.read"),
+            (self._marketing, "marketing", "Marketing", "marketing.read"),
             (self._cash, "cash", "Cash and runway", "finance.read"),
             (self._procurement, "procurement", "Purchasing", "procurement.read"),
             (self._inventory, "inventory", "Stock shortages", "inventory.read"),
@@ -873,6 +877,51 @@ class Builder:
             "Platform tasks completed in the week",
             await self._count(WorkItem, week.holds(WorkItem.completed_at)),
         )
+
+    async def _marketing(self, s: Section) -> None:
+        week = self.week
+        posted = list(
+            await self.session.scalars(
+                select(ContentOutput)
+                .where(
+                    ContentOutput.state == OutputState.PUBLISHED,
+                    ContentOutput.published_on.between(week.start, week.end),
+                )
+                .order_by(ContentOutput.published_on, ContentOutput.id)
+            )
+        )
+        s.count("Published in the week", len(posted))
+        s.count(
+            "Drafts not approved yet",
+            await self._count(ContentOutput, ContentOutput.state == OutputState.DRAFT),
+        )
+        for row in posted:
+            s.item(
+                f"{CHANNELS[row.channel].label}: {row.title}",
+                f"Published {row.published_on}",
+                f"#/marketing/outputs/{row.id}",
+            )
+        for row, why in await due_to_publish(self.session, week.today + timedelta(days=7)):
+            s.item(
+                f"{row.title or row.run.topic}, planned {_days(row.planned_on, week.today)}",
+                why,
+                f"#/marketing/outputs/{row.id}",
+                alert=row.planned_on < week.today,
+            )
+        latest = (
+            select(ContentResult)
+            .distinct(ContentResult.output_id)
+            .where(ContentResult.on_date <= week.end)
+            .order_by(ContentResult.output_id, ContentResult.on_date.desc())
+            .subquery()
+        )
+        totals = (
+            await self.session.execute(select(*(func.sum(latest.c[m]) for m in MEASURES)))
+        ).one()
+        for measure, total in zip(MEASURES, totals, strict=True):
+            if total is not None:
+                s.count(f"{measure.capitalize()} so far, all content", total)
+        s.notes.append("Views, clicks and enquiries are typed in by people from each platform")
 
     async def _engineering(self, s: Section) -> None:
         drafts = await self.erp.rows(s, "BOM", ["item"], ["docstatus", "=", 0])

@@ -27,6 +27,7 @@ AREAS = {
         "data_room_",
     ),
     "Grants": ("grant_",),
+    "Marketing": ("content_",),
     "Weekly report": ("weekly_report",),
     "Directory": ("crm_",),
     "Automation": ("automation_",),

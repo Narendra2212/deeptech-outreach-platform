@@ -41,6 +41,7 @@ CATALOGUE: dict[str, tuple[str, str, str]] = {
     "udyam_registered": ("Udyam (MSME) registered", "yes_no", "Registrations"),
     "incubated": ("Currently incubated", "yes_no", "Registrations"),
     "incubator": ("Incubator", "text", "Registrations"),
+    "website": ("Website", "text", "Company"),
     "indian_ownership_percent": ("Held by Indian citizens or residents, %", "percent", "Company"),
     "stage": ("Stage", "stage", "Product"),
     "trl": ("Technology readiness level", "trl", "Product"),

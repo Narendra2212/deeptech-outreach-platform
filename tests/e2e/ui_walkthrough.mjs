@@ -389,6 +389,43 @@ try {
   await founder.getByText('PINV-1').waitFor();
   await founder.getByText('2,999,000').first().waitFor();
 
+  // Marketing: a brief becomes drafts, a second person approves, a person records it is online.
+  await go(founder, 'marketing');
+  await press(founder, 'New brief');
+  await founder.locator('dialog[open] input[name=formats][value=carousel]').check();
+  await fill(founder, { topic: `Safer silos ${tag}`, message: 'Nobody should paint a silo from a rope.',
+    points: 'Ropes are slow\nScaffolding takes days | https://source.example/study', link: 'https://company.example/silos' });
+  await founder.waitForURL(/marketing\/briefs\/\d+/);
+  await founder.getByText('Drafts are ready').waitFor();
+  await settled(founder);
+  await founder.getByRole('link', { name: 'LinkedIn Carousel' }).click();
+  await founder.locator('#slides img').nth(3).waitFor();
+  await shot(founder, 'marketing-carousel');
+  const [slides] = await Promise.all([founder.waitForEvent('download'), press(founder, 'Download slides')]);
+  assert.match(slides.suggestedFilename(), /-draft\.zip$/);
+  await go(founder, 'marketing');
+  await founder.getByRole('link', { name: 'LinkedIn Post' }).first().click();
+  await settled(founder);
+  const piece = founder.url().split('#/')[1];
+  await press(founder, 'Plan a date');
+  await fill(founder, { planned_on: '2027-03-01' });
+  await press(founder, 'Request approval');
+  await founder.getByText('Someone else decides').waitFor();
+  await approve(second, `Safer silos ${tag}`);
+  await go(founder, 'marketing');
+  await go(founder, piece);
+  await press(founder, 'I published it');
+  await fill(founder, { published_url: 'https://social.example/1' });
+  await press(founder, 'Add figures');
+  await fill(founder, { views: '120', enquiries: '2' });
+  await shot(founder, 'marketing-post');
+  await go(founder, 'marketing/results');
+  await founder.locator('#view tr', { hasText: 'LinkedIn' }).getByText('120').waitFor();
+  await go(founder, 'marketing/plans');
+  await press(founder, 'New plan');
+  await fill(founder, { name: 'Weekly', topics: 'Why ropes\nHow a drone holds still' });
+  await founder.getByText('Next: Why ropes').waitFor();
+
   // The week's report: prepared, commented on by someone who sees only part of it, reviewed.
   await go(founder, 'weekly');
   await founder.getByRole('button', { name: /^Prepare / }).click();
@@ -464,7 +501,7 @@ try {
     'fundraising/data_room', 'campaigns', 'grants', 'grants/applications', 'agents', 'skills', 'settings',
     'admin/approvals', 'admin/audit', 'sales/leads', 'sales/accounts', 'sales/opportunities', 'sales/orders',
     'agents/runs', 'agents/to_review', 'agents/finance_skills', 'directory', 'directory/investors', 'directory/investor_people',
-    'directory/contacts', 'directory/companies/duplicates', 'automations/history', 'automations/problems', 'company', 'meetings',
+    'directory/contacts', 'directory/companies/duplicates', 'automations/history', 'automations/problems', 'company', 'meetings', 'marketing', 'marketing/calendar',
     'sales/messages', 'sales/tenders', 'sales/products', 'sales/capabilities', 'sales/segments']) {
     await go(founder, view);
   }

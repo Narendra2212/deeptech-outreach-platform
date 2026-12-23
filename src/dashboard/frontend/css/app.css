@@ -336,3 +336,6 @@ dialog textarea { min-height: 80px; font-family: inherit; font-size: 15px; }
   header, #tabs, .subtabs, button, .toast, dialog { display: none !important; }
   .panel { break-inside: avoid; border: 0; padding: 0; }
 }
+
+.slides { display: flex; gap: 12px; overflow-x: auto; padding: 4px 0 12px; }
+.slides img { width: 240px; flex: none; border: 1px solid var(--line); border-radius: var(--radius); }

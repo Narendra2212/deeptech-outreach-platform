@@ -39,6 +39,8 @@ from src.grants.models import GrantApplication, GrantRule, GrantState
 from src.grants.programmes import eligibility_of
 from src.investors.models import InvestorActivity
 from src.investors.pipeline import PipelineService
+from src.marketing.models import ContentOutput, ContentRun, OutputState
+from src.marketing.service import due_to_publish
 from src.outreach.campaigns import AREA
 from src.outreach.models import Campaign, CampaignState
 from src.reports.models import WeeklyReport
@@ -278,6 +280,14 @@ async def overview(session: Session, caller: Caller):
             session, Campaign, Campaign.audience.in_(mine), Campaign.state == CampaignState.PAUSED
         )
         tile("Email campaigns running", running, "#/campaigns", f"{paused} paused", alert=paused)
+    if caller.can("marketing.read"):
+        group = "Marketing"
+        drafts = await _count(session, ContentOutput, ContentOutput.state == OutputState.DRAFT)
+        tile("Content drafts", drafts, "#/marketing", "not sent for approval yet")
+        planned = await due_to_publish(session, company_today() + timedelta(days=7))
+        late = sum(o.planned_on < company_today() for o, _ in planned)
+        tile("Content planned this week", len(planned), "#/marketing/calendar", f"{late} late",
+             alert=late)  # fmt: skip
     return {"tiles": tiles, "as_of": now}
 
 
@@ -297,6 +307,7 @@ _SEARCHED = (
     # Not for outside professionals, who see only some of these.
     ("compliance.write", Obligation, ("requirement", "rule"), "requirement", "Compliance",
      "#/compliance/items/{id}"),
+    ("marketing.read", ContentRun, ("topic",), "topic", "Content", "#/marketing/briefs/{id}"),
     ("fundraising.read", InvestorFirm, ("name",), "name", "Investor",
      "#/fundraising/investors/{id}"),
     ("fundraising.read", InvestorPerson, ("full_name", "work_email"), "full_name", "Investor person",

@@ -68,6 +68,8 @@ class Draft(Report):
     subject: str | None = None
     #: Where the draft was stored, when it was.
     message_id: int | None = None
+    #: The marketing output it was written for.
+    output_id: int | None = None
     written_by: str = "template"
 
 
@@ -226,6 +228,9 @@ class Agent:
     seconds: int = 60
     #: Further attempts, only after a failure that may pass by itself.
     retries: int = 1
+
+    #: What it writes is checked and approved where it is kept, not among the runs.
+    approved_elsewhere: bool = False
 
     @property
     def writes_prose(self) -> bool:

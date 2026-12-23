@@ -27,6 +27,7 @@ PAGES = {
     "sales_lead": "sales/leads",
     "sales_opportunity": "sales/opportunities",
     "investor_meeting": "meetings",
+    "content_output": "marketing/outputs",
 }
 
 
@@ -123,6 +124,14 @@ async def next_actions(
             for message in unclear:
                 add("message", message.subject, "It is unclear whether this was sent. Look in the "
                     "Sent folder and say so.", link, now)  # fmt: skip
+
+    if by.can("marketing.write"):
+        from src.marketing.service import due_to_publish
+
+        for output, why in await due_to_publish(session, until.date()):
+            due = datetime.combine(output.planned_on, datetime.max.time())
+            add("content", output.title or output.run.topic, why,
+                f"#/marketing/outputs/{output.id}", due)  # fmt: skip
 
     if by.can("settings.write"):
         for run in await session.scalars(

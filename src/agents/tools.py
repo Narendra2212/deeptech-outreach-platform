@@ -302,6 +302,34 @@ async def sales_pipeline(ctx: Context) -> tuple[list[dict[str, Any]], list[Sales
     return await Pipeline(ctx.session, ctx.by).forecast(), list(deals.unique())
 
 
+# -- marketing -----------------------------------------------------------------
+
+
+@tool("marketing.write", "Read one content brief, public company facts and verified claims")
+async def content_brief(ctx: Context, output_id: int):
+    from src.marketing.service import OPEN, ContentError, Studio
+
+    studio = Studio(ctx.session, ctx.by, ctx.settings)
+    output = await studio.output(output_id)
+    if output.state not in OPEN:
+        raise ContentError(f"This is {output.state.value} and can no longer change")
+    baseline = await studio.baseline(output)
+    # Nothing stays locked while a language model writes.
+    await ctx.session.commit()
+    return output, baseline
+
+
+@tool("marketing.write", "Save the draft with its brief", writes=True)
+async def save_content(
+    ctx: Context, output_id: int, version: int, text: str, writer: str, note: str
+):
+    from src.marketing.service import Studio
+
+    studio = Studio(ctx.session, ctx.by, ctx.settings)
+    await studio.store(output_id, version, text, writer, note)
+    return await studio.output(output_id)
+
+
 # -- both sides ----------------------------------------------------------------
 
 

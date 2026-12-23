@@ -5,7 +5,7 @@ import { state } from '../app.js';
 import { can, html, show, table } from '../ui.js';
 
 /** Raising money comes first. */
-const ORDER = ['Today', 'Fundraising', 'Customers', 'Campaigns', 'Compliance'];
+const ORDER = ['Today', 'Fundraising', 'Customers', 'Campaigns', 'Marketing', 'Compliance'];
 const groups = (tiles) => [...new Set([...ORDER, ...tiles.map((t) => t.group)])].filter((g) => tiles.some((t) => t.group === g));
 
 export async function renderOverview(host) {

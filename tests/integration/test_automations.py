@@ -120,7 +120,7 @@ async def test_a_job_switched_off_does_not_run(company, maker, monkeypatch):
 
 async def test_who_may_see_run_and_change(company):
     sales, admin = await company("sales"), await company("administrator")
-    assert {j["area"] for j in (await ok(sales.get(A)))["items"]} == {"sales"}
+    assert {j["area"] for j in (await ok(sales.get(A)))["items"]} == {"sales", "marketing"}
     await refused(sales.get(f"{A}/runs?job=find-grants"), "No automation", 404)
     await refused(sales.post(f"{A}/find-grants/run", json={}), "No automation", 404)
     await refused(sales.patch(f"{A}/find-leads", json={"is_enabled": False}), "settings", 403)

@@ -20,9 +20,10 @@ flowchart LR
 | `src/investors`, `src/outreach`, `src/grants` | Fundraising, send safety, grants |
 | `src/finance` | Monthly figures, runway, round modelling |
 | `src/crm` | Directory, tags, duplicates, erasure, follow-ups, next actions |
+| `src/marketing` | Content briefs, drafts, checks, slides, plans and results |
 | `src/meetings`, `src/company` | Meetings and calendar; the company profile |
 | `src/automation` | Scheduled jobs, their runs and problems |
-| `src/agents` | The 29 agents, their tools and runs |
+| `src/agents` | The 30 agents, their tools and runs |
 | `src/ai_engine` | Model provider, finance agents and skill packs |
 | `src/scheduler` | Background jobs |
 | `src/dashboard` | HTTP routes and the interface |
