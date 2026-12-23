@@ -126,7 +126,7 @@ of this version, load, and use by actual staff.
    to it, and see the sequence stop. **Next task**, and it needs the owner.
 2. Load the company facts and attach their evidence.
 3. Add a search provider key and run one search on each side.
-4. Rehearse the upgrade on a copy of the production database, then release.
+4. Schedule backups and put HTTPS in front of the server.
 
 ## Backlog for later releases, in order
 
@@ -155,5 +155,5 @@ of this version, load, and use by actual staff.
 - **Opening cash**: the cash held before the first recorded month. The weekly report
   leaves runway out until `OPENING_CASH` is set.
 - **A second approver account.** Nobody can approve their own request.
-- **Release.** An earlier version is on the server; none of this work is. Merging to
-  `main` starts a deployment, which at present fails when GitHub signs in to AWS.
+- **Release.** Release 1 is on the server since 2026-12-23. Merging to `main` deploys.
+  It has no accounts yet, no HTTPS and no scheduled backups.

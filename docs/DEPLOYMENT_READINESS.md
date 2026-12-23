@@ -5,8 +5,11 @@ Branch: `feat/upstream-integration` · Reviewed: **2026-12-19**
 
 > **Update, 2026-12-23.** Sections 1.2 and 1.3 are resolved in code: people have
 > accounts and roles, and migrations run at startup and adopt the present
-> production database. That version **has not been deployed**, and the verdict is
-> still **not ready for production**. Before releasing it:
+> production database. **Release 1 was deployed on 2026-12-23 at 13:09 UTC**: every
+> service is up and the database upgraded to `20261231_15`. The run was marked failed
+> because the scheduler had its health check switched off, which `up --wait` refuses;
+> that is corrected. Steps 1 and 2 below are done. The verdict is still **not ready
+> for daily use** until 3 to 5 are:
 >
 > 1. Back up the production database and rehearse the upgrade on a copy.
 > 2. Copy the changed `docker-compose.prod.yml` and `deploy.sh` to the server;
@@ -59,7 +62,7 @@ to investors. That is a reputational event, not just a security one.
 **Required:** AWS Secrets Manager or equivalent, with rotation. `.env` files
 must not reach a deployed host.
 
-### 1.2 API authentication is a single shared key — resolved 2026-12-22, not deployed
+### 1.2 API authentication is a single shared key — resolved, deployed 2026-12-23
 
 `src/dashboard/backend/main.py` guards every route except `/health` with one
 `X-API-Key`. There are no users, no roles, and no per-caller revocation.
@@ -82,7 +85,7 @@ still guarded (`tests/unit/test_ui_serving.py`).
 **Required:** per-caller identity and at minimum a separation between read,
 financial-approval, outreach-approval and credential-write rights.
 
-### 1.3 `create_all` still runs at startup — resolved 2026-12-22, not deployed
+### 1.3 `create_all` still runs at startup — resolved, deployed 2026-12-23
 
 The lifespan handler calls `Base.metadata.create_all`. With multiple workers
 this races, and it silently diverges from the models whenever a column changes.
@@ -279,8 +282,8 @@ through the API.
 |---|---|
 | Secrets manager | **Missing** — §1.1. Encrypted DB storage ships; rotation and vault do not |
 | `SECRET_ENCRYPTION_KEY` set in the deployment environment | Required before any credential can be saved |
-| Per-caller authentication | Built, not deployed |
-| Baseline migration, `create_all` removed | Built, not deployed |
+| Per-caller authentication | Deployed 2026-12-23 |
+| Baseline migration, `create_all` removed | Deployed 2026-12-23 |
 | Database backups and restore drill | Not configured |
 | Migration rollback rehearsal | Downgrade verified in test; never rehearsed on real data |
 | Structured log aggregation | `structlog` emits JSON; no sink configured |
@@ -288,7 +291,7 @@ through the API.
 | Metrics and alerting | None. Minimum: ambiguous-send count, failed dispatch rate, unapproved-period age |
 | Rate limiting on the API | None |
 | Dependency upper bounds / lockfile | **Missing.** Unbounded `>=` ranges already broke the build once; a fresh resolve can break it again silently |
-| GitHub sign-in to AWS | Refused on 2026-12-23. CloudTrail shows why: GitHub sends the owner and repository ids in the subject (repositories created after 15 July 2026), and the role trusts the name without them. The role also did not allow the `production` environment, which the deploy job uses. Both are corrected in `infra/aws`, **not yet applied in AWS** |
+| GitHub sign-in to AWS | Refused on 2026-12-23. CloudTrail shows why: GitHub sends the owner and repository ids in the subject (repositories created after 15 July 2026), and the role trusts the name without them. The role also did not allow the `production` environment, which the deploy job uses. Both are corrected in `infra/aws`, applied in AWS the same day |
 | Root user for AWS access | In use. Create an IAM user or Identity Center principal and stop using root |
 | CORS | Wildcard in development, fixed origin in production. Verify before exposure |
 | Celery worker deployment | Declared; dispatch worker not yet scheduled |

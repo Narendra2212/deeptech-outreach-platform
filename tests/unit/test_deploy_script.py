@@ -157,3 +157,10 @@ def test_the_first_boot_script_fits_in_user_data():
         ROOT / "docker/docker-compose.prod.yml",
     )
     assert sum(f.stat().st_size for f in files) + 512 < 16384, json.dumps([str(f) for f in files])
+
+
+def test_no_service_switches_its_health_check_off():
+    """``up --wait`` fails on one that does, which failed the first real deploy."""
+    compose = yaml.safe_load((ROOT / "docker/docker-compose.prod.yml").read_text())
+    off = [n for n, s in compose["services"].items() if (s.get("healthcheck") or {}).get("disable")]
+    assert off == []

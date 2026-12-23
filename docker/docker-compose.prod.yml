@@ -108,12 +108,14 @@ services:
   scheduler:
     image: ${ECR_IMAGE:-deeptech-outreach:latest}
     restart: unless-stopped
-    # beat only enqueues; it serves no HTTP and answers no Celery ping, so the
-    # image's /health check can never pass here. Checking that the process is
-    # alive is all this service supports, and Docker already restarts it if it
-    # exits, so an inherited check that always fails is strictly worse.
+    # beat serves no HTTP and answers no Celery ping, so check the process.
+    # Not `disable: true`: `docker compose up --wait` in deploy.sh fails on it.
     healthcheck:
-      disable: true
+      test: ["CMD-SHELL", "grep -q beat /proc/1/cmdline"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
     # Exactly one instance of beat must ever run -- do not scale this
     # service, or scheduled jobs (crawl, email verification, dedup,
     # ranking) will fire multiple times each.
