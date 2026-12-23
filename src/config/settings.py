@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     # The shared key predates user accounts. Once the first founder account
     # exists, set this to false so every action is tied to a person.
     allow_shared_api_key: bool = Field(default=True, alias="ALLOW_SHARED_API_KEY")
+    company_name: str = Field(default="Aerora Dynamics Private Limited", alias="COMPANY_NAME")
     # Address this service is reached at, for unsubscribe links in outreach.
     public_base_url: str | None = Field(default=None, alias="PUBLIC_BASE_URL")
 
