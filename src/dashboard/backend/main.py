@@ -19,6 +19,7 @@ from src.crm.manager import CRMManager
 from src.dashboard.backend.routers import (
     agents as agents_router,
     core as core_router,
+    erp as erp_router,
     finance as finance_router,
     fundraising as fundraising_router,
     sales as sales_router,
@@ -82,6 +83,7 @@ app.include_router(fundraising_router.router)
 app.include_router(settings_router.router)
 app.include_router(core_router.router)
 app.include_router(sales_router.router)
+app.include_router(erp_router.router)
 app.include_router(sales_router.public_router)
 
 # Everything except the interface's own files and /health needs a signed-in

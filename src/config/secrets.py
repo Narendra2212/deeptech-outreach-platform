@@ -155,6 +155,28 @@ MANAGED_SECRETS: tuple[SecretDescriptor, ...] = (
         help_text="Optional fallback search provider.",
         required_for="Discovery (optional)",
     ),
+    SecretDescriptor(
+        name="ERP_BASE_URL",
+        label="ERPNext address",
+        group="ERPNext",
+        help_text="Where the ERPNext service answers. scripts/setup_erpnext.py prepares it.",
+        required_for="Finance, purchasing, stock and production",
+        placeholder="https://erp.example.com",
+    ),
+    SecretDescriptor(
+        name="ERP_API_KEY",
+        label="ERPNext API key",
+        group="ERPNext",
+        help_text="Printed by scripts/setup_erpnext.py.",
+        required_for="Finance, purchasing, stock and production",
+    ),
+    SecretDescriptor(
+        name="ERP_API_SECRET",
+        label="ERPNext API secret",
+        group="ERPNext",
+        help_text="Printed by scripts/setup_erpnext.py. Running it again replaces this.",
+        required_for="Finance, purchasing, stock and production",
+    ),
 )
 
 _BY_NAME: Mapping[str, SecretDescriptor] = {s.name: s for s in MANAGED_SECRETS}

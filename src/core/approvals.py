@@ -32,9 +32,11 @@ KNOWN_ACTIONS = (
     "erp.payment_entry.submit",
     "erp.purchase_invoice.submit",
     "erp.purchase_order.submit",
+    "erp.purchase_receipt.submit",
     "erp.quality_inspection.submit",
     "erp.sales_invoice.submit",
     "erp.sales_order.submit",
+    "erp.stock_entry.submit",
     "erp.work_order.submit",
 )
 
