@@ -62,7 +62,7 @@ to investors. That is a reputational event, not just a security one.
 **Required:** AWS Secrets Manager or equivalent, with rotation. `.env` files
 must not reach a deployed host.
 
-### 1.2 API authentication is a single shared key — resolved 2026-12-22, not deployed
+### 1.2 API authentication is a single shared key — resolved, deployed 2026-12-23
 
 `src/dashboard/backend/main.py` guards every route except `/health` with one
 `X-API-Key`. There are no users, no roles, and no per-caller revocation.
@@ -85,7 +85,7 @@ still guarded (`tests/unit/test_ui_serving.py`).
 **Required:** per-caller identity and at minimum a separation between read,
 financial-approval, outreach-approval and credential-write rights.
 
-### 1.3 `create_all` still runs at startup — resolved 2026-12-22, not deployed
+### 1.3 `create_all` still runs at startup — resolved, deployed 2026-12-23
 
 The lifespan handler calls `Base.metadata.create_all`. With multiple workers
 this races, and it silently diverges from the models whenever a column changes.
@@ -282,8 +282,8 @@ through the API.
 |---|---|
 | Secrets manager | **Missing** — §1.1. Encrypted DB storage ships; rotation and vault do not |
 | `SECRET_ENCRYPTION_KEY` set in the deployment environment | Required before any credential can be saved |
-| Per-caller authentication | Built, not deployed |
-| Baseline migration, `create_all` removed | Built, not deployed |
+| Per-caller authentication | Deployed 2026-12-23 |
+| Baseline migration, `create_all` removed | Deployed 2026-12-23 |
 | Database backups and restore drill | Not configured |
 | Migration rollback rehearsal | Downgrade verified in test; never rehearsed on real data |
 | Structured log aggregation | `structlog` emits JSON; no sink configured |
