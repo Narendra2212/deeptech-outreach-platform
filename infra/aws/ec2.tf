@@ -29,6 +29,9 @@ resource "aws_instance" "app" {
   vpc_security_group_ids = [aws_security_group.app.id]
   iam_instance_profile   = aws_iam_instance_profile.app.name
 
+  # The database is on this server's own disk.
+  disable_api_termination = true
+
   root_block_device {
     volume_size           = var.root_volume_size_gb
     volume_type           = "gp3"

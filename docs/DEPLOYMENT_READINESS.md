@@ -18,6 +18,11 @@ Branch: `feat/upstream-integration` · Reviewed: **2026-12-19**
 > 5. Schedule backups ([BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md)).
 > 6. Decide where ERPNext runs. It does not fit beside the platform on a t3.medium.
 >
+> A deploy that fails on the server now fails in GitHub too, and the last healthy
+> version is kept for `./deploy.sh rollback`. Both need the new `deploy.sh` on the
+> server first. On 2026-12-23 the production database held no records, and a rebuilt
+> copy of its structure upgraded to release 1 without errors.
+>
 > Merging to `main` deploys automatically. The rest of this review dates from
 > 2026-12-19 and is kept as evidence.
 
