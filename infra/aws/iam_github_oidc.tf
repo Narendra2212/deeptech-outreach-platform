@@ -33,11 +33,15 @@ resource "aws_iam_role" "github_deploy" {
       Condition = {
         StringEquals = {
           "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-        }
-        # Restrict to this exact repo, and only workflows triggered from
-        # the main branch (adjust ref if you deploy from elsewhere).
-        StringLike = {
-          "token.actions.githubusercontent.com:sub" = "repo:${var.github_repository}:ref:refs/heads/main"
+          # Exactly this repository, and case matters. GitHub names the branch
+          # for the build job, but names the environment instead of the branch
+          # for the deploy job, because that job uses `environment: production`.
+          # The second subject says nothing about the branch, so limit the
+          # environment to `main` in GitHub: see README.md.
+          "token.actions.githubusercontent.com:sub" = [
+            "repo:${var.github_repository}:ref:refs/heads/main",
+            "repo:${var.github_repository}:environment:production",
+          ]
         }
       }
     }]
