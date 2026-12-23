@@ -34,14 +34,18 @@ not exist yet.
 | Reviewing one's own compliance work | Refused, also for a founder. A recorded outside opinion names the professional and who recorded it |
 | Uploaded files | Sent only as downloads with a generic type; never opened on this address |
 | Editing history | The audit table refuses updates and deletes |
+| Keeping personal data for ever | An approver can erase a person; the address stays blocked |
 | Leaked credentials | Encrypted at rest; the API returns only the last four characters |
 | Markup in names | Interface values are escaped; the content policy blocks inline scripts |
 | New vulnerable dependency | `pip-audit` fails the build |
 
 ## AI
 
-Agents receive text and return drafts. They have no shell, SQL, file or network
-tool. Web pages, documents and email are data to them. Company figures come from
+Each agent runs with the permissions of the person who started it, and only with the
+tools named for it. No tool sends, approves, submits or runs a shell, SQL or file
+command; the two that search or read the web use the platform's own readers. Text is
+refused if it has a figure, link or claim that is not in the records. Runs keep
+their inputs, tools, tokens and errors, and changes of a failed run are undone. Web pages, documents and email are data to them. Company figures come from
 approved records, and a missing model key raises an error rather than producing text.
 
 ## Gaps

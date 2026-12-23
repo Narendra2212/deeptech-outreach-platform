@@ -30,4 +30,44 @@ Components adopted earlier are in [upstream/](upstream/UPSTREAM_COMPONENTS.md).
 | Papermark | `ed19717ec0` | AGPL, `ee` commercial | No: the data room needs platform permissions |
 | OrangeHRM | `230e9cfbe3` | GPL-3.0 | No: Frappe HR shares ERPNext's data |
 
-No source from any project in this table was copied into this repository.
+## Fundraising, sales and outreach, checked 2026-12-23
+
+What each need was measured against, and what the platform uses. Licences were
+read from the repository at the commit shown.
+
+| Need | Project | Commit | Licence | Decision |
+|---|---|---|---|---|
+| CRM | Twenty | `e5a165a611` | AGPL-3.0, some files commercial | No: a second CRM and database |
+| CRM | EspoCRM | `f79a8cc00b` | AGPL-3.0 | No: as above |
+| CRM | SuiteCRM | `2da3c4684c` | AGPL-3.0 | No: as above |
+| CRM | Frappe CRM | `740da683aa` | AGPL-3.0 | No: as above |
+| CRM | erxes | `3e6b467477` | AGPL-3.0 by its README, with enterprise-only parts; no licence file at the root | No |
+| CRM, pipeline | Atomic CRM | `06572fa83c` | MIT | No code taken: a React and Supabase application. The licence would allow it later |
+| CRM | Krayin | `d8f5615021` | MIT | No: PHP and MySQL |
+| CRM | Django-CRM | `4bb955c4c0` | MIT | No: Django with its own accounts and database |
+| CRM platform | Corteza | `be30823831` | Apache-2.0 | No: a second platform |
+| Email campaigns | Mautic | `b0e64389e5` | GPL-3.0 | No: bulk marketing; approval of each text cannot be enforced |
+| Email campaigns | listmonk | `1c53af7370` | AGPL-3.0 | No: newsletters, not letters to one person |
+| Email campaigns | BillionMail | `fc36c76c05` | AGPL-3.0 | No: runs its own mail server for bulk mail |
+| Email sequences | Dittofeed | `91277939a9` | MIT | No: needs ClickHouse and Temporal |
+| Email sequences | Plunk | `357ffd5770` | AGPL-3.0 | No |
+| Email sequences | OpenOutreach | `fe956a7c20` | Apache-2.0 | No code taken: a command-line tool with its own contact store. Approval of each text would have to be added |
+| Email sequences | Email-automation | `05f55f849f` | AGPL-3.0 with extra clauses | No |
+| Reply sync | Nylas sync engine | `50698996ae` | AGPL-3.0 | No: the Gmail API is used directly |
+| Email check | python-email-validator | `47b3a303b7` | Unlicense | **Used**, as a dependency |
+| Email check | check-if-email-exists | `f971568195` | Stated as MIT | No: probes other people's mail servers |
+| Email check | AfterShip email-verifier | `11082a2b6b` | MIT | No: Go; same probing |
+| Scheduling | Cal.com | `ae027bb70e` | MIT | Candidate for a public booking page. Google Calendar covers what is needed now |
+| Workflow | n8n | `6e95b37b7a` | Sustainable Use Licence | No: not open source, second job system |
+| Workflow | Activepieces | `2adc155ace` | MIT, `ee` commercial | No: second job system |
+| Business intelligence | Superset | `7671804447` | Apache-2.0 | Candidate, not needed yet |
+| Business intelligence | Metabase | `4b6788247e` | AGPL-3.0, `enterprise` commercial | No |
+| Enrichment | None suitable | | | Published pages are read by the platform itself, with the page kept as source |
+
+Why no CRM was taken: approvals bound to the exact text, one do-not-contact list,
+the send record that prevents a second email, and the audit trail all have to cover
+investors and customers together. A second CRM would hold a second copy of people
+outside those rules.
+
+No source from any project in this file was copied into this repository. Code that
+was adopted is listed in [upstream/UPSTREAM_COMPONENTS.md](upstream/UPSTREAM_COMPONENTS.md).

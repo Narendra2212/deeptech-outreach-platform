@@ -35,15 +35,63 @@ the CGST, SGST and IGST accounts and split it. Sales invoices are refused until 
 
 ## Email and search
 
+Google asks for each permission separately. Leave out what you do not want; the
+rest keeps working.
+
+| Permission | Allows |
+|---|---|
+| `gmail.send` | Sending approved messages |
+| `gmail.compose` | Leaving an approved message in Gmail drafts |
+| `gmail.readonly` | Reading replies, bounces and opt-outs. Needed for sequences to stop by themselves |
+| `calendar.freebusy` | Finding free times |
+| `calendar.events` | Putting a meeting in the calendar, when someone chooses to |
+
 1. Set `PUBLIC_BASE_URL`, or unsubscribe and data-room links will not work.
 2. Enter the Gmail credentials under Settings. `gmail.send` is enough to send. Add
    `gmail.compose` for Gmail drafts and `gmail.readonly` for automatic replies.
 3. Enter one search provider's key. A search happens only when someone asks for it,
-   unless `LEAD_DISCOVERY_NIGHTLY` is `true`.
+   unless `LEAD_DISCOVERY_NIGHTLY` or `INVESTOR_DISCOVERY_WEEKLY` is `true`.
 4. Keep the worker and beat running: the worker sends, never the web server.
 
 Before the first campaign, check that the sending domain has SPF, DKIM and DMARC,
 and start with a small daily limit.
+
+## How much may be sent without approval
+
+Email & communications › Sending mode, for investors and for customers separately. **Approval** is the
+default: a person approves every text. **Controlled** lets approved campaigns write
+to a few new people a day by themselves. An approver chooses it and gives a reason.
+It can be switched back at any time.
+
+## Automation centre
+
+Every scheduled job, when it runs, and what came of it. **Rehearse** shows what a
+job would do and keeps nothing. An administrator can switch a job off or change its
+schedule. A job that fails is tried again, and then waits under **Problems**.
+Jobs that search the web cost money and stay off until allowed in the settings below.
+
+## AI agents
+
+An agent has the permissions of the person who runs it, and only the tools shown
+beside it. None can send, approve or submit. With an `OPENAI_API_KEY`, some write
+better text; without one they use the platform's own. Text with a figure, link or
+claim that is not in the records is refused. `AGENT_TOKENS_A_DAY` caps use.
+
+## Company profile
+
+Fundraising › Company profile holds the facts that grants and messages rely on.
+**Import from a file** adds many at once. Only a fact marked *verified*, with its
+evidence, makes a grant *eligible* or may be claimed in a message.
+
+## Personal data
+
+An approver can **Erase** a person in the Directory. Their name, contact details,
+notes, replies and the text of messages are removed, and nobody can write to them
+again. What stays: the address on the do-not-contact list and in the record of what
+was sent, and the audit trail, which cannot be edited. Meeting notes, lead notes,
+files, Gmail and backups must be checked by hand. Nothing is erased by age alone;
+decide with your adviser how long to keep people who never answered, and use the
+last-verified date in the Directory export to find them.
 
 ## Compliance
 
@@ -62,7 +110,7 @@ under Finance, or the report leaves runway out. It is in the currency of those m
 ## Someone leaves
 
 Admin › People › **Suspend**. Their sessions end at once. Reassign their tasks
-from the Inbox. Their compliance items show *no owner* until you reassign them. Suspend their ERPNext login separately.
+under Tasks and follow-ups. Their compliance items show *no owner* until you reassign them. Suspend their ERPNext login separately.
 
 ## Settings
 
@@ -75,6 +123,9 @@ from the Inbox. Their compliance items show *no owner* until you reassign them. 
 | `COMPANY_TIMEZONE` | Decides when a deadline has passed. `Asia/Kolkata` unless set |
 | `OPENING_CASH` | Cash before the first recorded month, for runway in the weekly report |
 | `OUTREACH_DAILY_LIMIT` | Most outreach emails in one day. 50 unless set |
-| `LEAD_DISCOVERY_NIGHTLY` | `true` searches every segment each night |
+| `LEAD_DISCOVERY_NIGHTLY` | `true` searches two customer segments each night |
+| `INVESTOR_DISCOVERY_WEEKLY` | `true` searches for investors for each active round on Mondays |
+| `AGENT_TOKENS_A_DAY` | Most model tokens agents may use in 24 hours. 200,000 unless set |
+| `OPENAI_PRICE_IN`, `OPENAI_PRICE_OUT` | Price of a million tokens, so runs show a cost |
 | `COMPANY_COUNTRY`, `COMPANY_SECTORS`, `COMPANY_TRL` | Used to judge grants |
 | `ERP_COMPANY` | Only if ERPNext holds more than one company |

@@ -3,11 +3,13 @@
 import pytest
 from sqlalchemy import select
 
+from src.config.constants import DispatchStatus
 from src.core.models import AuditEvent, WorkItem
-from src.database.models import InvestorTarget, OutreachMessage
+from src.dashboard.backend.main import settings
+from src.database.models import InvestorTarget, OutreachMessage, SendLedger
 from src.sales.models import SalesContact
 from tests.integration.conftest import requires_db
-from tests.integration.helpers import SOURCE, ok, refused
+from tests.integration.helpers import SOURCE, Mailbox, ok, refused, worker_run
 from tests.integration.test_fundraising import make_message, make_person, make_target
 from tests.integration.test_sales import make_contact, make_lead
 
@@ -152,3 +154,60 @@ async def test_next_actions_put_late_things_first(company, maker):
     assert "message" not in {a["kind"] for a in (await ok(team.get("/api/tasks/next")))["items"]}
     async with maker() as s:
         assert await s.scalar(select(WorkItem)) and await s.scalar(select(OutreachMessage))
+
+
+async def test_a_person_can_be_erased_and_is_never_written_to_again(company, maker):
+    sales, manager = await company("sales"), await company("sales_manager")
+    account, lead = await make_lead(sales)
+    contact = await make_contact(sales, account)
+    await ok(sales.put(f"{D}/contact/{contact['id']}/tags", json={"tags": ["met"]}))
+    draft = {"contact_id": contact["id"], "lead_id": lead["id"], "purpose": "introduction"}
+    message = await ok(sales.post("/api/sales/messages", json=draft))
+    reply = {"text": "Please call Test Person tomorrow", "lead_id": lead["id"]}
+    await ok(sales.post(f"/api/sales/contacts/{contact['id']}/replies", json=reply))
+    url, why = f"{D}/contact/{contact['id']}/erase", {"reason": "They asked us to"}
+    await refused(sales.post(url, json=why), "sales.approve", 403)
+    await refused(manager.post(f"{D}/company/{account['id']}/erase", json=why), "Only a person")
+    assert (await manager.post(url, json=why)).status_code == 204
+
+    async with maker() as s:
+        held = await s.get(SalesContact, contact["id"])
+        assert (held.full_name, held.email, held.phone) == ("Erased person", None, None)
+        gone = await s.get(OutreachMessage, message["id"])
+        assert gone.state.value == "cancelled" and gone.body_text.startswith("Removed")
+        logged = await s.scalar(select(AuditEvent).where(AuditEvent.action.like("%.erased")))
+        assert logged.reason == "They asked us to" and contact["email"] not in str(logged.changes)
+        tasks = list(await s.scalars(select(WorkItem).where(WorkItem.kind == "reply")))
+        assert tasks and "Test Person" not in str([(t.title, t.description) for t in tasks])
+    account_page = str(await ok(sales.get(f"/api/sales/accounts/{account['id']}")))
+    assert "Test Person" not in account_page and contact["email"] not in account_page
+    [person] = (await ok(sales.get(f"{D}/contact")))["items"]
+    assert person["tags"] == []
+    # Someone enters them again from an old list. The address stays blocked.
+    again = await make_contact(sales, account)
+    draft["contact_id"] = again["id"]
+    assert (await sales.post("/api/sales/messages", json=draft)).status_code == 409
+
+
+async def test_nobody_is_erased_while_a_message_to_them_is_unclear(company, maker):
+    team, founder = await company("fundraising"), await company("founder")
+    _, firm, target = await make_target(team)
+    person = await make_person(team, firm)
+    message = await make_message(team, target, person)
+    for step in ("approve", "reserve-send"):
+        await ok(founder.post(f"/api/fundraising/messages/{message['id']}/{step}"))
+    mailbox = Mailbox()
+    await worker_run(maker, mailbox, settings)
+    assert len(mailbox.sent) == 1
+    async with maker() as s:
+        entry = await s.scalar(select(SendLedger))
+        entry.dispatch_status = DispatchStatus.AMBIGUOUS
+        await s.commit()
+    url, why = f"{D}/investor_person/{person['id']}/erase", {"reason": "They asked"}
+    await refused(founder.post(url, json=why), "Settle it first")
+    settle = {"sent": True, "note": "In the Sent folder"}
+    await ok(team.post(f"/api/fundraising/messages/{message['id']}/settle", json=settle))
+    assert (await founder.post(url, json=why)).status_code == 204
+    async with maker() as s:
+        sent = await s.get(OutreachMessage, message["id"])
+        assert sent.subject.startswith("Removed") and sent.state.value == "sent"

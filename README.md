@@ -15,25 +15,27 @@ still being built: see the [status](docs/IMPLEMENTATION_STATUS.md).
 
 ### Discovery and outreach modules
 
-| Module | Description | Status |
-|--------|-------------|--------|
-| **Global Web Crawler** | Multi-source web crawling (Scrapy + Playwright) | ✅ |
-| **Opportunity Collector** | Accelerators, incubators, grants, competitions | ✅ |
-| **Government Grant Collector** | DST, MeitY, Startup India, DRDO, iDEX, EU, NASA, etc. | ✅ |
-| **Investor Finder** | VC firms, angels, corporate funds, family offices | ✅ |
-| **Startup Database** | DeepTech startup discovery and tracking | ✅ |
-| **LinkedIn Discovery** | Public profile discovery (no login automation) | ✅ |
-| **Email Verification** | MX, SMTP validation + disposable detection | ✅ |
-| **AI Ranking Engine** | ML-powered opportunity scoring & ranking | ✅ |
-| **AI Outreach Generator** | GPT-4 powered personalized emails & applications | ✅ |
-| **CRM** | Application tracking with history & reminders | ✅ |
-| **Dashboard** | FastAPI backend with filtering & export | ✅ |
-| **Scheduler** | Celery-based daily/weekly/monthly automation | ✅ |
-| **Deduplication** | Fuzzy matching & automatic merge | ✅ |
-| **Search Engines** | Google, Bing, DuckDuckGo, SerpAPI integration | ✅ |
-| **Data Export** | CSV, Excel, JSON, PDF generation | ✅ |
-| **CLI** | Typer-based command line interface | ✅ |
-| **CI/CD** | GitHub Actions + Docker deployment | ✅ |
+What is tested, and what is not, is in the [status report](docs/IMPLEMENTATION_STATUS.md).
+
+| Module | Description |
+|--------|-------------|
+| **Global Web Crawler** | Multi-source web crawling (Scrapy + Playwright) |
+| **Opportunity Collector** | Accelerators, incubators, grants, competitions |
+| **Government Grant Collector** | DST, MeitY, Startup India, DRDO, iDEX, EU, NASA, etc. |
+| **Investor Finder** | VC firms, angels, corporate funds, family offices |
+| **Startup Database** | DeepTech startup discovery and tracking |
+| **LinkedIn Discovery** | Public profile discovery (no login automation) |
+| **Email Verification** | MX, SMTP validation + disposable detection |
+| **AI Ranking Engine** | ML-powered opportunity scoring & ranking |
+| **AI Outreach Generator** | GPT-4 powered personalized emails & applications |
+| **CRM** | Application tracking with history & reminders |
+| **Dashboard** | FastAPI backend with filtering & export |
+| **Scheduler** | Celery-based daily/weekly/monthly automation |
+| **Deduplication** | Fuzzy matching & automatic merge |
+| **Search Engines** | Google, Bing, DuckDuckGo, SerpAPI integration |
+| **Data Export** | CSV, Excel, JSON, PDF generation |
+| **CLI** | Typer-based command line interface |
+| **CI/CD** | GitHub Actions + Docker deployment |
 
 ## Supported Countries
 

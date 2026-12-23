@@ -3,9 +3,10 @@
 Sign in at `/ui` with your email and password. The menu shows what your role
 covers. Search at the top finds companies, people, documents and orders.
 
-**Overview** shows what needs attention. Click a figure to see the records.
+**Executive overview** shows the company's figures. Click one to see the records.
 
-**Inbox** holds approvals waiting for you, your tasks and notifications. A task
+**Tasks and follow-ups** starts with *My next actions*: what is late first, then by
+date. Below are approvals waiting for you, tasks and notifications. A task
 with a *Done when* line needs evidence to complete. You cannot approve your own request.
 
 ## Weekly report
@@ -37,7 +38,7 @@ Runway uses approved months only, and needs the opening cash to be set.
    rated only once a confirmed budget and its evidence are recorded.
 4. Move the lead to *engaged*, then **Convert to opportunity**.
 5. **New proposal or quotation**, add lines, **Request approval**. A manager
-   approves from their Inbox, then you **Issue** it. Changing it afterwards needs
+   approves from their Tasks page, then you **Issue** it. Changing it afterwards needs
    a new version.
 6. Record the customer's answer, then their purchase order. The amount must equal
    the quotation.
@@ -79,17 +80,40 @@ Runway uses approved months only, and needs the opening cash to be set.
    people, introductions, meetings, requests and what is missing.
 4. **Write** beside a person. An approver approves the text and either queues it
    or puts it in Gmail drafts.
-5. **Record outcome** after a meeting. The next step becomes your task.
-6. **Add commitment**. *Signed* needs the agreement and *Money received* the bank
-   reference. Only signed amounts count towards the round.
+5. **Schedule meeting**, then see *Meetings* below.
+6. **Add commitment**, and move it from interest to soft circle, committed in
+   writing, signed and money received, each with its evidence. Every step is shown
+   on its own. Only signed and received amounts count towards the round.
 
 **Data room.** An approver clears a file for investors. **Share files** makes a link
 for one named person, which a second person approves. The link is shown once.
 
+## Meetings
+
+A meeting's page has a preparation sheet: who, what is known, what to ask, what may
+be claimed. Two days before, it becomes a task. **Find free times** reads your
+calendar. **Put in my calendar** and **Invite people** happen only when you choose
+them. Afterwards, **Record outcome**; the next step becomes a task.
+
+## Directory
+
+Everyone on both sides. Give people and companies tags and fields of your own, save
+a search as a list, and export it. **Duplicates** lists records that look alike: say
+they are not the same, or have an approver merge them.
+
+## AI agents
+
+Choose one, **Run** it, and pick the record. The result shows what it found, where
+each line comes from and how it ran. Messages it writes are drafts: find them under
+the messages, and have them approved like any other. Check text under **To review**
+before you use it.
+
 ## Grants
 
-1. **Found** lists programmes with their fit. **Read a page** adds one from pasted text.
-   Check amounts and dates on the official page.
+1. **Found** lists programmes and whether we are eligible: *eligible*, *potentially*,
+   *needs checking*, *not enough information* or *not eligible*, with the reason for
+   each rule. **Read a page** adds one from pasted text. Confirm each rule against
+   the official page. The list is never complete.
 2. **Apply**, then **Show** how each condition is met, set the budget and write the
    text. The page lists what is missing before approval.
 3. After approval, submit on the funder's portal yourself and **Record submission**
@@ -101,7 +125,8 @@ for one named person, which a second person approves. The link is shown once.
 
 Open the account and choose **Write** beside the person. A manager approves the
 exact text and queues it. Four messages at most, at least four days apart.
-Record replies with **Log reply**; a refusal stops further messages.
+Record replies with **Log reply**; a refusal stops further messages. **Withdraw**
+gives up a message that has not gone out, so that you can write another.
 
 ## Tenders
 

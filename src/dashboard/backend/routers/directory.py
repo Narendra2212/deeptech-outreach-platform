@@ -6,6 +6,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Query, Response
 from pydantic import Field
 
+from src.config.settings import get_settings
 from src.crm.directory import KINDS, Directory
 from src.crm.models import FieldType, RecordKind
 from src.crm.relationships import contacts
@@ -49,6 +50,10 @@ class ListIn(In):
 class PairIn(In):
     keep_id: int
     other_id: int
+
+
+class EraseIn(In):
+    reason: Annotated[str, Field(min_length=3, max_length=2000)]
 
 
 class MergeIn(PairIn):
@@ -167,6 +172,17 @@ async def merge(kind: RecordKind, payload: MergeIn, session: Session, caller: Ca
         await session.commit()
         await session.refresh(row)
     return out(row)
+
+
+@router.post("/{kind}/{record_id}/erase", status_code=204)
+async def erase(
+    kind: RecordKind, record_id: int, payload: EraseIn, session: Session, caller: Caller
+):
+    """Remove what is held about a person, and never write to them again. Cannot be undone."""
+    async with refusals():
+        await Directory(session, caller).erase(kind, record_id, payload.reason, get_settings())
+        await session.commit()
+    return Response(status_code=204)
 
 
 @router.put("/{kind}/{record_id}/tags")

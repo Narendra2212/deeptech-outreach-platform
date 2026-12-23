@@ -3,6 +3,24 @@
 Run on 2026-12-23 in a development container: Python 3.11, PostgreSQL, ERPNext
 16.64.0, Chromium. No test sent mail, called a language model or touched production.
 
+## Release 1 acceptance
+
+All with invented people, stand-in websites, search and mailbox: `test_acceptance.py`.
+
+| Workflow | Result |
+|---|---|
+| A. Investor: discover, research, score, write, approve, send, reply, stop, task, meeting, figures | Pass |
+| B. Grant: read page, amount, eligibility, checklist, draft, approval, submission recorded, outcome | Pass |
+| C. Customer: discover, read site, qualify, campaign, reply, stop, meeting, scope, proposal, pipeline | Pass |
+| D. Duplicates: repeated import, second campaign, three workers at once, bounce, opt-out, refusal, repeated jobs | Pass: nobody written to twice |
+| E. Money: target, requested, interest, soft, hard, signed and received stay apart everywhere | Pass |
+
+Found and fixed while writing them: the overview counted money received as a hard
+commitment and spoken interest as a soft circle, and an unwanted draft blocked every
+later message to that person.
+
+## Whole platform
+
 | Acceptance test (§30) | Result | Evidence |
 |---|---|---|
 | Fundraising: investor, research, score, draft, approval, Gmail draft, reply, follow-up task, commitment, analytics | Pass, with a stand-in mailbox | `test_fundraising.py`, `ui_walkthrough.mjs` |

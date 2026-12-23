@@ -1,7 +1,7 @@
 # Upstream Integration Map
 
 File-level mapping from upstream source to this application.
-Audit date: **2026-12-17**
+Audited 2026-12-17; statuses checked against the code on **2026-12-23**
 
 Legend — **Adopted**: integrated and tested. **Planned**: inspected, mapped, not
 yet written. **Rejected**: deliberately not adopted, with reason.
@@ -20,10 +20,10 @@ yet written. **Rejected**: deliberately not adopted, with reason.
 | `public/js/metrics.js` → `modelRound` | Post-money SAFE round model, pool top-up | Adapt | `src/finance/metrics.py::model_round` | **Adopted** |
 | `public/js/metrics.js` → `dilutionWalk` | Sequential dilution | Adapt | `src/finance/metrics.py::dilution_walk` | **Adopted** |
 | `public/js/metrics.js` → `waterfall` | 1x non-participating preference | Adapt | `src/finance/metrics.py::waterfall` | **Adopted** |
-| `public/js/metrics.js` → `updateCadence` | Investor-update due/streak engine | Adapt | `src/crm/` (Celery-scheduled) | Planned |
-| `public/js/metrics.js` → `inSegment` | Distribution segment rules | Adapt | `src/outreach/` | Planned |
-| `public/js/updates.js` | Investor update composition (20 KB) | Adapt prompts/structure only | `src/ai_engine/skills/investor_relations/` | Planned |
-| `public/js/update-template.js` | Update template | Adapt | `src/outreach/templates/` | Planned |
+| `public/js/metrics.js` → `updateCadence` | Investor-update due/streak engine | Not needed | — | Follow-up tasks cover it (`src/crm/followups.py`) |
+| `public/js/metrics.js` → `inSegment` | Distribution segment rules | Not needed | — | Saved lists and campaign audiences cover it |
+| `public/js/updates.js` | Investor update composition (20 KB) | Skill pack | `src/ai_engine/skills/investor_relations/` | **Adopted** as skills; the *Investor update* agent writes the text |
+| `public/js/update-template.js` | Update template | Not needed | — | The agent's own text is used |
 | `public/js/financials.js` | Browser rendering of financial tables | **Rejected** | — | UI bound to `localStorage`; no domain logic |
 | `public/js/captable.js` | Browser rendering of cap table | **Rejected** | — | UI only; maths already taken from `metrics.js` |
 | `public/js/crm.js`, `dashboard.js` | Browser CRM/dashboard views | **Rejected** | — | Would create a second source of truth |
@@ -44,9 +44,9 @@ TypeScript monorepo: `packages/{core,agents,connectors,mcp}`,
 
 | Upstream area | Implements | Reuse | Destination | Status |
 |---|---|---|---|---|
-| `packages/core` | Domain models, pipeline state, scoring | Port domain logic to Python | `src/investors/`, `src/crm/` | Planned |
-| `packages/agents` | Outreach agent behaviour, approval gates | Port logic, keep human approval | `src/outreach/`, `src/ai_engine/agents/` | Planned |
-| `packages/connectors` | Mailbox / provider integrations | Reference only | `src/integrations/gmail/` | Planned |
+| `packages/core` | Domain models, pipeline state, scoring | Ported to Python | `src/database/models.py`, `src/investors/pipeline.py`, `src/investors/scoring.py` | **Adopted** (`60822bd`) |
+| `packages/agents` | Outreach agent behaviour, approval gates | Send controls ported; agents written here | `src/outreach/sending.py`, `src/agents/` | **Adopted** in part |
+| `packages/connectors` | Mailbox / provider integrations | Reference only | `src/integrations/gmail.py` | Written here |
 | `packages/mcp` | MCP tool surface | Reference only | — | Not required |
 | `apps/cloud`, `apps/cloud-web` | Hosted SaaS, billing, Hono web app | **Rejected** | — | A separate application with its own billing and auth; the brief forbids a second outreach app |
 | `apps/desktop` | Electron client | **Rejected** | — | Out of scope |
@@ -55,8 +55,8 @@ TypeScript monorepo: `packages/{core,agents,connectors,mcp}`,
 
 **Dependency and architecture conflict:** this is Node/TypeScript against our
 Python/FastAPI/SQLAlchemy stack, and it ships its own persistence. Only domain
-logic can cross over; nothing can be used as a drop-in. Porting is required for
-every item above, so each needs its own commit and tests.
+logic can cross over; nothing can be used as a drop-in. What was needed has been
+ported.
 
 ---
 
@@ -74,11 +74,11 @@ All 15 skills confirmed present under `skills/`, matching the brief exactly:
 | `skills/*/SKILL.md` + `references/` | Skill integration (copy verbatim) | `src/ai_engine/skills/fundraising/` | **Adopted** (`595ae98e`) |
 | Skill metadata (`name`, `description`) | Parsed into `Skill` objects | `src/ai_engine/skills/registry.py` | **Adopted** |
 | Skill discovery for agents | Registry + catalogue API | `/api/skills` | **Adopted** |
-| Skill input/output contracts | Map to platform records | FastAPI responses, DB records | Planned — needs DB models |
+| Skill input/output contracts | Map to platform records | `src/agents/`, table `agent_runs` | **Done**: agents read records and save runs |
 | File-based pipeline state | **Rejected** | — | PostgreSQL holds authoritative pipeline state; Markdown must not be a second pipeline |
 
-Skill *instructions* are adopted verbatim. Skill *outputs* must become
-structured records, not files; that half is still outstanding.
+Skill *instructions* are adopted verbatim. *Outputs* are saved as agent runs with
+their sources and review, never as files.
 
 ---
 
@@ -90,9 +90,9 @@ Eight skills under `.claude/skills/`: the six named in the brief
 
 | Upstream path | Reuse | Destination | Status |
 |---|---|---|---|
-| `.claude/skills/*` | Skill integration | `src/ai_engine/skills/investor_research/` | Planned |
-| `schemas/*` | Adapt schema concepts to SQLAlchemy models | `src/investors/research/` | Planned |
-| Apify / Exa search dependencies | **Replace by default** | `src/search_engines/` (existing Google, Bing, DuckDuckGo, SerpAPI) | Planned |
+| `.claude/skills/*` | Skill integration | `src/ai_engine/skills/investor_research/` | **Adopted** (`f3607b5`) |
+| `schemas/*` | Adapt schema concepts | `src/investors/research/`, `src/investors/enrichment/` | **Adopted** (`f3607b5`) |
+| Apify / Exa search dependencies | **Replace by default** | `src/search_engines/` (existing Google, Bing, DuckDuckGo, SerpAPI) | **Done** |
 
 **Dependency substitution:** Apify and Exa must not be required. They become
 optional provider adapters, configured explicitly. The existing
@@ -122,7 +122,7 @@ the dependency graph and must be preserved:
 | `related_skills` frontmatter | Resolved into a traversable graph | `SkillRegistry.dependency_graph()` | **Adopted** — 51 nodes, 211 edges |
 | `inputs_required`, `deliverables` | Parsed and exposed per skill | `/api/skills/{name}` | **Adopted** |
 | `payroll-processing`, `tax-compliance-management` | **Gated** | Registry restriction list | **Adopted** — imported as reference, excluded from agent selection |
-| Any arithmetic described in skill prose | **Must route to `src/finance/`** | — | LLMs must not compute authoritative balances. Not yet enforced by wiring, since no skill is connected to company data |
+| Any arithmetic described in skill prose | **Must route to `src/finance/`** | — | **Enforced**: agent text with a figure that is not in the records is refused |
 
 **Control requirement:** these skills are knowledge, not calculators. Every
 financial figure a CFO skill reports must come from `src/finance/`. Payroll and
@@ -135,14 +135,13 @@ configuration and professional review process exist.
 
 | Reuse method | Destination | Status |
 |---|---|---|
-| Pinned dependency (**not** vendored) | `src/documents/docling_adapter.py` | Planned |
+| Optional dependency (**not** vendored) | `src/documents/docling_adapter.py` | Adapter **done** (`0eb2962`), library not installed |
 
 Covers PDF, DOCX, XLSX, CSV, PPTX, HTML, TXT and OCR for scanned documents.
 The adapter must preserve page references and extraction metadata so document
 evidence remains traceable to its source page.
 
-**Blocked:** installing Docling and its dependency tree needs disk capacity that
-is not currently available.
+Docling brings a large machine-learning dependency tree, so it stays optional.
 
 ---
 
@@ -150,7 +149,7 @@ is not currently available.
 
 | Reuse method | Destination | Status |
 |---|---|---|
-| Pinned dependency (**not** vendored) | `src/crawler/adapters/crawl4ai_adapter.py` | Planned |
+| Dependency (**not** vendored) | `src/crawler/adapters/crawl4ai_adapter.py` | Adapter **done** (`0eb2962`), not run against a live page |
 
 Scrapy remains the primary structured crawler. Crawl4AI is for JavaScript-heavy
 and dynamic public funding pages only. The two must not crawl the same URL.
@@ -161,7 +160,7 @@ Set `CRAWL4AI_NO_CLOUD_NOTICE=1` to suppress the upstream promotional banner.
 Self-hosted execution by default; any hosted service must be explicitly
 configured.
 
-**Blocked:** same disk constraint as Docling (Playwright browser binaries).
+It also needs browser binaries on the worker.
 
 ---
 
@@ -170,7 +169,7 @@ configured.
 | Method | Applied to |
 |---|---|
 | A. Direct pinned dependency | Docling, Crawl4AI |
-| B. Selective source adoption | IR Kit `metrics.js` (**done**), Outreachr domain logic |
-| C. Skill integration | Fundraising OS (**done**), Crewm8 CFO (**done**), VC Fundraising Skill |
+| B. Selective source adoption | IR Kit `metrics.js` (**done**), Outreachr domain logic (**done**) |
+| C. Skill integration | Fundraising OS (**done**), Crewm8 CFO (**done**), VC Fundraising Skill (**done**), IR Kit skills (**done**) |
 | D. Separate service | None. No upstream licence and deployment shape justified it. |
-| E. Independent implementation | Skill registry and gating (**done**) — no suitable upstream exists for our Python agent architecture |
+| E. Independent implementation | Skill registry, agents, campaigns, directory, meetings, automation centre (**done**) — no suitable upstream exists for our Python agent architecture |

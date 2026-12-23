@@ -1,5 +1,8 @@
 # Implementation plan
 
+> Release 1 covers fundraising, investor outreach, B2B sales and the shared CRM.
+> Everything else below is kept as it is and waits for a later release.
+
 Follows the twelve phases of the specification. Progress is in
 [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md); this file gives the approach.
 
@@ -14,7 +17,7 @@ Follows the twelve phases of the specification. Progress is in
 | 6 Projects | ERPNext projects for customer work; platform tasks for people | Basic part done |
 | 7 Engineering and manufacturing | ERPNext BOM and work orders; change requests in the platform | Production works; change control outstanding |
 | 8 HR and compliance | Compliance register in the platform first; Frappe HR if payroll is wanted | Register done; HR not started |
-| 9 AI operating system | Registry over the existing agent runner | Not started |
+| 9 AI operating system | Registry of agents with their own tools, for fundraising, sales and the CRM | Done for those; other areas wait for a later release |
 | 10 Dashboards | Overview links figures to records | First version done |
 | 11 Validation | Live tests, browser walkthrough, restore rehearsal | Done for what exists; repeat per phase |
 

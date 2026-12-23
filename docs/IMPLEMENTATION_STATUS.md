@@ -3,17 +3,56 @@
 Updated 2026-12-23. Earlier work is described in
 [history/STATUS_2026-12-20.md](history/STATUS_2026-12-20.md).
 
-**The company platform is partly built.** Identity, approvals, fundraising, email
-campaigns, grants, B2B sales and the ERPNext connection work end to end. Several modules in the specification have not
-been started; they are listed below as such. Sections 1 to 5 of the
-specification were not in the text received, so nothing here was checked against
-them.
+**Release 1 is fundraising, investor outreach, B2B sales and the shared CRM.** It is
+built and tested with stand-ins for the outside world. It has **not** sent a real
+email, searched with a paid provider, used a real language model or been used by
+staff, so it is not yet proven in daily work. The rest of the company platform is
+partly built and waits for a later release.
+
+## Release 1, against its definition of done
+
+*Tested* means automated tests on PostgreSQL drive the real API, and fail without
+the feature. *Screen* means the browser walkthrough uses it. The five acceptance
+workflows are in `tests/integration/test_acceptance.py`.
+
+| # | Requirement | State | Evidence | What is still open |
+|---|---|---|---|---|
+| 1 | Investor discovery | Tested | Acceptance A, `test_fundraising`, `test_agents_run` | A search provider key. Until then investors are added or imported |
+| 2 | Grant discovery | Tested, screen | Acceptance B, `test_grants`, `test_grant_eligibility` | Real funder pages change; each find must be checked. The list is never complete |
+| 3 | Investor research and scoring | Tested, screen | Acceptance A, `test_automations`, `test_investor_research` | Facts are matched by words and stay unverified until a person agrees |
+| 4 | Explained grant eligibility | Tested, screen | Acceptance B, `test_company_profile`, `test_grant_eligibility` | Needs the company's own facts with evidence |
+| 5 | Personalised investor outreach | Tested, screen | Acceptance A, `test_fundraising`, `test_agents_run` | Better wording needs a model key |
+| 6 | Sequences | Tested, screen | Acceptance A, C, D, `test_campaigns`, `test_sending` | |
+| 7 | Gmail connection and sync | **Stand-in only** | `test_gmail_dispatch`, `test_campaigns`, `test_sending` | The owner's permission, then one supervised message to an own address |
+| 8 | Replies found and classified | Tested | Acceptance A, C, `test_sending` | Rules, not a model. Anyone can correct a meaning |
+| 9 | Follow-ups stop on reply or opt-out | Tested | Acceptance A, C, D, `test_campaigns` | Without `gmail.readonly`, replies are entered by hand |
+| 10 | Investor history | Tested, screen | `test_fundraising`, `test_directory` | |
+| 11 | Meetings and due diligence | Tested, screen | `test_meetings`, `test_fundraising` | Google Calendar tested with a stand-in |
+| 12 | Funding commitments | Tested, screen | Acceptance E, `test_investor_pipeline` | |
+| 13 | B2B discovery | Tested | Acceptance C, `test_leadgen` | A search provider key |
+| 14 | Lead qualification | Tested, screen | Acceptance C, `test_sales` | |
+| 15 | Customer outreach | Tested, screen | Acceptance C, D, `test_campaigns` | As 7 |
+| 16 | Sales CRM connected | Tested, screen | Acceptance C, `test_sales`, `test_directory` | |
+| 17 | Proposals and meetings | Tested, screen | Acceptance C, `test_sales`, `test_meetings` | No e-signature |
+| 18 | Automation and approvals | Tested, screen | `test_automations`, `test_platform_core`, Acceptance D | Run once with a real worker and Redis, not in production |
+| 19 | Dashboard from records | Tested, screen | Acceptance A, B, C, E | |
+| 20 | Tests pass, documents match | Done | Below | |
+
+Also in this release: 29 agents with their own tools, limits and run history
+(`test_agents_run`); tags, own fields, saved lists, duplicates and export
+(`test_directory`); erasing a person (`test_directory`).
+
+By design there is no LinkedIn automation, open or click tracking, guessed
+addresses, or sending without approval unless an approver switches it on.
 
 States used: **Verified** (existed before and still passes), **Incomplete**
 (works in part), **New** (built and tested in this work), **External** (done by
 ERPNext, exercised against a running instance), **Blocked**, **Not started**.
 
-## Feature matrix
+## Whole platform
+
+Section numbers are those of the earlier company-wide specification. Its sections 1
+to 5 were not in the text received, so nothing here was checked against them.
 
 | § | Feature | State | Where | Tests | Limits |
 |---|---|---|---|---|---|
@@ -45,11 +84,11 @@ ERPNext, exercised against a running instance), **Blocked**, **Not started**.
 | 17 | General document store | Not started | | | |
 | 18 | Links between lead, quotation, order and ERP records | New | `erp_links`, foreign keys | `test_sales`, `test_erpnext_live` | |
 | 19 | Drafting agents, 70 skills, review | Verified | `src/ai_engine` | `test_agents_api`, `test_cfo_agent` | Never run against a real model |
-| 19 | Agent registry and command centre | Not started | | | |
-| 20 | Scheduled jobs | Verified | `src/scheduler` | `test_cli_and_startups` | |
+| 19 | Agent registry: inputs, tools, sources, cost, retries, time limit, review | New | `src/agents`, AI agents | `test_agents_run`, UI walkthrough | Fundraising, sales and CRM only |
+| 20 | Scheduled jobs: history, rehearsal, retries, problems, switching off, schedule | New | `src/automation`, Automation centre | `test_automations`, UI walkthrough | |
 | 20 | Weekly company report: thirteen parts by role, compared with the week before, comments, review | New | `src/reports`, Weekly report | `test_weekly_report`, `test_erpnext_live`, UI walkthrough | Engineering changes, warranty and HR are named as missing until those modules exist. No separate project report |
 | 20 | Configurable workflows | Not started | | | |
-| 21 | Overview, inbox, approvals, search, role-based menus | New | `src/dashboard/frontend` | UI walkthrough, `test_ui_serving` | The calendar covers compliance dates only |
+| 21 | Overview, next actions, approvals, search, role-based menus | New | `src/dashboard/frontend` | UI walkthrough, `test_ui_serving` | The calendar covers compliance dates only |
 | 22–24 | Accounts, roles, sessions, audit, startup migrations | New | `src/core` | `test_platform_core` | No second factor or single sign-on |
 | 24 | Customer and vendor portals | Not started | | | No portal role exists, so nobody outside has access |
 | 27 | Reports from the ledger | External | Operations | `test_erpnext_live` | |
@@ -59,17 +98,14 @@ ERPNext, exercised against a running instance), **Blocked**, **Not started**.
 
 | Check | Result |
 |---|---|
-| Unit tests | 644 passed |
-| Integration tests, PostgreSQL | 177 passed |
+| Unit tests | 689 passed |
+| Integration tests, PostgreSQL, acceptance A to E included | 255 passed |
 | ERPNext 16.64.0, running instance | 8 passed |
-| Interface walkthrough in Chromium, including ERPNext | passed |
+| Interface walkthrough in Chromium | passed |
 | Migrations: empty, adopted, concurrent, reversed | passed |
 | Known vulnerabilities in dependencies | 1, ignored by name: Pillow `ImageMath`, no fix released, not used here |
 | Static security scan, high severity | none |
 | `mypy` | not run in this work; previously 271 errors, advisory in CI |
-
-Fewer unit tests than before: the old fundraising API tests ran on SQLite and were
-replaced by integration tests on PostgreSQL.
 
 Not verified: real email delivery or mailbox reading, a real search provider, a real language model, production deployment
 of this version, load, and use by actual staff.
@@ -84,17 +120,24 @@ of this version, load, and use by actual staff.
 - The shared API key still works until `ALLOW_SHARED_API_KEY=false`. It cannot
   approve anything that goes through the approval service.
 
-## Backlog, in order
+## Next for release 1
 
-1. **Feed closed ERPNext months into finance periods as drafts** (§7). *Next task.*
+1. Connect the owner's Gmail and send one supervised message to an own address, reply
+   to it, and see the sequence stop. **Next task**, and it needs the owner.
+2. Load the company facts and attach their evidence.
+3. Add a search provider key and run one search on each side.
+4. Rehearse the upgrade on a copy of the production database, then release.
+
+## Backlog for later releases, in order
+
+1. **Feed closed ERPNext months into finance periods as drafts** (§7).
    Burn and runway, also in the weekly report, use these once approved.
 2. General document store with access levels (§17). Move compliance evidence and
    data-room files into it.
 3. Engineering change requests and test records (§11).
 4. RFQ and quotation comparison, quality inspection, serial numbers (§8, 9, 12).
 5. After-sales, HR, marketing (§13, 15, 14).
-6. Agent registry and workflow screens (§19, 20, 26).
-7. Second factor, then customer and vendor portals (§24).
+6. Second factor, then customer and vendor portals (§24).
 
 ## Decisions only the company can make
 
@@ -103,11 +146,14 @@ of this version, load, and use by actual staff.
 - **GST and TDS treatment**, from an accountant.
 - **Compliance rules and dates**, from the CA, company secretary, lawyer and drone
   consultant. The register starts empty of them on purpose.
-- **Gmail permissions.** `gmail.send` sends. `gmail.compose` adds drafts and
-  `gmail.readonly` adds automatic replies; both are wider.
+- **Google permissions.** `gmail.send` sends. `gmail.compose` adds drafts,
+  `gmail.readonly` reads replies, and `calendar.freebusy` and `calendar.events` add
+  the calendar. All are wider than sending alone.
 - **A search provider key**, and whether to search every night. It may be charged per search.
 - **Technology readiness level and verified product claims.** Grant drafts leave them
   blank until recorded.
 - **Opening cash**: the cash held before the first recorded month. The weekly report
   leaves runway out until `OPENING_CASH` is set.
-- **Release.** Nothing here has been deployed.
+- **A second approver account.** Nobody can approve their own request.
+- **Release.** An earlier version is on the server; none of this work is. Merging to
+  `main` starts a deployment, which at present fails when GitHub signs in to AWS.

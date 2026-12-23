@@ -5,19 +5,26 @@ Aerora Dynamics Private Limited — DeepTech Outreach Platform
 All checkouts live in `.upstream/`, which is git-ignored. Nothing in `.upstream/`
 ships. Only code explicitly listed as **Adopted** below has been integrated.
 
+> **Reconciled 2026-12-23.** This file used to say that Outreachr, the VC
+> fundraising skill, Docling and Crawl4AI were only cloned, while the status file
+> described Outreachr as in use. The source, commits and tests were checked: parts
+> of Outreachr and the VC skill **are** adopted (commits `60822bd` and `f3607b5`),
+> and Docling and Crawl4AI have tested adapters without the libraries being
+> installed (commit `0eb2962`). The tables below now say so.
+
 Retrieval date for every checkout: **2026-12-17**
 
 ## Pinned checkouts
 
 | Repository | Commit SHA | Default branch | Licence | Status |
 |---|---|---|---|---|
-| [lalalune/outreachr](https://github.com/lalalune/outreachr) | `203b66adbcb1109d2435aea01b2c0695b1e6e4fe` | `main` | Apache-2.0 | Cloned + inspected |
+| [lalalune/outreachr](https://github.com/lalalune/outreachr) | `203b66adbcb1109d2435aea01b2c0695b1e6e4fe` | `main` | Apache-2.0 | **Adopted** in part (ported) |
 | [howieyoung/ir-kit](https://github.com/howieyoung/ir-kit) | `5f1c0b93c29c5171be9de9ae6fef97d9ac2edddf` | `main` | MIT | **Partially adopted** |
 | [Kalibrio/fundraising-os](https://github.com/Kalibrio/fundraising-os) | `5a17f8f038fbf69ca24fa88ddcfba48fe03c81b9` | `master` | MIT | **Adopted** (skills) |
-| [Overdrive-Consulting/vc-fundraising-skill](https://github.com/Overdrive-Consulting/vc-fundraising-skill) | `04c377235dc3adecaa38d861ec9127854c314602` | `main` | MIT | Cloned + inspected |
+| [Overdrive-Consulting/vc-fundraising-skill](https://github.com/Overdrive-Consulting/vc-fundraising-skill) | `04c377235dc3adecaa38d861ec9127854c314602` | `main` | MIT | **Adopted** (skills, schemas) |
 | [gokulsvision/crewm8-cfo-skills](https://github.com/gokulsvision/crewm8-cfo-skills) | `c814ff97743e465d5b8470994d93ada12fc9921c` | `main` | MIT | **Adopted** (skills) |
-| [docling-project/docling](https://github.com/docling-project/docling) | `75bbd034f05c967a1b38e63995f78b447acf34e2` | `main` | MIT | Cloned + inspected |
-| [unclecode/crawl4ai](https://github.com/unclecode/crawl4ai) | `67b33bd827ca110c171d1e28100c26c03de0946f` | `main` | Apache-2.0 | Cloned + inspected |
+| [docling-project/docling](https://github.com/docling-project/docling) | `75bbd034f05c967a1b38e63995f78b447acf34e2` | `main` | MIT | Adapter only, library not installed |
+| [unclecode/crawl4ai](https://github.com/unclecode/crawl4ai) | `67b33bd827ca110c171d1e28100c26c03de0946f` | `main` | Apache-2.0 | Adapter only, library not installed here |
 
 `fundraising-os` tracks `master`, not `main`. Clone commands that assume `main`
 will fail against it.
@@ -156,25 +163,56 @@ performs no execution and the API is read-only.
 
 ---
 
-## Not yet adopted
+### 4. Outreachr — investor pipeline and send controls
 
-The following were cloned and inspected only. No code from them is in the
-application. Claims of integration would be false.
+| Field | Value |
+|---|---|
+| Upstream | `lalalune/outreachr` @ `203b66ad` |
+| Licence | Apache-2.0. Licence and `NOTICE` kept in `licenses/third_party/`, and named in the root `NOTICE` |
+| Source | `packages/core`: `migrations.ts` and its targets, pipeline, messages, suppression and ledger logic |
+| Destination | Tables in `src/database/models.py`; `src/investors/pipeline.py`, `src/investors/scoring.py`, `src/outreach/sending.py` |
+| Method | Port from TypeScript to Python and PostgreSQL. No upstream file is copied |
+| Tests | `test_investor_pipeline`, `test_outreach_sending`, `test_sending`, `test_acceptance` |
+| Commit | `60822bd` |
 
-| Upstream | Verified contents | Intended destination |
-|---|---|---|
-| `outreachr` | 398 files; TypeScript monorepo (`apps/`, `packages/`) | `src/investors/`, `src/crm/`, `src/outreach/` |
-| `vc-fundraising-skill` | 8 skills under `.claude/skills/` (the 6 named in the brief, plus `export-csv` and `reset`) | `src/investors/research/`, `src/ai_engine/skills/investor_research/` |
-| `docling` | 2,141 files; Python package | `src/documents/docling_adapter.py` (pinned dependency, not vendored) |
-| `crawl4ai` | 1,036 files; Python package | `src/crawler/adapters/crawl4ai_adapter.py` (pinned dependency, not vendored) |
+**Changed since:** sixteen pipeline stages, separate figures for each kind of
+money, customers as well as investors, follow-ups under conditions, sending modes,
+and a claim that is committed before Gmail is called. Each ported file names its
+origin in its header.
 
-Skill counts were verified by counting `SKILL.md` files in each checkout and
-match the figures in the engineering brief.
+**Not taken:** the hosted and desktop applications, billing, connectors, bundled
+third-party code and the sample investor database.
 
-**Imported but not yet connected to data.** The two skill packs above are
-registered and servable, but no skill is yet fed Aerora's financial or pipeline
-records, and no skill output is yet persisted as a platform record. Until the
-database layer lands, these are available instructions, not working workflows.
+### 5. VC fundraising skill — investor research
+
+| Field | Value |
+|---|---|
+| Upstream | `Overdrive-Consulting/vc-fundraising-skill` @ `04c37723` |
+| Licence | MIT |
+| Destination | `src/ai_engine/skills/investor_research/` (8 skills and schemas, unmodified); ideas adapted in `src/investors/research/`, `src/investors/enrichment/`, `src/investors/scoring.py` |
+| Tests | `test_skill_registry`, `test_fundraising`, `test_agents_run` |
+| Commit | `f3607b5` |
+
+Apify and Exa are not needed; the platform's own search providers are used.
+
+### 6. IR Kit — investor relations skills
+
+11 skills from the repository in section 1, under
+`src/ai_engine/skills/investor_relations/`, with `ATTRIBUTION.md`.
+
+### 7. Docling and Crawl4AI — adapters
+
+`src/documents/docling_adapter.py` and `src/crawler/adapters/crawl4ai_adapter.py`
+call the published packages and are tested with stand-ins
+(`test_document_and_crawler_adapters`). Neither library is installed in the
+development container, so **neither has processed a real document or page here**.
+Without them, text files and plain web pages still work.
+
+## How the skills are used
+
+The 70 skills give instructions. `src/agents/registry.py` pairs them with 29
+agents, which receive only the records their tools read, and whose output is saved
+as a run to be reviewed. A skill cannot call a tool or reach a record by itself.
 
 ## Notes for future adoption
 
@@ -185,8 +223,8 @@ on their full maintenance burden for no benefit.
 **Crawl4AI prints a promotional cloud banner.** `crawl4ai/cloud_notice.py`
 writes to stderr on first crawler start, after setup, and when a crawl is
 blocked by anti-bot protection. Set `CRAWL4AI_NO_CLOUD_NOTICE=1` in production.
-This is advertising only and carries no licence obligation; Crawl4AI is
-Apache-2.0.
+That banner is only advertising, but its licence does require a credit, which is in
+the root `NOTICE`.
 
 **Apache-2.0 obligations** apply to `outreachr` and `crawl4ai`: on adoption,
 retain the licence, state modifications, and preserve any `NOTICE` content.

@@ -46,6 +46,7 @@ async function renderKind(host, nav, kind) {
   ]);
   const about = kinds.find((k) => k.kind === kind);
   const fields = about.fields.filter((f) => f.is_active);
+  const person = kind === 'investor_person' || kind === 'contact';
   const looked = q || tags.length;
   const go = (value) => { looking[kind] = value; reload(); };
   const at = (id) => items.find((i) => i.id === id);
@@ -56,10 +57,11 @@ async function renderKind(host, nav, kind) {
       ${looked ? html`<p class="muted">Showing ${q ? `"${q}"` : 'all'}${tags.length ? ` tagged ${tags.join(' and ')}` : ''}.</p>` : ''}
       ${table([
         ['Name', (r) => html`<a href="${r.link}">${r.label}</a><div class="muted">${r.title}</div>`],
-        ...(kind === 'investor_person' || kind === 'contact' ? [['Organisation', (r) => r.organisation], ['Email', (r) => r.work_email ?? r.email]] : [['Website', (r) => r.website ?? r.domain]]),
+        ...(person ? [['Organisation', (r) => r.organisation], ['Email', (r) => r.work_email ?? r.email]] : [['Website', (r) => r.website ?? r.domain]]),
         ['Tags', (r) => r.tags.join(', ')],
         ...fields.map((f) => [f.label, (r) => r.values[f.id]]),
-        ['', (r) => about.can_write && html`<div class="inline-actions">${button('retag', 'Tags', { id: r.id })}${fields.length ? button('fill', 'Fields', { id: r.id }) : ''}</div>`],
+        ['', (r) => about.can_write && html`<div class="inline-actions">${button('retag', 'Tags', { id: r.id })}${fields.length ? button('fill', 'Fields', { id: r.id }) : ''}
+          ${about.can_merge && person ? button('erase', 'Erase', { id: r.id }) : ''}</div>`],
       ], items, 'None found.')}`, html`<div class="inline-actions">${button('find', 'Search')}${looked ? button('all', 'Show all') : ''}
         <a href="#/directory/${NAMES[kind]}/duplicates">Duplicates</a>
         ${about.can_write ? html`${looked ? button('save', 'Save this list') : ''}${button('field', 'Add a field')}${button('export', 'Export CSV')}` : ''}</div>`)}
@@ -86,6 +88,14 @@ async function renderKind(host, nav, kind) {
       await api.put(`${D}/${kind}/${id}/fields`, { values });
       reload();
     }),
+    erase: ({ id }) => ask(`Erase ${at(id).label}`, [
+      { name: 'reason', label: 'Why, without repeating personal details', type: 'textarea', required: true,
+        hint: 'Removes their name, contact details, notes and the text of messages, and stops anyone writing to them. Check meeting notes, lead notes and files yourself. It cannot be undone.' },
+    ], async (v) => {
+      await api.post(`${D}/${kind}/${id}/erase`, v);
+      toast('Erased');
+      reload();
+    }, 'Erase'),
     field: () => ask('Add a field', [
       { name: 'label', label: 'Name', required: true },
       { name: 'type', label: 'Type', required: true, options: ['text', 'number', 'date', 'choice'], value: 'text' },

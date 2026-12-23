@@ -19,18 +19,32 @@ from sqlalchemy import delete, func, inspect, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.config.constants import DispatchStatus, SuppressionScope, SuppressionSource
+from src.config.settings import Settings
 from src.core.audit import json_safe, record
 from src.core.identity import Principal
 from src.core.models import WorkItem
 from src.crm.models import CrmField, CrmList, CrmSeparate, CrmTag, CrmValue, FieldType, RecordKind
 from src.database.models import (
+    AgentRun,
     Base,
     FundraisingRound,
     InvestorFirm,
     InvestorPerson,
     InvestorTarget,
+    OutreachMessage,
+    SendLedger,
 )
-from src.sales.models import SalesAccount, SalesContact
+from src.investors.models import InvestorActivity
+from src.investors.outreach import InvestorOutreach
+from src.outreach.models import CampaignRecipient
+from src.outreach.sending import SendControls
+from src.sales.enums import LawfulBasis
+from src.sales.models import AccountFinding, SalesAccount, SalesActivity, SalesContact
+from src.sales.outreach import SalesOutreach
+
+#: Stands where a text about an erased person was.
+GONE = "Removed: this person's data was erased"
 
 
 class DirectoryError(ValueError):
@@ -473,6 +487,119 @@ class Directory:
                reason)  # fmt: skip
         await self.session.flush()
         return await self.session.get(spec.model, keep_id)
+
+    async def erase(
+        self, kind: RecordKind, record_id: int, reason: str, settings: Settings
+    ) -> None:
+        """Remove what we hold about one person, at their request or when no longer needed.
+
+        The numbered record stays, without a name, so that counts and approvals
+        still add up. Their address stays in two places only: the do-not-contact
+        list, so that nobody writes again, and the send record that proves what
+        was sent. The audit trail cannot be edited.
+        """
+        spec = self._kind(kind, "approve")
+        if not spec.email:
+            raise DirectoryError("Only a person can be erased")
+        person = await self.session.get(spec.model, record_id, with_for_update=True)
+        if person is None:
+            raise LookupError(f"No {kind.value.replace('_', ' ')} {record_id}")
+        kinds = SalesOutreach if spec.area == "sales" else InvestorOutreach
+        side = kinds(self.session, self.by, settings)
+        await side.cancel_unsent(person, "Erased")
+        await self.session.flush()
+        column = side.message_column
+        mine = select(OutreachMessage.id).where(column == record_id)
+        moving = await self.session.scalar(
+            select(SendLedger.id)
+            .where(
+                SendLedger.message_id.in_(mine),
+                SendLedger.dispatch_status.in_(
+                    [DispatchStatus.RESERVED, DispatchStatus.DISPATCHING, DispatchStatus.AMBIGUOUS]
+                ),
+            )
+            .limit(1)
+        )
+        if moving:
+            raise DirectoryError(
+                "A message to them is being sent, or it is unclear whether it was. Settle it first."
+            )
+        address = (getattr(person, spec.email) or "").strip().lower()
+        if address:
+            await SendControls(self.session).add_suppression(
+                scope=SuppressionScope.EMAIL, value=address,
+                # Like an opt-out, nobody here can lift it on their behalf.
+                reason="Their data was erased", source=SuppressionSource.UNSUBSCRIBE,
+            )  # fmt: skip
+        if spec.area == "sales":
+            blank = ("title", "department", "phone", "linkedin_url", "email")
+            timeline, who = SalesActivity, SalesActivity.contact_id
+            await self.session.execute(
+                delete(AccountFinding).where(
+                    or_(
+                        AccountFinding.contact_id == record_id,
+                        func.lower(AccountFinding.value) == (address or None),
+                    )
+                )
+            )
+        else:
+            blank = ("title", "city", "bio", "linkedin_url", "work_email")
+            timeline, who = InvestorActivity, InvestorActivity.person_id
+            person.normalized_name = f"erased person {record_id}"
+        person.full_name = "Erased person"
+        for name in (*blank, "source_url", "evidence", "lawful_basis_note"):
+            setattr(person, name, None)
+        person.lawful_basis = LawfulBasis.NONE
+        await self._erase_copies(timeline, who == record_id, mine)
+        await self.session.execute(update(timeline).where(who == record_id).values(summary=GONE))
+        await self.session.execute(
+            update(OutreachMessage)
+            .where(column == record_id)
+            .values(subject=GONE, body_text=GONE, attachments={})
+        )
+        await self.session.execute(
+            update(CampaignRecipient).where(side.recipient_column == record_id).values(note=None)
+        )
+        await self.session.execute(
+            delete(CrmTag).where(CrmTag.kind == kind, CrmTag.record_id == record_id)
+        )
+        own = select(CrmField.id).where(CrmField.kind == kind)
+        await self.session.execute(
+            delete(CrmValue).where(CrmValue.record_id == record_id, CrmValue.field_id.in_(own))
+        )
+        # The reason is recorded; what was removed is not.
+        record(self.session, self.by, f"{spec.subject}.erased", spec.subject, record_id,
+               reason=reason)  # fmt: skip
+        await self.session.flush()
+
+    async def _erase_copies(self, timeline: Any, theirs: Any, messages: Any) -> None:
+        """Their replies in tasks, and texts agents wrote to them or about their replies."""
+        replies = (
+            await self.session.execute(
+                select(timeline.id, timeline.summary).where(
+                    theirs, timeline.reply_class.is_not(None)
+                )
+            )
+        ).all()
+        for _, text in replies:
+            await self.session.execute(
+                update(WorkItem)
+                .where(
+                    WorkItem.kind == "reply",
+                    WorkItem.description.startswith(text[:2000], autoescape=True),
+                )
+                .values(title="Reply from an erased person", description=GONE)
+            )
+        area = "sales" if timeline is SalesActivity else "fundraising"
+        about = or_(
+            AgentRun.result["message_id"].as_integer().in_(messages),
+            AgentRun.inputs["reply_id"].as_integer().in_([i for i, _ in replies]),
+        )
+        await self.session.execute(
+            update(AgentRun)
+            .where(AgentRun.area == area, about)
+            .values(result={"summary": GONE, "lines": [], "warnings": []})
+        )
 
     async def _one_history(self, spec: Kind, keep_id: int, gone_id: int) -> None:
         """The same investor twice in one round has two histories, and counts twice."""

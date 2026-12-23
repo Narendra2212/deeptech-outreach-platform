@@ -17,6 +17,7 @@ unreachable.
 
 - **Ambiguous sends.** A message whose outcome is unknown is never retried. Look
   in the sender's mailbox and settle it by hand.
+- **Automation centre › Problems.** Jobs that gave up. Read why, then **Try again** or **Close**.
 - **Overdue tasks and approvals** on the overview.
 - **Audit trail**, Admin › Audit: entries marked *unverified* came from the shared key.
 

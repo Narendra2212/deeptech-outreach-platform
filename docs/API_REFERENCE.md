@@ -140,6 +140,7 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | POST | `/api/directory/{kind}/export` | signed in | The records found, as CSV. Who exported what is recorded. |
 | POST | `/api/directory/{kind}/merge` | signed in | Move everything to one record and remove the other. Cannot be undone. |
 | POST | `/api/directory/{kind}/separate` | signed in | Say that two records only look alike, so they are not listed again. |
+| POST | `/api/directory/{kind}/{record_id}/erase` | signed in | Remove what is held about a person, and never write to them again. Cannot be undone. |
 | PUT | `/api/directory/{kind}/{record_id}/fields` | signed in | Set Values |
 | PUT | `/api/directory/{kind}/{record_id}/tags` | signed in | Set Tags |
 

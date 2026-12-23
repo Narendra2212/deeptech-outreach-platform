@@ -444,6 +444,13 @@ try {
   const [csv] = await Promise.all([founder.waitForEvent('download'), press(founder, 'Export CSV')]);
   assert.equal(csv.suggestedFilename(), 'companies.csv');
 
+  // A person can be erased; their name goes everywhere at once.
+  await go(founder, 'directory/contacts');
+  await founder.locator('#view tr', { hasText: 'Purchase team' }).getByRole('button', { name: 'Erase', exact: true }).click();
+  await fill(founder, { reason: 'They asked us to' });
+  await founder.getByText('Erased person').first().waitFor();
+  assert.equal(await founder.getByText('Purchase team').count(), 0);
+
   // Automations say what they do, and an administrator can switch one off.
   await go(founder, 'automations');
   await shot(founder, 'automations');
