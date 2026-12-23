@@ -5,8 +5,11 @@ Branch: `feat/upstream-integration` · Reviewed: **2026-12-19**
 
 > **Update, 2026-12-23.** Sections 1.2 and 1.3 are resolved in code: people have
 > accounts and roles, and migrations run at startup and adopt the present
-> production database. That version **has not been deployed**, and the verdict is
-> still **not ready for production**. Before releasing it:
+> production database. **Release 1 was deployed on 2026-12-23 at 13:09 UTC**: every
+> service is up and the database upgraded to `20261231_15`. The run was marked failed
+> because the scheduler had its health check switched off, which `up --wait` refuses;
+> that is corrected. Steps 1 and 2 below are done. The verdict is still **not ready
+> for daily use** until 3 to 5 are:
 >
 > 1. Back up the production database and rehearse the upgrade on a copy.
 > 2. Copy the changed `docker-compose.prod.yml` and `deploy.sh` to the server;
@@ -288,7 +291,7 @@ through the API.
 | Metrics and alerting | None. Minimum: ambiguous-send count, failed dispatch rate, unapproved-period age |
 | Rate limiting on the API | None |
 | Dependency upper bounds / lockfile | **Missing.** Unbounded `>=` ranges already broke the build once; a fresh resolve can break it again silently |
-| GitHub sign-in to AWS | Refused on 2026-12-23. CloudTrail shows why: GitHub sends the owner and repository ids in the subject (repositories created after 15 July 2026), and the role trusts the name without them. The role also did not allow the `production` environment, which the deploy job uses. Both are corrected in `infra/aws`, **not yet applied in AWS** |
+| GitHub sign-in to AWS | Refused on 2026-12-23. CloudTrail shows why: GitHub sends the owner and repository ids in the subject (repositories created after 15 July 2026), and the role trusts the name without them. The role also did not allow the `production` environment, which the deploy job uses. Both are corrected in `infra/aws`, applied in AWS the same day |
 | Root user for AWS access | In use. Create an IAM user or Identity Center principal and stop using root |
 | CORS | Wildcard in development, fixed origin in production. Verify before exposure |
 | Celery worker deployment | Declared; dispatch worker not yet scheduled |
