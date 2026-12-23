@@ -22,6 +22,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from src.grants.rules import Rule, rules_in
 from src.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -154,6 +155,8 @@ class ExtractedGrant:
     eligibility: str | None = None
     sectors: tuple[str, ...] = ()
     unresolved: tuple[str, ...] = ()
+    #: Conditions recognised in the text, for a person to confirm.
+    conditions: tuple[Rule, ...] = ()
 
     @property
     def needs_review(self) -> bool:
@@ -483,6 +486,7 @@ def parse_grant_page(
         eligibility=eligibility,
         sectors=sectors,
         unresolved=tuple(unresolved),
+        conditions=tuple(rules_in(text or "", trl_min=trl_min, trl_max=trl_max)),
     )
 
     if extraction.needs_review:

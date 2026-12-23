@@ -1,15 +1,17 @@
 """Grants: what was found, and applications from checklist to money spent."""
 
+import asyncio
 from datetime import date
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import Field
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 
+from src.company.profile import load_profile
 from src.config.constants import OpportunityType
 from src.config.settings import get_settings
-from src.core.audit import json_safe, record
+from src.core.audit import apply_changes, json_safe, record
 from src.dashboard.backend.deps import Caller, Session
 from src.dashboard.backend.routers.common import (
     Currency,
@@ -24,14 +26,34 @@ from src.dashboard.backend.routers.common import (
     out,
     page,
     patch_of,
+    read_upload,
     refusals,
     sent,
 )
 from src.dashboard.backend.routers.core import approval_out
 from src.database.models import Opportunity
-from src.grants.applications import Applications, assess, save_discovered, summary
+from src.grants.applications import Applications, GrantError, assess, summary
+from src.grants.discovery import CrawlBudget
 from src.grants.extraction import parse_grant_page
-from src.grants.models import GrantApplication, GrantState
+from src.grants.models import (
+    FundingKind,
+    GrantApplication,
+    GrantDetail,
+    GrantSource,
+    GrantState,
+    ProgrammeStatus,
+    SourceKind,
+)
+from src.grants.programmes import (
+    Programmes,
+    Reader,
+    eligibility_of,
+    pdf_text,
+    save_with_rules,
+    search_sources,
+    sources,
+)
+from src.grants.rules import RuleKind
 
 router = APIRouter(prefix="/api/grants", tags=["grants"])
 
@@ -51,61 +73,337 @@ class PageIn(In):
     country: Annotated[str, Field(max_length=100)] | None = None
 
 
-def found_out(row: Opportunity) -> dict[str, Any]:
-    assessment = assess(row, get_settings()).as_dict()
-    return json_safe(
-        {
-            "id": row.id,
-            "is_verified": row.is_verified,
-            "last_read_at": row.last_scraped_at,
-            "assessment": assessment,
-            **assessment["grant"],
-        }
-    )
+class EvidenceNoteIn(In):
+    evidence: Reason
+
+
+async def found_out(session, rows: list[Opportunity]) -> list[dict[str, Any]]:
+    """Programmes with how relevant they are and, separately, whether we may apply."""
+    settings = get_settings()
+    profile = await load_profile(session, settings)
+    eligibility = await eligibility_of(session, rows, settings)
+    details = {
+        d.opportunity_id: d
+        for d in await session.scalars(
+            select(GrantDetail).where(GrantDetail.opportunity_id.in_([r.id for r in rows]))
+        )
+    }
+    shown = []
+    for row in rows:
+        assessment = assess(row, settings, profile).as_dict()
+        detail = details.get(row.id)
+        shown.append(
+            json_safe(
+                {
+                    **assessment.pop("grant"),
+                    "id": row.id,
+                    "name": row.name,
+                    "country": row.country if row.country != "unknown" else None,
+                    "deadline": row.application_closes,
+                    "opens_on": row.application_opens,
+                    "is_rolling": row.is_rolling,
+                    "currency": row.funding_currency,
+                    "funding_min": detail.amount_min if detail else None,
+                    "funding_max": detail.amount_max if detail else None,
+                    "is_verified": row.is_verified,
+                    "last_read_at": row.last_scraped_at,
+                    "assessment": assessment,
+                    "eligibility": eligibility[row.id].as_dict(),
+                    "detail": out(detail) if detail else None,
+                }
+            )
+        )
+    return shown
+
+
+FoundOrder = Literal["relevance", "closing", "newest"]
 
 
 @router.get("/found")
-async def list_found(session: Session, limit: Limit = 100, offset: Offset = 0):
-    """Programmes found on funders' sites, best fit first. None is confirmed."""
-    query = select(Opportunity).where(
-        Opportunity.opportunity_type == OpportunityType.GRANT, Opportunity.is_active
+async def list_found(
+    session: Session,
+    limit: Limit = 100,
+    offset: Offset = 0,
+    q: Annotated[str | None, Query(max_length=200)] = None,
+    country: Annotated[str | None, Query(max_length=100)] = None,
+    kind: FundingKind | None = None,
+    status: ProgrammeStatus | None = None,
+    open_only: bool = False,
+    order: FoundOrder = "relevance",
+):
+    """Programmes found or added. The list covers the sources read, not everything."""
+    query = (
+        select(Opportunity)
+        .outerjoin(GrantDetail, GrantDetail.opportunity_id == Opportunity.id)
+        .where(Opportunity.opportunity_type == OpportunityType.GRANT, Opportunity.is_active)
     )
-    order = [
-        Opportunity.opportunity_score.desc().nulls_last(),
-        Opportunity.application_closes.asc().nulls_last(),
-        Opportunity.id,
-    ]
-    total, rows = await page(session, query, order, limit, offset)
-    return {"total": total, "items": [found_out(r) for r in rows]}
+    if q:
+        query = query.where(
+            or_(
+                Opportunity.name.icontains(q, autoescape=True),
+                GrantDetail.funder.icontains(q, autoescape=True),
+            )
+        )
+    if country:
+        query = query.where(func.lower(Opportunity.country) == country.strip().lower())
+    if kind:
+        query = query.where(GrantDetail.funding_kind == kind)
+    if status:
+        query = query.where(GrantDetail.status == status)
+    if open_only:
+        query = query.where(
+            Opportunity.is_rolling
+            | Opportunity.application_closes.is_(None)
+            | (Opportunity.application_closes >= date.today())
+        )
+    first = {
+        "relevance": Opportunity.opportunity_score.desc().nulls_last(),
+        "closing": Opportunity.application_closes.asc().nulls_last(),
+        "newest": Opportunity.id.desc(),
+    }[order]
+    by = [first, Opportunity.application_closes.asc().nulls_last(), Opportunity.id]
+    total, rows = await page(session, query, by, limit, offset)
+    return {"total": total, "items": await found_out(session, rows)}
+
+
+async def _keep(session, caller, grant) -> dict[str, Any]:
+    await save_with_rules(session, [grant], get_settings())
+    row = await session.scalar(
+        select(Opportunity).where(
+            Opportunity.opportunity_type == OpportunityType.GRANT,
+            Opportunity.application_url == grant.source_url[:500],
+        )
+    )
+    record(session, caller, "grant.page_read", "opportunity", row.id)
+    await session.commit()
+    return (await found_out(session, [row]))[0]
 
 
 @router.post("/found", status_code=201)
 async def read_page(payload: PageIn, session: Session, caller: Caller):
     """Read a pasted programme page the way the weekly search does."""
-    settings = get_settings()
-    grant = parse_grant_page(**payload.model_dump(), known_sectors=settings.company_sectors)
-    await save_discovered(session, [grant], settings)
-    row = await session.scalar(
-        select(Opportunity).where(
-            Opportunity.opportunity_type == OpportunityType.GRANT,
-            Opportunity.application_url == payload.source_url[:500],
-        )
+    known = get_settings().company_sectors
+    return await _keep(
+        session, caller, parse_grant_page(**payload.model_dump(), known_sectors=known)
     )
-    record(session, caller, "grant.page_read", "opportunity", row.id)
+
+
+@router.post("/found/pdf", status_code=201)
+async def read_pdf(
+    request: Request,
+    session: Session,
+    caller: Caller,
+    name: Annotated[str, Query(min_length=1, max_length=300)],
+    source_url: Annotated[str, Query(pattern=r"^https?://", max_length=1000)],
+    country: Annotated[str | None, Query(max_length=100)] = None,
+):
+    """Read a funder's PDF guidelines, sent as the request body."""
+    content, _ = await read_upload(request, "guidelines.pdf")
+    async with refusals():
+        if not content.startswith(b"%PDF"):
+            raise GrantError("This file is not a PDF")
+        text = await asyncio.to_thread(pdf_text, content)
+        known = get_settings().company_sectors
+        return await _keep(
+            session,
+            caller,
+            parse_grant_page(
+                name=name, source_url=source_url, text=text, country=country, known_sectors=known
+            ),
+        )
+
+
+class DetailIn(In):
+    name: Annotated[str, Field(min_length=1, max_length=500)]
+    funder: Short | None = None
+    jurisdiction: Annotated[str, Field(max_length=200)] | None = None
+    funding_kind: FundingKind
+    status: ProgrammeStatus
+    currency: Currency
+    amount_min: Money | None = None
+    amount_max: Money | None = None
+    opens_on: date | None = None
+    closes_on: date | None = None
+    is_rolling: bool
+    matching: Text | None = None
+    eligible_expenses: Text | None = None
+    excluded_expenses: Text | None = None
+    apply_url: Link | None = None
+    guidelines_url: Link | None = None
+    required_documents: Text | None = None
+    contact: Text | None = None
+
+
+DetailPatch = patch_of(DetailIn)
+
+
+class RuleIn(In):
+    kind: RuleKind
+    #: A list, a number or nothing, depending on the kind.
+    value: Any = None
+    quote: Annotated[str, Field(min_length=3, max_length=5000)]
+    is_mandatory: bool = True
+
+
+class ConfirmIn(In):
+    value: Any = None
+
+
+class RulingIn(In):
+    is_met: bool
+    evidence: Reason
+
+
+class WhyIn(In):
+    reason: Reason
+
+
+async def _programme(session, caller, opportunity_id: int) -> tuple[Programmes, Opportunity]:
+    desk = Programmes(session, caller, get_settings())
+    return desk, await desk.get(opportunity_id)
+
+
+async def _one_found(session, row: Opportunity, desk: Programmes) -> dict[str, Any]:
     await session.commit()
     await session.refresh(row)
-    return found_out(row)
+    shown = (await found_out(session, [row]))[0]
+    return shown | {"rules": [out(r) for r in await desk.rules(row)]}
+
+
+@router.get("/found/{opportunity_id}")
+async def get_found(opportunity_id: int, session: Session, caller: Caller):
+    async with refusals():
+        desk, row = await _programme(session, caller, opportunity_id)
+        return await _one_found(session, row, desk)
+
+
+@router.patch("/found/{opportunity_id}")
+async def change_found(opportunity_id: int, payload: DetailPatch, session: Session, caller: Caller):
+    values = sent(payload, "name", "funding_kind", "status", "currency", "is_rolling")
+    async with refusals():
+        desk, row = await _programme(session, caller, opportunity_id)
+        await desk.update(row, values)
+        return await _one_found(session, row, desk)
+
+
+@router.post("/found/{opportunity_id}/verify")
+async def verify_found(
+    opportunity_id: int, payload: EvidenceNoteIn, session: Session, caller: Caller
+):
+    """Record that a person compared this with the funder's page today."""
+    async with refusals():
+        desk, row = await _programme(session, caller, opportunity_id)
+        await desk.verify(row, payload.evidence)
+        return await _one_found(session, row, desk)
+
+
+@router.post("/found/{opportunity_id}/rules", status_code=201)
+async def add_rule(opportunity_id: int, payload: RuleIn, session: Session, caller: Caller):
+    async with refusals():
+        desk, row = await _programme(session, caller, opportunity_id)
+        await desk.add_rule(row, **payload.model_dump())
+        return await _one_found(session, row, desk)
+
+
+@router.post("/found/{opportunity_id}/rules/{rule_id}/confirm")
+async def confirm_rule(
+    opportunity_id: int, rule_id: int, payload: ConfirmIn, session: Session, caller: Caller
+):
+    async with refusals():
+        desk, row = await _programme(session, caller, opportunity_id)
+        await desk.confirm_rule(row, await desk.rule(row, rule_id), payload.value)
+        return await _one_found(session, row, desk)
+
+
+@router.post("/found/{opportunity_id}/rules/{rule_id}/ruling")
+async def rule_on(
+    opportunity_id: int, rule_id: int, payload: RulingIn, session: Session, caller: Caller
+):
+    async with refusals():
+        desk, row = await _programme(session, caller, opportunity_id)
+        await desk.rule_on(row, await desk.rule(row, rule_id), payload.is_met, payload.evidence)
+        return await _one_found(session, row, desk)
+
+
+@router.post("/found/{opportunity_id}/rules/{rule_id}/remove")
+async def drop_rule(
+    opportunity_id: int, rule_id: int, payload: WhyIn, session: Session, caller: Caller
+):
+    async with refusals():
+        desk, row = await _programme(session, caller, opportunity_id)
+        await desk.drop_rule(row, await desk.rule(row, rule_id), payload.reason)
+        return await _one_found(session, row, desk)
 
 
 @router.post("/found/{opportunity_id}/dismiss")
 async def dismiss(opportunity_id: int, session: Session, caller: Caller):
-    row = await find(session, Opportunity, opportunity_id)
-    if row.opportunity_type != OpportunityType.GRANT:
-        raise HTTPException(status_code=404, detail=f"No grant {opportunity_id}")
+    async with refusals():
+        _, row = await _programme(session, caller, opportunity_id)
     row.is_active = False
     record(session, caller, "grant.dismissed", "opportunity", row.id)
     await session.commit()
     return {"id": opportunity_id, "is_active": False}
+
+
+# -- where programmes are looked for ---------------------------------------------------
+
+
+class GrantSourceIn(In):
+    name: Short
+    url: Link
+    kind: SourceKind
+    country: Annotated[str, Field(min_length=1, max_length=100)]
+    is_enabled: bool = True
+
+
+SourcePatch = patch_of(GrantSourceIn)
+
+
+@router.get("/sources")
+async def list_sources(session: Session):
+    rows = await sources(session)
+    await session.commit()
+    return {"items": [out(r) for r in rows]}
+
+
+@router.post("/sources", status_code=201)
+async def add_source(payload: GrantSourceIn, session: Session, caller: Caller):
+    await sources(session)
+    async with refusals():
+        row = GrantSource(**payload.model_dump())
+        session.add(row)
+        await session.flush()
+        record(session, caller, "grant.source_added", "grant_source", row.id)
+        await session.commit()
+    return out(row)
+
+
+@router.patch("/sources/{source_id}")
+async def change_source(source_id: int, payload: SourcePatch, session: Session, caller: Caller):
+    row = await find(session, GrantSource, source_id)
+    async with refusals():
+        changes = apply_changes(row, sent(payload, *GrantSourceIn.model_fields))
+        if changes:
+            record(session, caller, "grant.source_changed", "grant_source", row.id, changes)
+        await session.commit()
+        await session.refresh(row)
+    return out(row)
+
+
+@router.post("/sources/{source_id}/read")
+async def read_source(source_id: int, session: Session, caller: Caller):
+    """Read one source now. A few pages only; the weekly search reads more."""
+    row = await find(session, GrantSource, source_id)
+    settings = get_settings()
+    budget = CrawlBudget(
+        max_pages_per_portal=5, max_total_pages=7, min_interval_seconds=settings.crawl_delay
+    )
+    record(session, caller, "grant.source_read", "grant_source", row.id)
+    counts = await search_sources(
+        session, settings, reader=Reader(settings, budget=budget), only=row.id
+    )
+    await session.refresh(row)
+    return counts | {"source": out(row)}
 
 
 # -- applications ---------------------------------------------------------------------

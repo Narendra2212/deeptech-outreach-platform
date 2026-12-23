@@ -1,10 +1,12 @@
-"""Grant applications, from checklist to money spent."""
+"""Programmes and where they were found, and applications from checklist to money spent."""
 
 from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
+from typing import Any
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     CheckConstraint,
     Date,
@@ -20,6 +22,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.database.connection import Base
 from src.database.types import Stamped, str_enum
+from src.grants.rules import Finding, RuleKind
 
 MONEY = Numeric(20, 2)
 
@@ -153,3 +156,98 @@ class GrantExpense(Base):
     recorded_by: Mapped[str] = mapped_column(String(320), nullable=False)
 
     __table_args__ = (CheckConstraint("amount > 0", name="ck_grant_expense_amount"),)
+
+
+class FundingKind(StrEnum):
+    GRANT = "grant"
+    EQUITY = "equity"
+    DEBT = "debt"
+    REIMBURSEMENT = "reimbursement"
+    SUBSIDY = "subsidy"
+    PRIZE = "prize"
+    MIXED = "mixed"
+    UNKNOWN = "unknown"
+
+
+class ProgrammeStatus(StrEnum):
+    OPEN = "open"
+    FORTHCOMING = "forthcoming"
+    CLOSED = "closed"
+    UNKNOWN = "unknown"
+
+
+class SourceKind(StrEnum):
+    #: A page whose links lead to programmes.
+    SITE = "site"
+    #: An RSS or Atom feed the funder publishes.
+    FEED = "feed"
+
+
+class GrantDetail(Base, Stamped):
+    """What is known about a programme beyond the shared opportunity record."""
+
+    __tablename__ = "grant_details"
+
+    opportunity_id: Mapped[int] = mapped_column(
+        ForeignKey("opportunities.id", ondelete="CASCADE"), primary_key=True
+    )
+    funder: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    jurisdiction: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    funding_kind: Mapped[FundingKind] = mapped_column(
+        str_enum(FundingKind), nullable=False, default=FundingKind.UNKNOWN
+    )
+    status: Mapped[ProgrammeStatus] = mapped_column(
+        str_enum(ProgrammeStatus), nullable=False, default=ProgrammeStatus.UNKNOWN
+    )
+    amount_min: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    amount_max: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    #: What the applicant must put in, in the funder's words.
+    matching: Mapped[str | None] = mapped_column(Text, nullable=True)
+    eligible_expenses: Mapped[str | None] = mapped_column(Text, nullable=True)
+    excluded_expenses: Mapped[str | None] = mapped_column(Text, nullable=True)
+    apply_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    guidelines_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    required_documents: Mapped[str | None] = mapped_column(Text, nullable=True)
+    contact: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: When a person last compared this record with the funder's page.
+    last_verified_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    verified_by: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    evidence: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class GrantRule(Base, Stamped):
+    """One condition on who may apply."""
+
+    __tablename__ = "grant_rules"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    opportunity_id: Mapped[int] = mapped_column(
+        ForeignKey("opportunities.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    kind: Mapped[RuleKind] = mapped_column(str_enum(RuleKind), nullable=False)
+    value: Mapped[Any] = mapped_column(JSON(none_as_null=True), nullable=True)
+    is_mandatory: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    quote: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    confirmed_by: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    confirmed_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    #: For a condition only a person can judge.
+    ruling: Mapped[Finding | None] = mapped_column(str_enum(Finding), nullable=True)
+    ruling_evidence: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ruled_by: Mapped[str | None] = mapped_column(String(320), nullable=True)
+
+
+class GrantSource(Base, Stamped):
+    """Where programmes are looked for."""
+
+    __tablename__ = "grant_sources"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(300), nullable=False)
+    url: Mapped[str] = mapped_column(String(1000), nullable=False, unique=True)
+    kind: Mapped[SourceKind] = mapped_column(str_enum(SourceKind), nullable=False)
+    country: Mapped[str] = mapped_column(String(100), nullable=False)
+    is_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    last_read_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    #: What happened, in words, so a source that stopped working is seen.
+    last_result: Mapped[str | None] = mapped_column(Text, nullable=True)

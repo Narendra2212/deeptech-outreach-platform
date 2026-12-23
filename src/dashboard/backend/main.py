@@ -19,6 +19,7 @@ from src.crm.manager import CRMManager
 from src.dashboard.backend.routers import (
     agents as agents_router,
     campaigns as campaigns_router,
+    company as company_router,
     compliance as compliance_router,
     core as core_router,
     erp as erp_router,
@@ -87,6 +88,7 @@ app.include_router(agents_router.router)
 app.include_router(fundraising_router.router)
 app.include_router(fundraising_router.public_router)
 app.include_router(grants_router.router)
+app.include_router(company_router.router)
 app.include_router(campaigns_router.router)
 app.include_router(settings_router.router)
 app.include_router(core_router.router)

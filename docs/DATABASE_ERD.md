@@ -47,19 +47,24 @@ erDiagram
   opportunities |o--o{ grant_applications : opportunity_id
   users |o--o{ grant_applications : owner_id
   grant_applications ||--o{ grant_budget_lines : application_id
+  opportunities ||--o{ grant_details : opportunity_id
   grant_applications ||--o{ grant_expenses : application_id
   grant_budget_lines ||--o{ grant_expenses : budget_line_id
   grant_applications ||--o{ grant_milestones : application_id
   grant_applications ||--o{ grant_requirements : application_id
+  opportunities ||--o{ grant_rules : opportunity_id
 ```
 
 | Table | Columns |
 |---|---|
 | grant_applications | `id`, `opportunity_id`, `programme`, `funder`, `source_url`, `last_verified_on`, `closes_on`, `state`, `owner_id`, `currency`, `amount_requested`, `amount_awarded`, `draft`, `submitted_on`, `reference`, `acknowledgement`, `agreement`, `project`, `outcome_note`, `version`, `created_at`, `updated_at` |
 | grant_budget_lines | `id`, `application_id`, `category`, `amount` |
+| grant_details | `opportunity_id`, `funder`, `jurisdiction`, `funding_kind`, `status`, `amount_min`, `amount_max`, `matching`, `eligible_expenses`, `excluded_expenses`, `apply_url`, `guidelines_url`, `required_documents`, `contact`, `last_verified_on`, `verified_by`, `evidence`, `created_at`, `updated_at` |
 | grant_expenses | `id`, `application_id`, `budget_line_id`, `amount`, `spent_on`, `document`, `recorded_by` |
 | grant_milestones | `id`, `application_id`, `title`, `due_on`, `amount`, `completion_evidence`, `completed_on`, `received_amount`, `received_on`, `bank_reference` |
 | grant_requirements | `id`, `application_id`, `text`, `is_mandatory`, `evidence`, `met_by`, `met_at` |
+| grant_rules | `id`, `opportunity_id`, `kind`, `value`, `is_mandatory`, `quote`, `source_url`, `confirmed_by`, `confirmed_on`, `ruling`, `ruling_evidence`, `ruled_by`, `created_at`, `updated_at` |
+| grant_sources | `id`, `name`, `url`, `kind`, `country`, `is_enabled`, `last_read_at`, `last_result`, `created_at`, `updated_at` |
 
 ## Identity, approvals and tasks
 
@@ -163,6 +168,7 @@ erDiagram
 | application_history | `id`, `application_id`, `from_status`, `to_status`, `changed_by`, `notes`, `created_at`, `updated_at` |
 | applications | `id`, `opportunity_id`, `status`, `applied_at`, `submitted_by`, `notes`, `documents`, `reminder_date`, `follow_up_date`, `priority`, `created_at`, `updated_at` |
 | cap_table_stakeholders | `id`, `name`, `stakeholder_type`, `shares`, `share_class`, `issued_on`, `review_status`, `notes`, `is_active`, `created_at`, `updated_at` |
+| company_facts | `id`, `key`, `version`, `value`, `status`, `evidence`, `source_url`, `as_of`, `verified_by`, `recorded_by`, `recorded_at`, `superseded_at` |
 | contacts | `id`, `opportunity_id`, `startup_id`, `investor_id`, `name`, `role`, `email`, `email_status`, `email_verified_at`, `phone`, `linkedin_url`, `twitter_url`, `is_primary`, `notes`, `created_at`, `updated_at` |
 | duplicate_records | `id`, `entity_type`, `canonical_id`, `duplicate_id`, `similarity_score`, `merge_fields`, `status`, `created_at`, `updated_at` |
 | financial_audit_entries | `id`, `created_at`, `entity_type`, `entity_id`, `action`, `actor`, `changes`, `reason` |

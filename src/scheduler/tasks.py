@@ -6,6 +6,7 @@ from datetime import datetime
 from celery import shared_task
 from celery.schedules import crontab
 
+from src.company.ranking import rank_all
 from src.config.constants import OpportunityType
 from src.config.settings import get_settings
 from src.crawler.engine import CrawlerEngine
@@ -99,57 +100,15 @@ class CrawlTasks:
     @staticmethod
     @shared_task
     def generate_rankings():
-        """Generate AI rankings for all opportunities."""
+        """Rank every opportunity against the company's own recorded profile."""
         logger.info("Generating rankings")
         import asyncio
 
         async def _run():
-            from sqlalchemy import select
-
-            from src.ai_engine.ranker import OpportunityRanker, StartupProfile
-            from src.database.connection import AsyncSessionLocal
-
             async with AsyncSessionLocal() as db:
-                result = await db.execute(select(Opportunity))
-                opportunities = result.scalars().all()
-                profile = StartupProfile(
-                    name="Example DeepTech Startup",
-                    sectors=["drone", "ai", "robotics"],
-                    stage="seed",
-                    trl_level="5",
-                    technology_description="Autonomous drone swarm for industrial inspection",
-                    location="india",
-                    funding_needed=500000,
-                )
-                ranker = OpportunityRanker()
-                scored = ranker.rank_opportunities(
-                    [
-                        {
-                            "id": o.id,
-                            "name": o.name,
-                            "opportunity_type": o.opportunity_type,
-                            "sectors": o.sectors,
-                            "country": o.country,
-                            "description": o.description,
-                            "funding_amount": o.funding_amount,
-                            "funding_max": o.funding_max,
-                            "application_closes": o.application_closes,
-                            "is_rolling": o.is_rolling,
-                            "investment_stage": o.investment_stage,
-                            "trl_level": o.trl_level,
-                        }
-                        for o in opportunities
-                    ],
-                    profile,
-                )
-                for item in scored:
-                    for opp in opportunities:
-                        if opp.id == item["id"]:
-                            opp.opportunity_score = item["opportunity_score"]
-                            opp.priority = item["priority"]
-                            break
+                ranked = await rank_all(db, get_settings())
                 await db.commit()
-                return {"ranked": len(scored)}
+                return {"ranked": ranked}
 
         return asyncio.run(_run())
 
@@ -159,52 +118,20 @@ class GrantTasks:
 
     @staticmethod
     @shared_task(bind=True, max_retries=2)
-    def discover_grants(self, countries: list[str] | None = None):
-        """Crawl public funding portals and record what was found.
+    def discover_grants(self):
+        """Read the listed funding sources and record what was found.
 
         Runs weekly rather than daily: government portals publish on a slow
         cycle, and crawling them nightly is impolite for no benefit.
         """
-        logger.info("Starting grant discovery", countries=countries)
+        logger.info("Starting grant discovery")
         import asyncio
 
         async def _run():
-            from src.grants import CrawlBudget, GrantDiscoveryService, RobotsCache
-            from src.grants.applications import save_discovered
-            from src.utils.http import AsyncHTTPClient
-
-            settings = get_settings()
-
-            class _Fetcher:
-                async def fetch(self, url: str):
-                    async with AsyncHTTPClient(rate_limit=0.5) as client:
-                        html = await client.get_text(url)
-                        return (html, html) if html else None
-
-            async def _fetch_text(url: str) -> str:
-                async with AsyncHTTPClient(rate_limit=0.5) as client:
-                    return await client.get_text(url)
-
-            service = GrantDiscoveryService(
-                _Fetcher(),
-                robots=RobotsCache(user_agent=settings.user_agent, fetch_text=_fetch_text),
-                budget=CrawlBudget(min_interval_seconds=settings.crawl_delay),
-                respect_robots=settings.robotstxt_obey,
-            )
-            result = await service.discover(countries=countries)
+            from src.grants.programmes import search_sources
 
             async with AsyncSessionLocal() as db:
-                saved = await save_discovered(db, result.grants, settings)
-                await db.commit()
-
-            return {
-                "grants": len(result.grants),
-                "saved": saved,
-                "pages_fetched": result.pages_fetched,
-                "robots_blocked": result.robots_blocked,
-                "needing_review": len(result.needing_review),
-                "errors": len(result.errors),
-            }
+                return await search_sources(db, get_settings())
 
         return asyncio.run(_run())
 
@@ -223,6 +150,7 @@ class GrantTasks:
         async def _run():
             from sqlalchemy import select
 
+            from src.company.profile import load_profile
             from src.grants import Urgency, rank_grants
             from src.grants.applications import company_profile, grant_of
 
@@ -235,8 +163,10 @@ class GrantTasks:
                 )
                 opportunities = result.scalars().all()
 
-            grants = [grant_of(o) for o in opportunities]
-            company = company_profile(get_settings())
+                profile = await load_profile(db, get_settings())
+
+            grants = [replace(grant_of(o), country=None) for o in opportunities]
+            company = company_profile(get_settings(), profile)
             if trl_level is not None:
                 company = replace(company, trl_level=trl_level)
             ranked = rank_grants(grants, company)

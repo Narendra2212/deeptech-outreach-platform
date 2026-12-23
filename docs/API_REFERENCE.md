@@ -65,6 +65,16 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | POST | `/api/campaigns/{campaign_id}/start` | signed in | Begin an approved campaign. The worker sends a few messages each day. |
 | POST | `/api/campaigns/{campaign_id}/submit` | signed in | Write out every message and ask for approval of exactly those. |
 
+## company
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/api/company/profile` | fundraising.read | Every statement, including those nobody has recorded yet. |
+| POST | `/api/company/profile-import` | fundraising.write | Record several statements at once: all of them, or none. |
+| PUT | `/api/company/profile/{key}` | fundraising.write | Record a new version of one statement. |
+| GET | `/api/company/profile/{key}/history` | fundraising.read | Get History |
+| POST | `/api/company/profile/{key}/withdraw` | fundraising.write | Withdraw |
+
 ## compliance
 
 | Method | Path | Permission | Purpose |
@@ -213,9 +223,21 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | DELETE | `/api/grants/applications/{application_id}/requirements/{requirement_id}` | fundraising.write | Remove Requirement |
 | PUT | `/api/grants/applications/{application_id}/requirements/{requirement_id}` | fundraising.write | Meet Requirement |
 | POST | `/api/grants/applications/{application_id}/submission` | fundraising.write | Record that a person submitted it. The platform never submits. |
-| GET | `/api/grants/found` | fundraising.read | Programmes found on funders' sites, best fit first. None is confirmed. |
+| GET | `/api/grants/found` | fundraising.read | Programmes found or added. The list covers the sources read, not everything. |
 | POST | `/api/grants/found` | fundraising.write | Read a pasted programme page the way the weekly search does. |
+| POST | `/api/grants/found/pdf` | fundraising.write | Read a funder's PDF guidelines, sent as the request body. |
+| GET | `/api/grants/found/{opportunity_id}` | fundraising.read | Get Found |
+| PATCH | `/api/grants/found/{opportunity_id}` | fundraising.write | Change Found |
 | POST | `/api/grants/found/{opportunity_id}/dismiss` | fundraising.write | Dismiss |
+| POST | `/api/grants/found/{opportunity_id}/rules` | fundraising.write | Add Rule |
+| POST | `/api/grants/found/{opportunity_id}/rules/{rule_id}/confirm` | fundraising.write | Confirm Rule |
+| POST | `/api/grants/found/{opportunity_id}/rules/{rule_id}/remove` | fundraising.write | Drop Rule |
+| POST | `/api/grants/found/{opportunity_id}/rules/{rule_id}/ruling` | fundraising.write | Rule On |
+| POST | `/api/grants/found/{opportunity_id}/verify` | fundraising.write | Record that a person compared this with the funder's page today. |
+| GET | `/api/grants/sources` | fundraising.read | List Sources |
+| POST | `/api/grants/sources` | fundraising.write | Add Source |
+| PATCH | `/api/grants/sources/{source_id}` | fundraising.write | Change Source |
+| POST | `/api/grants/sources/{source_id}/read` | fundraising.write | Read one source now. A few pages only; the weekly search reads more. |
 | GET | `/api/grants/summary` | fundraising.read | Grant Summary |
 
 ## investors

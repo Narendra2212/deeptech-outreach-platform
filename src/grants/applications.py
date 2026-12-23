@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -16,6 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.company.profile import CompanyProfile, load_profile
 from src.config.constants import OpportunityType
 from src.config.settings import Settings
 from src.core.approvals import ApprovalService
@@ -36,6 +38,7 @@ from src.grants.models import (
     GrantRequirement,
     GrantState,
 )
+from src.grants.rules import country_name
 from src.sales.outreach import verified_claims
 
 SUBMIT = "grant.submit"
@@ -73,16 +76,30 @@ def grant_of(row: Opportunity) -> ExtractedGrant:
     )
 
 
-def company_profile(settings: Settings) -> CompanyEligibility:
+def company_profile(
+    settings: Settings, profile: CompanyProfile | None = None
+) -> CompanyEligibility:
+    known = profile or CompanyProfile()
     return CompanyEligibility(
-        country=settings.company_country,
-        sectors=tuple(settings.company_sectors),
-        trl_level=settings.company_trl,
+        country=known.value("country", settings.company_country),
+        sectors=tuple(known.value("sectors", settings.company_sectors)),
+        trl_level=known.value("trl", settings.company_trl),
     )
 
 
-def assess(row: Opportunity, settings: Settings) -> EligibilityResult:
-    return assess_grant(grant_of(row), company_profile(settings))
+def assess(
+    row: Opportunity, settings: Settings, profile: CompanyProfile | None = None
+) -> EligibilityResult:
+    """How relevant a programme is. Whether we may apply is :mod:`src.grants.eligibility`."""
+    company = company_profile(settings, profile)
+    grant = grant_of(row)
+    # The country is the funder's. It says nothing about who may apply, so it
+    # counts towards relevance at home and against nothing abroad.
+    if country_name(grant.country or "") != country_name(company.country):
+        grant = replace(grant, country=None)
+    else:
+        grant = replace(grant, country=company.country)
+    return assess_grant(grant, company)
 
 
 async def save_discovered(
@@ -90,6 +107,7 @@ async def save_discovered(
 ) -> dict[str, int]:
     """Keep what a crawl found. A person's verified record is never overwritten."""
     counts = {"new": 0, "updated": 0, "kept": 0}
+    profile = await load_profile(session, settings)
     for grant in grants:
         if not grant.source_url:
             continue
@@ -128,7 +146,7 @@ async def save_discovered(
         # The exact amounts and the gaps. The float columns are for old lists.
         row.raw_data = {"grant": grant.as_dict()}
         row.last_scraped_at = utcnow()
-        row.opportunity_score = assess(row, settings).score
+        row.opportunity_score = assess(row, settings, profile).score
         await session.flush()
     return counts
 
@@ -161,6 +179,42 @@ def requirements_in(text: str | None) -> list[str]:
         if len(clean) >= 15 and clean not in found:
             found.append(clean[:2000])
     return found[:40]
+
+
+def _company_lines(profile: CompanyProfile) -> list[str]:
+    """Statements about the company. One nobody has verified is marked for checking."""
+    said = (
+        ("incorporated_on", "Incorporated on {}"),
+        ("state", "Based in {}"),
+        ("dpiit_recognised", "Recognised as a startup by DPIIT"),
+        ("udyam_registered", "Registered as an MSME (Udyam)"),
+        ("incubator", "Incubated at {}"),
+        ("stage", "Stage: {}"),
+        ("product", "Product: {}"),
+    )
+    lines = []
+    for key, words in said:
+        known = profile.get(key)
+        if known is None or known.value is False:
+            continue
+        line = "- " + words.format(str(known.value).replace("_", " "))
+        lines.append(line if known.verified else f"{line} [Verify this in the company profile]")
+    return lines or ["[Describe the company: incorporation and registrations.]"]
+
+
+def _support_lines(profile: CompanyProfile) -> list[str]:
+    known = profile.get("prior_support")
+    if known is None:
+        return ["[State any earlier grants or assistance, or that there were none.]"]
+    if not known.value:
+        return ["None."]
+    return [
+        f"- {s['currency']} {s['amount']} from {s['source']}"
+        + (f", {s['programme']}" if s.get("programme") else "")
+        + (f", for {s['purpose']}" if s.get("purpose") else "")
+        + (f", received on {s['received_on']}" if s.get("received_on") else "")
+        for s in known.value
+    ]
 
 
 # -- one application -------------------------------------------------------------
@@ -313,16 +367,18 @@ class Applications:
         if (item.draft or "").strip():
             raise GrantError("There is already a draft. Clear it first to start again.")
         claims = await verified_claims(self.session)
+        profile = await load_profile(self.session, self.settings)
         lines = [
             f"Application to {item.funder}: {item.programme}",
-            f"Applicant: {self.settings.company_name}",
+            f"Applicant: {profile.value('legal_name', self.settings.company_name)}",
             "",
             "1. The company",
-            "[Describe the company: incorporation, registrations and team.]",
+            *_company_lines(profile),
+            "[Describe the team.]",
             "",
             "2. The technology",
             *([f"- {c}" for c in claims] or ["[No product claim has been verified yet.]"]),
-            f"Technology readiness level: {self.settings.company_trl or '[not recorded]'}",
+            f"Technology readiness level: {profile.value('trl') or '[not recorded]'}",
             "",
             "3. The problem and the proposed work",
             "[State the problem, the work, and how success will be measured.]",
@@ -333,6 +389,9 @@ class Applications:
             "5. Budget",
             *(f"- {b.category}: {item.currency} {b.amount}" for b in item.budget),
             f"Total requested: {item.currency} {item.amount_requested or '[not set]'}",
+            "",
+            "6. Earlier public support",
+            *_support_lines(profile),
         ]
         item.draft = "\n".join(lines)
         self._log(item, "draft_prepared")

@@ -69,11 +69,25 @@ def _check_public(url: str) -> None:
         raise SiteError(f"{url} is not a public address")
 
 
+_WEB_PAGES = ("text/html", "text/plain", "application/xhtml+xml")
+
+
 async def fetch_public(url: str, *, timeout: float = 20) -> tuple[str, str]:
     """The final address and HTML of a public page."""
+    url, _, body, charset = await fetch_file(url, _WEB_PAGES, timeout=timeout)
+    try:
+        return url, body[:MAX_BYTES].decode(charset, "replace")
+    except LookupError as exc:
+        raise SiteError(f"{url} uses an unknown text encoding") from exc
+
+
+async def fetch_file(
+    url: str, kinds: tuple[str, ...], *, timeout: float = 20, max_bytes: int = MAX_BYTES
+) -> tuple[str, str, bytes, str]:
+    """The final address, content type, bytes and charset of a public file."""
     options = {
         "timeout": aiohttp.ClientTimeout(total=timeout),
-        "headers": {"User-Agent": get_settings().user_agent, "Accept": "text/html,text/plain"},
+        "headers": {"User-Agent": get_settings().user_agent, "Accept": ",".join(kinds)},
         "connector": aiohttp.TCPConnector(resolver=_PublicOnly()),
     }
     async with aiohttp.ClientSession(**options) as session:
@@ -87,16 +101,15 @@ async def fetch_public(url: str, *, timeout: float = 20) -> tuple[str, str]:
                     if response.status != 200:
                         raise SiteError(f"{url} answered {response.status}")
                     kind = response.content_type
-                    if kind not in ("text/html", "text/plain", "application/xhtml+xml"):
-                        raise SiteError(f"{url} is {kind}, not a web page")
+                    if kind not in kinds:
+                        raise SiteError(f"{url} is {kind}, which is not read here")
                     body = bytearray()
                     async for chunk in response.content.iter_chunked(65536):
                         body += chunk
-                        if len(body) > MAX_BYTES:
+                        if len(body) > max_bytes:
                             break
-                    text = bytes(body[:MAX_BYTES]).decode(response.charset or "utf-8", "replace")
-                    return url, text
-            except (aiohttp.ClientError, OSError, TimeoutError, LookupError) as exc:
+                    return url, kind, bytes(body), response.charset or "utf-8"
+            except (aiohttp.ClientError, OSError, TimeoutError) as exc:
                 raise SiteError(f"{url} could not be read: {exc}") from exc
     raise SiteError(f"{url} redirects too many times")
 

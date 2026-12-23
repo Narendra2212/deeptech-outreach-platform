@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
 from src.ai_engine.agents.providers import ModelCallError, ModelNotConfiguredError
+from src.company.profile import ProfileError
 from src.compliance.service import MAX_FILE, ComplianceError
 from src.core.approvals import ApprovalError
 from src.core.audit import json_safe
@@ -36,6 +37,7 @@ REFUSALS = (
     InvestorError,
     InvalidTransitionError,
     GrantError,
+    ProfileError,
     ReportError,
     SiteError,
     GmailAuthError,
