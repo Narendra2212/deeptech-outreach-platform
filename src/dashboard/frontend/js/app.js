@@ -3,6 +3,7 @@
 import { api, clearApiKey, setApiKey, setSignedInAs, setToken } from './api.js';
 import { ask, html, show } from './ui.js';
 import { renderAdmin } from './views/admin.js';
+import { renderCompliance } from './views/compliance.js';
 import { renderErp } from './views/erp.js';
 import { renderInbox } from './views/inbox.js';
 import { renderSales } from './views/sales.js';
@@ -19,6 +20,7 @@ const views = {
   inbox: renderInbox,
   sales: renderSales,
   erp: renderErp,
+  compliance: renderCompliance,
   finance: renderFinance,
   fundraising: renderFundraising,
   grants: renderGrants,

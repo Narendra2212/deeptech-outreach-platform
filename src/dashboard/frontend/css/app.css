@@ -313,3 +313,5 @@ dialog textarea { min-height: 80px; font-family: inherit; font-size: 15px; }
   .search input, .search ul { width: min(300px, 80vw); }
   .view { padding: 14px; }
 }
+
+.nowrap { white-space: nowrap; }

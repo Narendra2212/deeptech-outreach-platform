@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
+from src.compliance.service import ComplianceError
 from src.config.settings import get_settings
 from src.core.approvals import ApprovalError
 from src.core.audit import apply_changes, json_safe, record
@@ -69,7 +70,7 @@ class refusals:  # noqa: N801 - reads as a statement at the call site
     async def __aexit__(self, kind, exc, tb):
         if isinstance(exc, LookupError):
             raise HTTPException(status_code=404, detail=str(exc)) from exc
-        if isinstance(exc, SalesError | ApprovalError | OutreachGuardError):
+        if isinstance(exc, SalesError | ComplianceError | ApprovalError | OutreachGuardError):
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         if isinstance(exc, StaleDataError):
             raise HTTPException(

@@ -6,6 +6,8 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Query
 from sqlalchemy import func, or_, select
 
+from src.compliance.models import FilingState, Obligation
+from src.compliance.service import attention, today as company_today, visible
 from src.config.constants import MessageState
 from src.core.enums import ApprovalState, WorkState
 from src.core.models import ApprovalRequest, WorkItem
@@ -92,6 +94,21 @@ async def overview(session: Session, caller: Caller):
         tile("Orders to deliver", await _count(session, CustomerOrder, live), "#/sales/orders",
              f"{late} late", alert=late)  # fmt: skip
 
+    if caller.can("compliance.read"):
+        items = (await session.scalars(visible(caller))).unique().all()
+        flags = [attention(item, company_today()) for item in items]
+        late = sum("overdue" in f or "expired" in f for f in flags)
+        soon = sum("due_soon" in f or "renewal_due" in f for f in flags)
+        tile("Compliance overdue", late, "#/compliance", f"{soon} due soon", alert=late)
+        reviews = sum(
+            item.reviewer_id == caller.user_id
+            and any(filing.state == FilingState.PREPARED for filing in item.filings)
+            for item in items
+            if caller.user_id
+        )
+        if reviews:
+            tile("Filings to review", reviews, "#/compliance", alert=True)
+
     if caller.can("fundraising.read"):
         messages = await _count(
             session,
@@ -116,6 +133,9 @@ _SEARCHED = (
     ("sales.read", CustomerOrder, ("po_number",), "po_number", "Order", "#/sales/orders"),
     ("sales.read", Tender, ("title", "reference", "buyer"), "title", "Tender", "#/sales/tenders"),
     ("sales.read", Product, ("sku", "name"), "name", "Product", "#/sales/products"),
+    # Not for outside professionals, who see only some of these.
+    ("compliance.write", Obligation, ("requirement", "rule"), "requirement", "Compliance",
+     "#/compliance/items/{id}"),
     ("fundraising.read", InvestorFirm, ("name",), "name", "Investor", "#/fundraising"),
 )  # fmt: skip
 

@@ -19,6 +19,7 @@ AREAS = {
         "users", "user_roles", "user_sessions", "audit_events", "approval", "work_items",
         "notifications", "erp_links", "app_secrets",
     ),
+    "Compliance": ("compliance_",),
     "Sales": ("sales_", "customer_orders", "company_capabilities", "tender", "product_claims"),
 }  # fmt: skip
 

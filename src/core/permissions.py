@@ -22,6 +22,7 @@ MODULES = (
     "inventory",
     "manufacturing",
     "projects",
+    "compliance",
     "agents",
     "settings",
     "admin",
@@ -50,7 +51,9 @@ ROLES: dict[str, frozenset[str]] = {
     # Runs the system; does not get to commit the company's money or word.
     "administrator": frozenset(_all("settings", "admin") | _r(*MODULES)),
     "finance": frozenset(
-        _all("finance") | _r("procurement", "inventory", "sales", "projects", "agents")
+        _all("finance")
+        | _rw("compliance")
+        | _r("procurement", "inventory", "sales", "projects", "agents")
     ),
     "fundraising": frozenset(_rw("fundraising", "agents") | _r("finance")),
     "sales": frozenset(_rw("sales", "agents") | _r("projects", "inventory")),
@@ -68,6 +71,10 @@ ROLES: dict[str, frozenset[str]] = {
     ),
     "advisor": frozenset(_r("fundraising", "sales", "finance", "projects")),
     "accountant": frozenset(_r("finance", "procurement", "inventory")),
+    "compliance": frozenset(_rw("compliance")),
+    # An outside accountant, company secretary, lawyer or consultant. Sees only
+    # the obligations they are named as reviewer of.
+    "professional": frozenset({"compliance.read", "compliance.approve"}),
 }
 
 
@@ -108,6 +115,9 @@ _RULES: list[tuple[str, str, str]] = [
     (r"POST", r"/api/sales/messages/.*/(approve|reserve-send)", "sales.approve"),
     (r"GET", r"/api/sales(/.*)?", "sales.read"),
     (r".*", r"/api/sales(/.*)?", "sales.write"),
+    (r"POST", r"/api/compliance/.*/review", "compliance.approve"),
+    (r"GET", r"/api/compliance(/.*)?", "compliance.read"),
+    (r".*", r"/api/compliance(/.*)?", "compliance.write"),
     # The ERP router checks per document type; this is the floor.
     (r".*", r"/api/erp(/.*)?", SIGNED_IN),
     (r"GET", r"/api/(opportunities|investors|crm|export)(/.*)?", "fundraising.read"),

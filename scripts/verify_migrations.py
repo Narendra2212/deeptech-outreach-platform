@@ -34,6 +34,7 @@ from src.database.migrate import _config, sync_url, upgrade_database
 NEW_SINCE = {
     "users", "user_roles", "user_sessions", "audit_events", "approval_policies",
     "approval_requests", "approval_decisions", "work_items", "notifications", "erp_links",
+    "compliance_obligations", "compliance_filings", "compliance_evidence",
     "customer_orders", "company_capabilities", "tenders", "tender_requirements",
 }  # fmt: skip
 
@@ -117,7 +118,7 @@ def main() -> int:
         with engine.connect() as conn:
             kept = conn.execute(text("SELECT count(*) FROM suppressions")).scalar()
         assert kept == 1, "existing rows were lost"
-        assert NEW_SINCE <= set(inspect(engine).get_table_names())
+        assert set(inspect(engine).get_table_names()) >= NEW_SINCE
         print("create_all database  : adopted, upgraded, rows kept")
     return 0
 

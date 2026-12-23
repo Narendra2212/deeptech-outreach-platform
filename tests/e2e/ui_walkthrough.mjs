@@ -163,8 +163,57 @@ try {
     await shot(founder, 'erp-report');
   }
 
+  // A filing goes from the founder to an outside reviewer and back.
+  await go(founder, 'admin');
+  await press(founder, 'Add person');
+  await fill(founder, person('Adviser', 'professional'));
+  await go(founder, 'compliance');
+  await press(founder, 'Add common subjects');
+  await founder.getByText('GST registration and returns').waitFor();
+  await press(founder, 'Add item');
+  await fill(founder, { requirement: `Return ${tag}`, category: 'tax', rule: 'As the adviser gives it', reviewer_id: { label: 'Adviser' }, owner_id: { label: 'Founder' }, recurs_every_months: '1' });
+  await founder.waitForURL(/compliance\/items\/\d+/);
+  await settled(founder);
+  await press(founder, 'Assess');
+  await fill(founder, { applicability: 'applies', reason: 'We are registered' });
+  await press(founder, 'Add date');
+  await fill(founder, { due_on: '2027-01-20', period: 'December 2026' });
+  const attach = async (title, kind) => {
+    await press(founder, 'Add evidence');
+    await founder.locator('dialog[open] [name=file]').setInputFiles({ name: `${kind}.txt`, mimeType: 'text/plain', buffer: Buffer.from(title) });
+    await fill(founder, { title, kind, filing_id: { index: 1 } });
+    await founder.getByText(title).waitFor();
+  };
+  await attach('Working papers', 'supporting');
+  await press(founder, 'Hand over');
+  await fill(founder, { note: 'Please check' });
+
+  const adviser = await open();
+  await signIn(adviser, 'adviser@example.com');
+  assert.equal(await adviser.locator('#tabs a[data-view=sales]').isVisible(), false);
+  await go(adviser, 'compliance');
+  assert.equal(await adviser.locator('#view tbody tr').count(), 1, 'a professional sees only their own reviews');
+  await adviser.getByText(`Return ${tag}`).click();
+  await adviser.waitForURL(/items/);
+  await settled(adviser);
+  const [pack] = await Promise.all([adviser.waitForEvent('download'), press(adviser, 'Handoff pack')]);
+  assert.match(pack.suggestedFilename(), /\.zip$/);
+  await adviser.locator('.panel', { hasText: 'Dates' }).getByRole('button', { name: 'Review', exact: true }).click();
+  await fill(adviser, { answer: 'yes', note: 'Correct' });
+  await adviser.getByText('Review by adviser@example.com').waitFor();
+
+  await founder.reload();
+  await settled(founder);
+  await attach('Receipt', 'acknowledgement');
+  await press(founder, 'Record submission');
+  await fill(founder, { submitted_on: '2026-12-01', reference: 'ARN-1' });
+  await founder.getByText('2027-02-20').first().waitFor();
+  await shot(founder, 'compliance');
+  await go(founder, 'compliance');
+  await shot(founder, 'compliance-register');
+
   // Everything else opens without an error.
-  for (const view of ['overview', 'inbox', 'erp', 'finance', 'fundraising', 'grants', 'agents', 'skills', 'settings',
+  for (const view of ['overview', 'inbox', 'compliance/calendar', 'erp', 'finance', 'fundraising', 'grants', 'agents', 'skills', 'settings',
     'admin/approvals', 'admin/audit', 'sales/leads', 'sales/accounts', 'sales/opportunities', 'sales/orders',
     'sales/messages', 'sales/tenders', 'sales/products', 'sales/capabilities', 'sales/segments']) {
     await go(founder, view);

@@ -33,10 +33,17 @@ rights but keep submit for the integration user, or they can bypass approvals.
 Tax on orders is posted to **GST To Be Classified**. Ask the accountant to set up
 the CGST, SGST and IGST accounts and split it. Sales invoices are refused until then.
 
+## Compliance
+
+Give the person who runs the register the *compliance* role, and an outside
+accountant, company secretary, lawyer or consultant the *professional* role. A
+professional sees only the items that name them as reviewer. The hourly job
+raises tasks and notices, so the worker and beat must be running.
+
 ## Someone leaves
 
 Admin › People › **Suspend**. Their sessions end at once. Reassign their tasks
-from the Inbox. Suspend their ERPNext login separately.
+from the Inbox. Their compliance items show *no owner* until you reassign them. Suspend their ERPNext login separately.
 
 ## Settings
 
@@ -46,4 +53,5 @@ from the Inbox. Suspend their ERPNext login separately.
 | `ALLOW_SHARED_API_KEY` | `false` once accounts exist |
 | `PUBLIC_BASE_URL` | Public address, needed for unsubscribe links |
 | `COMPANY_NAME` | Printed on quotations |
+| `COMPANY_TIMEZONE` | Decides when a deadline has passed. `Asia/Kolkata` unless set |
 | `ERP_COMPANY` | Only if ERPNext holds more than one company |

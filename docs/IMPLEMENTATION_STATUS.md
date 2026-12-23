@@ -38,7 +38,7 @@ ERPNext, exercised against a running instance), **Blocked**, **Not started**.
 | 13 | Customer support, warranty, service | Not started | | | |
 | 14 | Marketing | Not started | | | |
 | 15 | HR | Not started | | | |
-| 16 | Legal and compliance register | Not started | | | |
+| 16 | Compliance register: applicability, dates, evidence, professional review, reminders, handoff pack | New | `src/compliance`, Compliance | `test_compliance`, UI walkthrough | Holds no rules or dates until people enter them. Files are kept in the database, up to 15 MB each, and are not virus-scanned |
 | 17 | Document extraction | Incomplete | `src/documents` | `test_document_and_crawler_adapters` | Docling is not installed |
 | 17 | Document store and data room | Not started | | | Only a checklist audit exists |
 | 18 | Links between lead, quotation, order and ERP records | New | `erp_links`, foreign keys | `test_sales`, `test_erpnext_live` | |
@@ -46,7 +46,7 @@ ERPNext, exercised against a running instance), **Blocked**, **Not started**.
 | 19 | Agent registry and command centre | Not started | | | |
 | 20 | Scheduled jobs | Verified | `src/scheduler` | `test_cli_and_startups` | |
 | 20 | Configurable workflows, weekly company report | Not started | | | |
-| 21 | Overview, inbox, approvals, search, role-based menus | New | `src/dashboard/frontend` | UI walkthrough, `test_ui_serving` | No calendar |
+| 21 | Overview, inbox, approvals, search, role-based menus | New | `src/dashboard/frontend` | UI walkthrough, `test_ui_serving` | The calendar covers compliance dates only |
 | 22–24 | Accounts, roles, sessions, audit, startup migrations | New | `src/core` | `test_platform_core` | No second factor or single sign-on |
 | 24 | Customer and vendor portals | Not started | | | No portal role exists, so nobody outside has access |
 | 27 | Reports from the ledger | External | Operations | `test_erpnext_live` | |
@@ -56,8 +56,8 @@ ERPNext, exercised against a running instance), **Blocked**, **Not started**.
 
 | Check | Result |
 |---|---|
-| Unit tests | 662 passed |
-| Integration tests, PostgreSQL | 91 passed |
+| Unit tests | 669 passed |
+| Integration tests, PostgreSQL | 106 passed |
 | ERPNext 16.64.0, running instance | 8 passed |
 | Interface walkthrough in Chromium, including ERPNext | passed |
 | Migrations: empty, adopted, concurrent, reversed | passed |
@@ -80,23 +80,24 @@ of this version, load, and use by actual staff.
 
 ## Backlog, in order
 
-1. **Compliance register** (§16). *Next task.* Obligation, authority, source,
-   owner, due date and recurrence, evidence to close, reminders through the
-   existing task service. Dates are entered by an adviser, never assumed.
-2. Weekly company report (§20 F) from the overview figures and ERPNext reports.
-3. Feed approved ERPNext months into finance periods as drafts (§7).
-4. Document store with access levels, then the investor data room (§17).
-5. Engineering change requests and test records (§11).
-6. RFQ and quotation comparison, quality inspection, serial numbers (§8, 9, 12).
-7. Grant application workflow, meeting and diligence entry (§5).
-8. After-sales, HR, marketing (§13, 15, 14).
-9. Agent registry and workflow screens (§19, 20, 26).
-10. Second factor, then customer and vendor portals (§24).
+1. **Weekly company report** (§20 F). *Next task.* From the overview figures,
+   the compliance register and ERPNext reports.
+2. Feed approved ERPNext months into finance periods as drafts (§7).
+3. Document store with access levels, then the investor data room (§17).
+   Move compliance evidence into it.
+4. Engineering change requests and test records (§11).
+5. RFQ and quotation comparison, quality inspection, serial numbers (§8, 9, 12).
+6. Grant application workflow, meeting and diligence entry (§5).
+7. After-sales, HR, marketing (§13, 15, 14).
+8. Agent registry and workflow screens (§19, 20, 26).
+9. Second factor, then customer and vendor portals (§24).
 
 ## Decisions only the company can make
 
 - **ERPNext hosting.** It needs about 4 GB of memory and does not fit on the
   present t3.medium, so a larger or second server has a monthly cost.
 - **GST and TDS treatment**, from an accountant.
+- **Compliance rules and dates**, from the CA, company secretary, lawyer and drone
+  consultant. The register starts empty of them on purpose.
 - **Gmail mailbox reading**, a wider permission than sending.
 - **Release.** Nothing here has been deployed.

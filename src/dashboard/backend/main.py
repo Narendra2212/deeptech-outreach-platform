@@ -18,6 +18,7 @@ from src.core.middleware import install as install_guard
 from src.crm.manager import CRMManager
 from src.dashboard.backend.routers import (
     agents as agents_router,
+    compliance as compliance_router,
     core as core_router,
     erp as erp_router,
     finance as finance_router,
@@ -86,6 +87,7 @@ app.include_router(core_router.router)
 app.include_router(sales_router.router)
 app.include_router(erp_router.router)
 app.include_router(overview_router.router)
+app.include_router(compliance_router.router)
 app.include_router(sales_router.public_router)
 
 # Everything except the interface's own files and /health needs a signed-in

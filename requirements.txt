@@ -38,6 +38,7 @@ pydantic-settings>=2.1.0
 # pyOpenSSL); declaring it explicitly means the module that encrypts every
 # stored credential does not depend on another package's dependency choices.
 cryptography>=42.0.0
+tzdata>=2024.1
 
 # AI/ML
 sentence-transformers>=2.2.0

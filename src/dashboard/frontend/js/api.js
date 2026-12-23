@@ -66,7 +66,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path, { method = 'GET', body, query, blob } = {}) {
+async function request(path, { method = 'GET', body, query, blob, file } = {}) {
   const url = new URL(path, window.location.origin);
   if (query) {
     for (const [k, v] of Object.entries(query)) {
@@ -80,11 +80,12 @@ async function request(path, { method = 'GET', body, query, blob } = {}) {
   if (token) headers.Authorization = `Bearer ${token}`;
   else if (apiKey) headers['X-API-Key'] = apiKey;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (file) headers['Content-Type'] = 'application/octet-stream';
 
   const response = await fetch(url, {
     method,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: file ?? (body === undefined ? undefined : JSON.stringify(body)),
   });
 
   if (response.status === 204) return null;
@@ -121,6 +122,7 @@ export const api = {
   put: (path, body) => request(path, { method: 'PUT', body }),
   patch: (path, body) => request(path, { method: 'PATCH', body }),
   file: (path) => request(path, { blob: true }),
+  upload: (path, file, query) => request(path, { method: 'POST', file, query }),
   del: (path, query) => request(path, { method: 'DELETE', query }),
 };
 

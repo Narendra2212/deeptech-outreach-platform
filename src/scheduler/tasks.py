@@ -308,14 +308,18 @@ class OutreachTasks:
     @staticmethod
     @shared_task
     def remind_task_deadlines():
-        """Notify people whose tasks are due soon or overdue."""
+        """Raise compliance tasks, then notify people whose tasks are due or overdue."""
         import asyncio
 
         async def _run():
+            from src.compliance.service import sweep
             from src.core.work import sweep_deadlines
 
             async with AsyncSessionLocal() as db:
-                counts = await sweep_deadlines(db)
+                raised = await sweep(db)
+                # Kept even if the second part fails.
+                await db.commit()
+                counts = await sweep_deadlines(db) | {"compliance": raised}
                 await db.commit()
             return counts
 

@@ -3,7 +3,7 @@
 import { api, date, dateTime, money } from '../api.js';
 import { toast } from '../app.js';
 import {
-  ask, button, can, facts, html, people, pill, reload, show, sourceLink, subtabs, table, words,
+  ask, button, can, download, facts, html, people, pill, reload, show, sourceLink, subtabs, table, words,
 } from '../ui.js';
 
 const TABS = ['leads', 'accounts', 'opportunities', 'orders', 'messages', 'tenders', 'products', 'capabilities', 'segments'];
@@ -389,14 +389,7 @@ async function renderOpportunity(host, nav, id) {
       { name: 'po_evidence', label: 'Where the signed order is filed', required: true },
       { name: 'deliver_by', label: 'Deliver by', type: 'date' },
     ], 'post', `/documents/${d}/order`, 'Record order'),
-    pdf: async ({ id: d }) => {
-      const url = URL.createObjectURL(await api.file(`${S}/documents/${d}/pdf`));
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${doc(d).number}.pdf`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    },
+    pdf: ({ id: d }) => download(`${S}/documents/${d}/pdf`, `${doc(d).number}.pdf`),
   });
 }
 

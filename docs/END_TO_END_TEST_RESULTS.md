@@ -14,7 +14,8 @@ Run on 2026-12-23 in a development container: Python 3.11, PostgreSQL, ERPNext
 | Manufacturing: BOM, work order, consumption | Pass | `test_erpnext_live.py` |
 | Engineering change control | Not built | |
 | Finance: trial balance balances after the above | Pass | `test_erpnext_live.py` |
-| HR, compliance | Not built | |
+| Compliance: obligation, owner, evidence, deadline alert, professional review | Pass | `test_compliance.py`, `ui_walkthrough.mjs` |
+| HR | Not built | |
 | Cross-module: company to ERPNext order in the interface | Pass | `ui_walkthrough.mjs` |
 
 | Failure and security test (§30, §31) | Result |
@@ -27,6 +28,9 @@ Run on 2026-12-23 in a development container: Python 3.11, PostgreSQL, ERPNext
 | Nobody approves their own request | Pass |
 | Each role sees only its part of menus, search, overview and ERPNext | Pass |
 | Markup in names is shown as text | Pass |
+| An outside professional sees only the items they review | Pass |
+| New evidence, a new rule or a new date withdraws an earlier review | Pass |
+| An uploaded web page is only ever downloaded, never run | Pass |
 | Database dump and restore | Pass |
 | Customer and vendor isolation | Not applicable: no such accounts |
 | Load, penetration test | Not done |

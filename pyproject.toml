@@ -65,6 +65,9 @@ dependencies = [
     # directly; it was previously present only transitively via scrapy.
     "cryptography>=42.0.0",
 
+    # Time zones for legal deadlines. The slim image has none of its own.
+    "tzdata>=2024.1",
+
     # Async SQLite driver. Most unit tests run the real service layer against a
     # throwaway SQLite file rather than mocking the session, so the suite does
     # not collect without it. It was listed in requirements.txt only, and CI

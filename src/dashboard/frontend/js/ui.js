@@ -35,9 +35,9 @@ export const words = (value) => String(value ?? '').replaceAll('_', ' ');
 export const can = (permission) => state.me?.permissions.includes(permission) ?? false;
 
 const TONES = {
-  bad: ['lost', 'rejected', 'declined', 'cancelled', 'overdue', 'no_bid', 'not_awarded', 'no', 'unverified', 'blocked'],
-  warn: ['pending', 'pending_approval', 'nurture', 'undetermined', 'unknown', 'reserved', 'draft', 'review', 'low'],
-  ok: ['won', 'issued', 'accepted', 'approved', 'executed', 'completed', 'can_bid', 'yes', 'awarded', 'sent', 'qualified', 'engaged', 'confirmed', 'high', 'converted'],
+  bad: ['expired', 'lost', 'rejected', 'declined', 'cancelled', 'overdue', 'no_bid', 'not_awarded', 'no', 'unverified', 'blocked'],
+  warn: ['due_soon', 'renewal_due', 'pending', 'pending_approval', 'nurture', 'undetermined', 'unknown', 'reserved', 'draft', 'review', 'low'],
+  ok: ['reviewed', 'applies', 'won', 'issued', 'accepted', 'approved', 'executed', 'completed', 'can_bid', 'yes', 'awarded', 'sent', 'qualified', 'engaged', 'confirmed', 'high', 'converted'],
 };
 
 export function pill(value) {
@@ -133,6 +133,7 @@ export function ask(title, fields, save, submitLabel = 'Save') {
     for (const f of fields) {
       const input = form.elements[f.name];
       if (f.type === 'checkbox') values[f.name] = input.checked;
+      else if (f.type === 'file') [values[f.name]] = input.files;
       else if (input.value !== '') {
         // Money stays a string. Only ids and whole numbers become numbers.
         values[f.name] = f.whole ? Number.parseInt(input.value, 10) : input.value;
@@ -152,6 +153,16 @@ export function ask(title, fields, save, submitLabel = 'Save') {
     }
   });
   dialog.showModal();
+}
+
+/** Fetch a file and hand it to the browser to save. */
+export async function download(path, name) {
+  const url = URL.createObjectURL(await api.file(path));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 /** Active colleagues, as options for an owner or assignee field. */

@@ -13,7 +13,7 @@ Follows the twelve phases of the specification. Progress is in
 | 5 ERP and purchasing | ERPNext, with platform approval before each submission | Order to payment works |
 | 6 Projects | ERPNext projects for customer work; platform tasks for people | Basic part done |
 | 7 Engineering and manufacturing | ERPNext BOM and work orders; change requests in the platform | Production works; change control outstanding |
-| 8 HR and compliance | Compliance register in the platform first; Frappe HR if payroll is wanted | Not started |
+| 8 HR and compliance | Compliance register in the platform first; Frappe HR if payroll is wanted | Register done; HR not started |
 | 9 AI operating system | Registry over the existing agent runner | Not started |
 | 10 Dashboards | Overview links figures to records | First version done |
 | 11 Validation | Live tests, browser walkthrough, restore rehearsal | Done for what exists; repeat per phase |

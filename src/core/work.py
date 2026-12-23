@@ -89,9 +89,24 @@ async def create_task(
 
 
 async def update_task(
-    session: AsyncSession, item: WorkItem, values: dict[str, Any], *, by: Principal
+    session: AsyncSession,
+    item: WorkItem,
+    values: dict[str, Any],
+    *,
+    by: Principal,
+    from_source: bool = False,
 ) -> WorkItem:
-    """Change a task, enforcing that completion is backed by evidence."""
+    """Change a task, enforcing that completion is backed by evidence.
+
+    ``from_source`` is for the register that owns a compliance task. Closing one
+    by hand would silence the reminder while the obligation is still open.
+    """
+    if item.kind == "compliance" and not from_source:
+        fixed = {"title", "assignee_id", "due_at"} & {
+            name for name, value in values.items() if getattr(item, name) != value
+        }
+        if fixed or values.get("state") in CLOSED:
+            raise WorkError("Change this in the compliance register; the task follows it")
     changes = apply_changes(item, values)
     if not changes:
         return item

@@ -38,6 +38,27 @@ Add the tender and each requirement, and match requirements to entries under
 matched to a verified capability. Submit the bid yourself on the buyer's portal,
 then record it.
 
+## Compliance
+
+The register holds what people and professionals decide. It gives no legal or tax
+advice and submits nothing.
+
+1. **Add common subjects** lists what to look into. Each starts *undetermined*,
+   with no rule and no date.
+2. Open one and use **Handoff pack** to ask your adviser. Enter the specific rule
+   and its official source, and the date you checked it, under **Edit**.
+3. **Assess** whether it applies and why. The reviewer confirms or returns it.
+   Reminders stop only when a professional agrees that it does not apply.
+4. **Add date**. The responsible person gets a task when it comes near, and
+   everyone who works on compliance is told if it passes.
+5. **Add evidence**, then **Hand over**. The reviewer answers with **Review**.
+   Adding papers or changing the date or the rule afterwards needs a new review.
+6. File it yourself with the authority. Attach the acknowledgement and
+   **Record submission**. If it repeats, the next date is worked out for you to confirm.
+
+If the professional has no account, a founder other than the person who prepared
+it can record their written opinion, with their name and membership number.
+
 ## Operations
 
 Lists and reports from ERPNext. Open a draft, **Request approval to submit**, and

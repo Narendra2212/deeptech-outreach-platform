@@ -44,6 +44,31 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | GET | `/api/auth/me` | signed in | Me |
 | POST | `/api/auth/password` | signed in | Change Password |
 
+## compliance
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/api/compliance/calendar` | compliance.read | Everything dated in a period. Unfinished entries from before it are included. |
+| GET | `/api/compliance/evidence/{evidence_id}/file` | compliance.read | Download File |
+| POST | `/api/compliance/evidence/{evidence_id}/withdraw` | compliance.write | Mark a wrong document as withdrawn. It is kept, with the reason. |
+| POST | `/api/compliance/filings/{filing_id}/complete` | compliance.write | Record that a person submitted it. The platform itself submits nothing. |
+| POST | `/api/compliance/filings/{filing_id}/date` | compliance.write | Confirm or move a due date. Moving it withdraws any review. |
+| GET | `/api/compliance/filings/{filing_id}/handoff` | compliance.read | What a professional needs to review one dated entry, as one ZIP file. |
+| POST | `/api/compliance/filings/{filing_id}/prepare` | compliance.write | Hand the prepared work to the reviewer. |
+| POST | `/api/compliance/filings/{filing_id}/review` | compliance.approve | Review |
+| GET | `/api/compliance/items` | compliance.read | The register, most pressing first. |
+| POST | `/api/compliance/items` | compliance.write | Add Item |
+| GET | `/api/compliance/items/{item_id}` | compliance.read | Show Item |
+| PATCH | `/api/compliance/items/{item_id}` | compliance.write | Change Item |
+| POST | `/api/compliance/items/{item_id}/applicability` | compliance.write | Record whether this applies to the company, and why. |
+| POST | `/api/compliance/items/{item_id}/applicability/review` | compliance.approve | A professional's answer to whether it applies. |
+| POST | `/api/compliance/items/{item_id}/evidence` | compliance.write | Record where a document is kept, when the file is not stored here. |
+| POST | `/api/compliance/items/{item_id}/files` | compliance.write | Store a file. The request body is the file itself, up to 15 MB. |
+| POST | `/api/compliance/items/{item_id}/filings` | compliance.write | Schedule |
+| GET | `/api/compliance/items/{item_id}/handoff` | compliance.read | What a professional needs to say whether this applies, as one ZIP file. |
+| GET | `/api/compliance/people` | compliance.read | Who may be made responsible, and who may review. |
+| POST | `/api/compliance/starter` | compliance.write | Add common subjects to look into, each undetermined and undated. |
+
 ## crm
 
 | Method | Path | Permission | Purpose |

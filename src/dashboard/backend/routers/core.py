@@ -389,10 +389,15 @@ def task_out(item: WorkItem) -> dict[str, Any]:
 def _own_tasks(caller: Principal):
     """Tasks a caller may see: their own, ones they raised, ones nobody has.
 
-    A founder sees all of them.
+    A founder sees all of them. Unassigned work is for people who can do some,
+    not for outside professionals and others who only read.
     """
     if caller.permissions == ALL_PERMISSIONS:
         return select(WorkItem)
+    if not any(p.endswith(".write") for p in caller.permissions):
+        return select(WorkItem).where(
+            or_(WorkItem.assignee_id == caller.user_id, WorkItem.created_by == caller.name)
+        )
     return select(WorkItem).where(
         or_(
             WorkItem.assignee_id == caller.user_id,
