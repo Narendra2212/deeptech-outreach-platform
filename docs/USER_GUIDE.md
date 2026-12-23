@@ -129,6 +129,58 @@ each line comes from and how it ran. Messages it writes are drafts: find them un
 the messages, and have them approved like any other. Check text under **To review**
 before you use it.
 
+## Prototype projects
+
+Deadlines, costs and proof for each prototype. Designs, parts lists and test data
+stay in the engineering software.
+
+1. **New project**, then **Add milestone** for each step: when it counts as finished,
+   its date, who looks after it, its planned cost and what it waits for.
+2. The plan shows what is late, what waits for something late, and how far each date
+   has moved since it was first agreed.
+3. When a step is done, attach the proof or say where it is kept, and **Hand in the
+   proof**. Another person checks it. Then **Record as finished**.
+4. If a grant pays for the project, link the milestone to the one promised to the
+   funder. **Copy proof to the grant** records it there; you still report it yourself.
+5. **Allow for investors** sets the exact words that the investor update may use.
+   Nothing else about a milestone reaches investors.
+
+## Spending and budgets
+
+These are management figures. The official accounts stay with your accountant or in
+ERPNext, so enter nothing here as a replacement for them.
+
+1. **New budget**: one line for each category, for a prototype or for the company.
+   It counts once someone else has approved it and you press **Put into force**. The
+   agreed budget of an awarded grant appears by itself.
+2. **New purchase request**: what, why, from whom, at what price, and the budget,
+   grant or milestone it belongs to. A request that does not fit is refused.
+3. After approval, order it yourself and press **I ordered it**.
+4. **Record a bill** and attach it. If an approved order covers it, it can be paid.
+   Otherwise it needs approval of its own.
+5. Finance pays at the bank and presses **I paid it** with the bank reference. A paid
+   bill is then charged to its grant. If the grant's rules refuse it, the bill says why.
+6. **Cash**: record what the bank accounts hold together, and the costs of every month,
+   such as salaries. The runway then follows every bill, order, payment and planned
+   milestone. Money that was promised but not received is listed, never counted.
+
+If stock purchases already go through ERPNext, keep them there. Do not enter the same
+purchase in both.
+
+## Company documents
+
+Contracts, NDAs, patents and company papers.
+
+1. **Add document**. It is confidential unless you choose otherwise: only its owner,
+   the people named on it and the founders know it exists.
+2. **Add version** keeps every earlier file. Every opening is recorded.
+3. For a draft, **Ask to sign it**. A founder approves that exact version. Have it
+   signed, then **File the signed copy**. The platform signs nothing.
+4. Give the date it runs out and the last day to cancel or renew. The owner gets a
+   task before each, and the founders are told if one passes.
+5. A founder can copy a version to the data room. It stays internal there until it is
+   cleared for investors.
+
 ## Grants
 
 1. **Found** lists programmes and whether we are eligible: *eligible*, *potentially*,

@@ -144,6 +144,24 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | PUT | `/api/directory/{kind}/{record_id}/fields` | signed in | Set Values |
 | PUT | `/api/directory/{kind}/{record_id}/tags` | signed in | Set Tags |
 
+## documents
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/api/documents` | documents.read | The documents the caller may see. The others are not counted either. |
+| POST | `/api/documents` | documents.write | Add Document |
+| GET | `/api/documents/{document_id}` | documents.read | Get Document |
+| PATCH | `/api/documents/{document_id}` | documents.write | Change Document |
+| POST | `/api/documents/{document_id}/data-room` | documents.write | Copy one version to the data room. It stays internal until cleared there. |
+| POST | `/api/documents/{document_id}/end` | documents.write | End |
+| GET | `/api/documents/{document_id}/history` | documents.read | History |
+| PUT | `/api/documents/{document_id}/readers` | documents.write | Who may see a confidential document, beside its owner and the founders. |
+| POST | `/api/documents/{document_id}/request-approval` | documents.write | Ask a founder to agree to the latest text before it is signed. |
+| POST | `/api/documents/{document_id}/signed` | documents.write | File the signed copy of an approved text. The request body is the file. |
+| POST | `/api/documents/{document_id}/versions` | documents.write | Add a version. The request body is the file. Earlier versions stay. |
+| GET | `/api/documents/{document_id}/versions/{number}` | documents.read | Open Version |
+| POST | `/api/documents/{document_id}/versions/{number}/remove` | documents.write | Remove File |
+
 ## erp
 
 | Method | Path | Permission | Purpose |
@@ -351,6 +369,32 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 |---|---|---|---|
 | GET | `/api/people` | signed in | Names only, for assigning work. Anyone signed in may see colleagues. |
 
+## projects
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/api/projects` | projects.read | List Projects |
+| POST | `/api/projects` | projects.write | Add Project |
+| GET | `/api/projects/choices` | projects.read | Awarded grants and their milestones, for linking. |
+| GET | `/api/projects/milestones` | projects.read | Open milestones of all active projects, soonest first. |
+| GET | `/api/projects/milestones/{milestone_id}` | projects.read | Get Milestone |
+| PATCH | `/api/projects/milestones/{milestone_id}` | projects.write | Change Milestone |
+| POST | `/api/projects/milestones/{milestone_id}/cancel` | projects.write | Cancel |
+| POST | `/api/projects/milestones/{milestone_id}/complete` | projects.write | Record an approved milestone as finished. |
+| POST | `/api/projects/milestones/{milestone_id}/files` | projects.write | Attach proof. The request body is the file itself. |
+| GET | `/api/projects/milestones/{milestone_id}/files/{proof_id}` | projects.read | Download Proof |
+| PUT | `/api/projects/milestones/{milestone_id}/investor-note` | projects.approve | The wording an investor update may use for this milestone, or none. |
+| POST | `/api/projects/milestones/{milestone_id}/proofs` | projects.write | Add Link |
+| DELETE | `/api/projects/milestones/{milestone_id}/proofs/{proof_id}` | projects.write | Remove Proof |
+| POST | `/api/projects/milestones/{milestone_id}/report-to-grant` | projects.write | Report To Grant |
+| POST | `/api/projects/milestones/{milestone_id}/start` | projects.write | Start |
+| POST | `/api/projects/milestones/{milestone_id}/submit` | projects.write | Hand in the proof for another person to check. |
+| POST | `/api/projects/milestones/{milestone_id}/take-back` | projects.write | Take Back |
+| GET | `/api/projects/{project_id}` | projects.read | Get Project |
+| PATCH | `/api/projects/{project_id}` | projects.write | Change Project |
+| POST | `/api/projects/{project_id}/milestones` | projects.write | Add Milestone |
+| POST | `/api/projects/{project_id}/state` | projects.write | Move Project |
+
 ## public
 
 | Method | Path | Permission | Purpose |
@@ -484,6 +528,47 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | GET | `/api/skills` | signed in | List available skills. |
 | GET | `/api/skills/graph` | signed in | Return the skill dependency graph. |
 | GET | `/api/skills/{name}` | signed in | Return one skill, including the instruction text handed to an agent. |
+
+## spending
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/api/spending/balances` | finance.read | List Balances |
+| POST | `/api/spending/balances` | finance.write | Add Balance |
+| GET | `/api/spending/bills` | spending.read | List Bills |
+| POST | `/api/spending/bills` | spending.write | Add Bill |
+| GET | `/api/spending/bills/export` | spending.read | Bills dated in a period as a spreadsheet, for the accountant. |
+| GET | `/api/spending/bills/{bill_id}` | spending.read | Get Bill |
+| PATCH | `/api/spending/bills/{bill_id}` | spending.write | Change Bill |
+| POST | `/api/spending/bills/{bill_id}/charge-to-grant` | spending.write | Try again after the grant refused a paid bill. |
+| POST | `/api/spending/bills/{bill_id}/files` | spending.write | Attach the bill or a receipt. The request body is the file itself. |
+| GET | `/api/spending/bills/{bill_id}/files/{file_id}` | spending.read | Download |
+| POST | `/api/spending/bills/{bill_id}/payments` | finance.write | Record a payment already made at the bank. The platform pays nobody. |
+| POST | `/api/spending/bills/{bill_id}/payments/{payment_id}/undo` | finance.write | Undo Payment |
+| POST | `/api/spending/bills/{bill_id}/request-approval` | spending.write | Make it payable. A bill its approved order covers needs no second approval. |
+| POST | `/api/spending/bills/{bill_id}/void` | spending.write | Void |
+| GET | `/api/spending/budgets` | spending.read | Agreed budgets against what was ordered, billed and paid. Grants beside them. |
+| POST | `/api/spending/budgets` | spending.write | Add Budget |
+| GET | `/api/spending/budgets/{budget_id}` | spending.read | Get Budget |
+| PATCH | `/api/spending/budgets/{budget_id}` | spending.write | Change Budget |
+| POST | `/api/spending/budgets/{budget_id}/close` | spending.write | Close Budget |
+| DELETE | `/api/spending/budgets/{budget_id}/proposal` | spending.write | Drop Proposal |
+| POST | `/api/spending/budgets/{budget_id}/proposal` | spending.write | Ask for new amounts. The agreed ones stay in force until approval. |
+| POST | `/api/spending/budgets/{budget_id}/proposal/apply` | spending.write | Put approved amounts into force. |
+| GET | `/api/spending/choices` | spending.read | What a purchase or bill can be put on: agreed budgets, grants, open milestones. |
+| GET | `/api/spending/monthly-costs` | finance.read | List Monthly |
+| POST | `/api/spending/monthly-costs` | finance.write | Add Monthly |
+| PATCH | `/api/spending/monthly-costs/{cost_id}` | finance.write | Change Monthly |
+| GET | `/api/spending/outlook` | finance.read | Cash now, and how long it lasts with everything recorded. |
+| GET | `/api/spending/purchases` | spending.read | List Purchases |
+| POST | `/api/spending/purchases` | spending.write | Add Purchase |
+| GET | `/api/spending/purchases/{purchase_id}` | spending.read | Get Purchase |
+| PATCH | `/api/spending/purchases/{purchase_id}` | spending.write | Change Purchase |
+| POST | `/api/spending/purchases/{purchase_id}/end` | spending.write | Cancel it, or close it when nothing more will be billed. |
+| POST | `/api/spending/purchases/{purchase_id}/ordered` | spending.write | Record that a person placed the order. Nothing is sent to the vendor. |
+| POST | `/api/spending/purchases/{purchase_id}/received` | spending.write | Received |
+| POST | `/api/spending/purchases/{purchase_id}/request-approval` | spending.write | Request Purchase |
+| POST | `/api/spending/purchases/{purchase_id}/take-back` | spending.write | Take Back |
 
 ## suppressions
 

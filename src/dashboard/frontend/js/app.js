@@ -7,6 +7,7 @@ import { renderCampaigns } from './views/campaigns.js';
 import { renderCompany } from './views/company.js';
 import { renderCompliance } from './views/compliance.js';
 import { renderDirectory } from './views/directory.js';
+import { renderDocuments } from './views/documents.js';
 import { renderErp } from './views/erp.js';
 import { renderInbox } from './views/inbox.js';
 import { renderSales } from './views/sales.js';
@@ -18,7 +19,9 @@ import { renderAgents } from './views/agents.js';
 import { renderAutomations } from './views/automations.js';
 import { renderMarketing } from './views/marketing.js';
 import { renderMeetings } from './views/meetings.js';
+import { renderProjects } from './views/projects.js';
 import { renderSkills } from './views/skills.js';
+import { renderSpending } from './views/spending.js';
 import { renderSettings } from './views/settings.js';
 import { renderWeekly } from './views/weekly.js';
 
@@ -36,6 +39,9 @@ const views = {
   campaigns: renderCampaigns,
   grants: renderGrants,
   marketing: renderMarketing,
+  projects: renderProjects,
+  spending: renderSpending,
+  documents: renderDocuments,
   meetings: renderMeetings,
   agents: renderAgents,
   automations: renderAutomations,

@@ -9,6 +9,7 @@ const PAGES = {
   campaign: 'campaigns', grant_application: 'grants/applications', investor_target: 'fundraising/targets',
   investor_firm: 'fundraising/investors', sales_account: 'sales/accounts', sales_lead: 'sales/leads',
   sales_opportunity: 'sales/opportunities', investor_meeting: 'meetings', content_output: 'marketing/outputs',
+  milestone: 'projects/milestones', budget: 'spending/budgets', purchase: 'spending/purchases', bill: 'spending/bills', company_document: 'documents',
 };
 const about = (item, text) => (PAGES[item.subject_type]
   ? html`<a href="#/${PAGES[item.subject_type]}/${item.subject_id}"><strong>${text}</strong></a>` : html`<strong>${text}</strong>`);

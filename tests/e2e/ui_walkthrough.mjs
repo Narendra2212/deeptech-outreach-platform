@@ -426,6 +426,125 @@ try {
   await fill(founder, { name: 'Weekly', topics: 'Why ropes\nHow a drone holds still' });
   await founder.getByText('Next: Why ropes').waitFor();
 
+  // A prototype: a plan, a budget, an approved order, its bill, and the proof that it works.
+  const day = (n) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+  const putFile = (name) => founder.locator('dialog[open] [name=file]').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(`${name} ${tag}`) });
+  await go(founder, 'projects');
+  await press(founder, 'New project');
+  await fill(founder, { name: `Prototype ${tag}`, target_on: day(60) });
+  await founder.waitForURL(/projects\/\d+/);
+  await settled(founder);
+  const prototype = founder.url().split('#/')[1];
+  await press(founder, 'Add milestone');
+  await fill(founder, { title: `First flight ${tag}`, done_when: 'Hovers for ten minutes', due_on: day(20), planned_cost: '80000' });
+  await press(founder, 'Add milestone');
+  await founder.locator('dialog[open] input[name=waits_for]').check();
+  await fill(founder, { title: 'First painted wall', done_when: 'Paints ten square metres', due_on: day(45) });
+  await founder.getByRole('link', { name: `First flight ${tag}` }).click();
+  await settled(founder);
+  const flight = founder.url().split('#/')[1];
+
+  await go(founder, 'spending');
+  await press(founder, 'New budget');
+  await fill(founder, { name: `Budget ${tag}`, project_id: { label: `Prototype ${tag}` }, lines: 'Motors 1,00,000\nFrame parts 50000' });
+  await founder.waitForURL(/spending\/budgets\/\d+/);
+  const money = founder.url().split('#/')[1];
+  await founder.getByText('Waiting to be agreed').waitFor();
+  await approve(second, `Budget ${tag}`);
+  await go(founder, 'spending');
+  await go(founder, money);
+  await press(founder, 'Put into force');
+  await founder.getByText('150,000').first().waitFor();
+
+  await go(founder, 'spending/purchases');
+  await press(founder, 'New purchase request');
+  const pick = (name, text) => founder.locator(`dialog[open] [name=${name}] option`, { hasText: text }).first().getAttribute('value');
+  await fill(founder, { title: `Motors ${tag}`, reason: 'For the first frame', vendor: 'ABC Motors', lines: 'Motor 5 kW | 4 | 12500', extra_charges: '9000',
+    budget_line_id: await pick('budget_line_id', 'Motors'), milestone_id: await pick('milestone_id', tag) });
+  await founder.waitForURL(/spending\/purchases\/\d+/);
+  await settled(founder);
+  const purchase = founder.url().split('#/')[1];
+  await press(founder, 'Request approval');
+  await founder.getByText('Waiting for someone').waitFor();
+  await approve(second, `Motors ${tag}`);
+  await go(founder, 'spending');
+  await go(founder, purchase);
+  await press(founder, 'I ordered it');
+  await fill(founder, { reference: 'PO-1' });
+  await press(founder, 'It arrived');
+  await fill(founder, { note: 'Four motors, undamaged' });
+  await shot(founder, 'purchase');
+  await press(founder, 'Record its bill');
+  await putFile('bill.txt');
+  await fill(founder, { number: `B-${tag}`, amount: '59000', due_on: day(5) });
+  await founder.waitForURL(/spending\/bills\/\d+/);
+  await founder.getByRole('cell', { name: 'bill.txt' }).waitFor();
+  await press(founder, 'Make it payable');
+  await press(founder, 'I paid it');
+  await fill(founder, { bank_reference: 'UTR 1' });
+  await founder.locator('.pill', { hasText: 'paid' }).first().waitFor();
+  await shot(founder, 'bill');
+  await go(founder, 'spending/bills');
+  await press(founder, 'Spreadsheet for the accountant');
+  const [sheet] = await Promise.all([founder.waitForEvent('download'), founder.locator('dialog[open] [type=submit]').click()]);
+  assert.match(sheet.suggestedFilename(), /^bills-.*\.csv$/);
+  await founder.locator('dialog[open]').waitFor({ state: 'detached' });
+
+  await go(founder, 'spending/cash');
+  await press(founder, 'Record a balance');
+  await fill(founder, { on: day(-1), amount: '1000000', source: 'Bank statement' });
+  await press(founder, 'Add monthly cost');
+  await fill(founder, { name: 'Salaries', amount: '2000000' });
+  await founder.getByText(/\d months, until/).waitFor();
+  // The balance, plus the investment received above, less the bill just paid.
+  await founder.getByText('10,941,000').first().waitFor();
+  await shot(founder, 'cash');
+
+  await go(founder, flight);
+  await press(founder, 'Attach file');
+  await putFile('flight-log.txt');
+  await fill(founder, { title: 'Flight log' });
+  await press(founder, 'Hand in the proof');
+  await fill(founder, { evidence: 'Hovered for eleven minutes' });
+  await founder.getByText('Another person is checking').waitFor();
+  await approve(second, `First flight ${tag}`);
+  await go(founder, 'projects');
+  await go(founder, flight);
+  await press(founder, 'Record as finished');
+  await press(founder, 'Allow for investors');
+  await fill(founder, { note: 'The first prototype hovered for eleven minutes.' });
+  await shot(founder, 'milestone');
+  await go(founder, prototype);
+  await founder.getByText('1 of 2 milestones').waitFor();
+  await shot(founder, 'project');
+  await go(seller, flight);
+  assert.equal(await seller.getByRole('heading', { name: 'Cost' }).count(), 0);
+
+  // A confidential paper: approved, signed, and unknown to others until they are named.
+  await go(founder, 'documents');
+  await press(founder, 'Add document');
+  await putFile('nda.txt');
+  await fill(founder, { title: `NDA ${tag}`, kind: 'nda', party: 'Falcon Works', expires_on: day(10) });
+  await founder.waitForURL(/documents\/\d+/);
+  await founder.getByRole('cell', { name: /nda\.txt/ }).waitFor();
+  const paper = founder.url().split('#/')[1];
+  await press(founder, 'Ask to sign it');
+  await founder.getByText('A founder is asked').waitFor();
+  await approve(second, 'version 1');
+  await go(founder, 'documents');
+  await go(books, 'documents');
+  assert.equal(await books.getByText(tag).count(), 0, 'a confidential paper shows to nobody else');
+  await go(founder, paper);
+  await press(founder, 'File the signed copy');
+  await putFile('signed.txt');
+  await fill(founder, {});
+  await founder.locator('.pill', { hasText: 'in force' }).waitFor();
+  await press(founder, 'Change');
+  await founder.locator('dialog[open]').getByLabel('Second').first().check();
+  await fill(founder, {});
+  await founder.getByRole('cell', { name: 'Second' }).first().waitFor();
+  await shot(founder, 'document');
+
   // The week's report: prepared, commented on by someone who sees only part of it, reviewed.
   await go(founder, 'weekly');
   await founder.getByRole('button', { name: /^Prepare / }).click();
@@ -502,6 +621,7 @@ try {
     'admin/approvals', 'admin/audit', 'sales/leads', 'sales/accounts', 'sales/opportunities', 'sales/orders',
     'agents/runs', 'agents/to_review', 'agents/finance_skills', 'directory', 'directory/investors', 'directory/investor_people',
     'directory/contacts', 'directory/companies/duplicates', 'automations/history', 'automations/problems', 'company', 'meetings', 'marketing', 'marketing/calendar',
+    'projects', 'spending', 'spending/purchases', 'spending/bills', 'spending/cash', 'documents', 'documents/kind/nda',
     'sales/messages', 'sales/tenders', 'sales/products', 'sales/capabilities', 'sales/segments']) {
     await go(founder, view);
   }
@@ -514,7 +634,7 @@ try {
   assert.match(founder.url(), /sales\//);
 
   await founder.setViewportSize({ width: 390, height: 800 });
-  for (const view of [weekly, 'campaigns', 'fundraising/investors', 'sales/leads']) await go(founder, view);
+  for (const view of [weekly, prototype, money, purchase, 'spending/cash', paper, 'campaigns', 'fundraising/investors', 'sales/leads']) await go(founder, view);
   await shot(founder, 'phone');
   const overflow = await founder.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert.ok(overflow <= 0, `the page is ${overflow}px wider than a phone`);

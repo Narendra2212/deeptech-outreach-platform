@@ -35,9 +35,9 @@ export const words = (value) => String(value ?? '').replaceAll('_', ' ');
 export const can = (permission) => state.me?.permissions.includes(permission) ?? false;
 
 const TONES = {
-  bad: ['gave_up', 'expired', 'lost', 'rejected', 'declined', 'cancelled', 'overdue', 'no_bid', 'not_awarded', 'no', 'unverified', 'blocked', 'withdrawn', 'passed', 'negative', 'late', 'bounce', 'unsubscribe', 'critical', 'ineligible', 'not_met'],
-  warn: ['failed', 'off', 'running', 'to_check', 'suitable_with_conditions', 'to_review', 'due_soon', 'renewal_due', 'pending', 'paused', 'soft_circled', 'verbal', 'hard', 'soft_circle', 'preparing', 'clarification', 'in_gmail_drafts', 'sending_unclear', 'queued', 'pending_approval', 'nurture', 'undetermined', 'unknown', 'reserved', 'draft', 'review', 'low', 'potentially_eligible', 'requires_manual_verification', 'insufficient_information', 'assumption', 'plan', 'check', 'forthcoming', 'closed', 'draft_only', 'controlled'],
-  ok: ['succeeded', 'suitable', 'reviewed', 'applies', 'won', 'issued', 'published', 'accepted', 'approved', 'executed', 'completed', 'can_bid', 'yes', 'awarded', 'sent', 'qualified', 'engaged', 'confirmed', 'high', 'converted', 'active', 'replied', 'positive', 'meeting_requested', 'deck_requested', 'approval', 'signed', 'wired', 'committed', 'investors', 'verified', 'eligible', 'met', 'open'],
+  bad: ['gave_up', 'expired', 'lost', 'rejected', 'declined', 'cancelled', 'overdue', 'no_bid', 'not_awarded', 'no', 'unverified', 'blocked', 'withdrawn', 'passed', 'negative', 'late', 'bounce', 'unsubscribe', 'critical', 'over_budget', 'run_out', 'void', 'ineligible', 'not_met'],
+  warn: ['failed', 'off', 'running', 'to_check', 'suitable_with_conditions', 'to_review', 'due_soon', 'renewal_due', 'submitted_for_check', 'recorded', 'confidential', 'pending', 'paused', 'soft_circled', 'verbal', 'hard', 'soft_circle', 'preparing', 'clarification', 'in_gmail_drafts', 'sending_unclear', 'queued', 'pending_approval', 'nurture', 'undetermined', 'unknown', 'reserved', 'draft', 'review', 'low', 'potentially_eligible', 'requires_manual_verification', 'insufficient_information', 'assumption', 'plan', 'check', 'forthcoming', 'closed', 'draft_only', 'controlled'],
+  ok: ['succeeded', 'suitable', 'reviewed', 'applies', 'won', 'issued', 'published', 'accepted', 'approved', 'executed', 'completed', 'can_bid', 'yes', 'awarded', 'sent', 'qualified', 'engaged', 'confirmed', 'high', 'converted', 'active', 'replied', 'positive', 'meeting_requested', 'deck_requested', 'approval', 'signed', 'in_force', 'paid', 'finished', 'received', 'wired', 'committed', 'investors', 'verified', 'eligible', 'met', 'open'],
 };
 
 export function pill(value) {
@@ -67,7 +67,7 @@ export const panel = (title, body, action = '') =>
   html`<div class="panel"><div class="panel-head"><h2>${title}</h2>${action}</div>${body}</div>`;
 
 export const facts = (pairs) => html`<dl class="facts">${pairs
-  .filter(([, value]) => value !== null && value !== undefined && value !== '')
+  .filter(([, value]) => value !== null && value !== undefined && value !== false && value !== '')
   .map(([name, value]) => html`<div><dt>${name}</dt><dd>${value}</dd></div>`)}</dl>`;
 
 export const sourceLink = (row) =>
