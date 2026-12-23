@@ -424,10 +424,14 @@ async def investor_update(ctx: Context, given: ForRound) -> Draft:
     round_, _, _ = await ctx.use("round_progress", given.round_id)
     company = await ctx.use("company_for_investors")
     shown = [f for f in company if f.checked]
+    finished = await ctx.use("milestones_for_investors")
     baseline = "\n".join(
         [
             "What is finished and can be shown",
-            "[List what was completed since the last update, with the evidence.]",
+            *(
+                [f"- {f.text}" for f in finished]
+                or ["[List what was completed since the last update, with the evidence.]"]
+            ),
             "",
             "Where we stand",
             *([f"- {f.text}" for f in shown] or ["[No company fact has been verified yet.]"]),
@@ -439,12 +443,17 @@ async def investor_update(ctx: Context, given: ForRound) -> Draft:
             "[Make one specific request.]",
         ]
     )
-    text, writer, warnings = await ctx.write("Improve this update to investors.", shown, baseline)
+    text, writer, warnings = await ctx.write(
+        "Improve this update to investors.", [*finished, *shown], baseline
+    )
     return Draft(
         summary=f"Update for investors in {round_.name}. Money raised is left out on purpose: "
         "add it only once the founder agrees.",
-        lines=shown,
-        warnings=[*warnings, "Only verified facts were used"],
+        lines=[*finished, *shown],
+        warnings=[
+            *warnings,
+            "Only verified facts and milestones cleared for investors were used",
+        ],
         text=text,
         subject=f"An update from {ctx.settings.company_name}",
         written_by=writer,
@@ -759,8 +768,9 @@ _ALL = (
           "Says what to do next in a round, from its own figures.",
           ForRound, Draft, fundraising_strategy, ("round_progress",), ("pace",), seconds=150),
     Agent("investor-update", "Investor update", FUNDRAISING, F,
-          "Drafts an update to investors from verified facts only.",
-          ForRound, Draft, investor_update, ("round_progress", "company_for_investors"),
+          "Drafts an update to investors from verified facts and finished milestones cleared for it.",
+          ForRound, Draft, investor_update,
+          ("round_progress", "company_for_investors", "milestones_for_investors"),
           ("investor-comms",), seconds=150),
     Agent("lead-discovery", "B2B lead discovery", SALES, C,
           "Searches the web for companies in a market segment.",

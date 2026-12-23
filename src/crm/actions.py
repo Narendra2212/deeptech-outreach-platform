@@ -28,7 +28,38 @@ PAGES = {
     "sales_opportunity": "sales/opportunities",
     "investor_meeting": "meetings",
     "content_output": "marketing/outputs",
+    "milestone": "projects/milestones",
+    "budget": "spending/budgets",
+    "purchase": "spending/purchases",
+    "bill": "spending/bills",
+    "company_document": "documents",
 }
+
+
+async def _company_actions(session: AsyncSession, by: Principal, until: datetime, add: Any) -> None:
+    """Approved steps nobody carried out yet, and bills to pay."""
+    from src.compliance.service import end_of
+    from src.documents.service import SIGN
+    from src.projects.service import COMPLETE
+    from src.spending import service as spending
+
+    steps = {
+        COMPLETE: ("projects.write", "The proof was accepted. Record it as finished"),
+        spending.BUDGET: ("spending.write", "Approved. Put it into force"),
+        spending.PURCHASE: ("spending.write", "Approved. Place the order and record it"),
+        SIGN: ("documents.write", "Approved. Have it signed and file the signed copy"),
+        spending.BILL: ("finance.write", "Approved. Pay it at the bank and record it"),
+    }
+    for action, (needed, what) in steps.items():
+        if by.can(needed):
+            for kind, item_id, summary, asker in await spending.approved_waiting(session, [action]):
+                # Each carries out what they asked for. Payments are for finance.
+                if asker == by.name or needed == "finance.write":
+                    add("approved", summary, what, page_of(kind, item_id))
+    if by.can("finance.write"):
+        for bill in await spending.bills_due(session, until.date(), by):
+            add("bill", f"{bill.vendor}, {bill.number}", "Bill to pay",
+                page_of("bill", bill.id), end_of(bill.due_on or bill.billed_on))  # fmt: skip
 
 
 def page_of(kind: str | None, record_id: Any) -> str:
@@ -132,6 +163,8 @@ async def next_actions(
             due = datetime.combine(output.planned_on, datetime.max.time())
             add("content", output.title or output.run.topic, why,
                 f"#/marketing/outputs/{output.id}", due)  # fmt: skip
+
+    await _company_actions(session, by, until, add)
 
     if by.can("settings.write"):
         for run in await session.scalars(

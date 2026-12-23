@@ -1,6 +1,7 @@
 """The front page and search. Each caller sees only what their roles cover."""
 
 from datetime import date, timedelta
+from decimal import Decimal
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
@@ -34,6 +35,8 @@ from src.database.models import (
     SendLedger,
 )
 from src.database.types import utcnow
+from src.documents.models import CompanyDocument
+from src.documents.service import coming_up, seen_by
 from src.grants.eligibility import Outcome
 from src.grants.models import GrantApplication, GrantRule, GrantState
 from src.grants.programmes import eligibility_of
@@ -43,7 +46,10 @@ from src.marketing.models import ContentOutput, ContentRun, OutputState
 from src.marketing.service import due_to_publish
 from src.outreach.campaigns import AREA
 from src.outreach.models import Campaign, CampaignState
+from src.projects.models import Milestone, Project
+from src.projects.service import open_milestones
 from src.reports.models import WeeklyReport
+from src.reports.sections import SHORT_RUNWAY
 from src.sales.enums import (
     DocumentState,
     LeadStage,
@@ -63,6 +69,8 @@ from src.sales.models import (
     SalesOpportunity,
     Tender,
 )
+from src.spending import service as spending
+from src.spending.models import Bill, Purchase, PurchaseState
 
 router = APIRouter(prefix="/api", tags=["overview"])
 
@@ -288,33 +296,139 @@ async def overview(session: Session, caller: Caller):
         late = sum(o.planned_on < company_today() for o, _ in planned)
         tile("Content planned this week", len(planned), "#/marketing/calendar", f"{late} late",
              alert=late)  # fmt: skip
+    await _company(session, caller, tiles)
     return {"tiles": tiles, "as_of": now}
+
+
+async def _company(session, caller, tiles: list[dict[str, Any]]) -> None:
+    """Money, milestones and papers."""
+    on = company_today()
+
+    def tile(label: str, value: Any, link: str, sub: str = "", *, alert: Any = False) -> None:
+        tiles.append({"group": "Company", "label": label, "value": value, "sub": sub,
+                      "link": link, "alert": bool(alert)})  # fmt: skip
+
+    if caller.can("finance.read"):
+        for held in (await spending.outlook(session))["currencies"]:
+            months = held["runway_months"]
+            tile(f"Cash, {held['currency']}", f"{Decimal(held['cash']):,.0f}", "#/spending/cash",
+                 f"from the balance of {held['balance']['on']}", alert=held["cash"][0] == "-")  # fmt: skip
+            tile("Money lasts", f"{months} months" if months else f"over {held['horizon']} months",
+                 "#/spending/cash", f"until {held['runs_out']}" if months else "on recorded costs",
+                 alert=months and Decimal(months) < SHORT_RUNWAY)  # fmt: skip
+    if caller.can("spending.read"):
+        due = await spending.bills_due(session, on + timedelta(days=14), caller)
+        late = sum((b.due_on or b.billed_on) < on for b in due)
+        tile("Bills to pay in 14 days", len(due), "#/spending/bills", f"{late} late", alert=late)
+        waiting = await _count(session, Purchase, Purchase.state == PurchaseState.PENDING_APPROVAL,
+                               *spending.seen_by(caller, Purchase))  # fmt: skip
+        tile("Purchases not ordered yet", waiting, "#/spending/purchases", "approval asked for")
+        over = [line for line, _ in await spending.over_budget(session)
+                if caller.can("finance.read") or not line.budget.confidential]  # fmt: skip
+        if over:
+            tile("Budgets overspent", len(over), "#/spending", "categories", alert=True)
+    if caller.can("projects.read"):
+        plan = await open_milestones(session, on + timedelta(days=30))
+        late = sum(m.due_on < on for m in plan)
+        tile("Milestones due in 30 days", len(plan), "#/projects", f"{late} late", alert=late)
+    if caller.can("documents.read"):
+        dates = await coming_up(session, caller, on + timedelta(days=60))
+        late = sum(day < on for _, day, _ in dates)
+        tile("Document dates in 60 days", len(dates), "#/documents", f"{late} passed", alert=late)
 
 
 #: What search looks in: permission, model, columns to match, label and link.
 _SEARCHED = (
     ("sales.read", SalesAccount, ("name", "domain"), "name", "Account", "#/sales/accounts/{id}"),
-    ("sales.read", SalesContact, ("full_name", "email"), "full_name", "Contact",
-     "#/sales/accounts/{account_id}"),
+    (
+        "sales.read",
+        SalesContact,
+        ("full_name", "email"),
+        "full_name",
+        "Contact",
+        "#/sales/accounts/{account_id}",
+    ),
     ("sales.read", SalesLead, ("title",), "title", "Lead", "#/sales/leads/{id}"),
-    ("sales.read", SalesOpportunity, ("name",), "name", "Opportunity",
-     "#/sales/opportunities/{id}"),
-    ("sales.read", SalesDocument, ("number", "title"), "number", "Document",
-     "#/sales/opportunities/{opportunity_id}"),
+    (
+        "sales.read",
+        SalesOpportunity,
+        ("name",),
+        "name",
+        "Opportunity",
+        "#/sales/opportunities/{id}",
+    ),
+    (
+        "sales.read",
+        SalesDocument,
+        ("number", "title"),
+        "number",
+        "Document",
+        "#/sales/opportunities/{opportunity_id}",
+    ),
     ("sales.read", CustomerOrder, ("po_number",), "po_number", "Order", "#/sales/orders"),
     ("sales.read", Tender, ("title", "reference", "buyer"), "title", "Tender", "#/sales/tenders"),
     ("sales.read", Product, ("sku", "name"), "name", "Product", "#/sales/products"),
     # Not for outside professionals, who see only some of these.
-    ("compliance.write", Obligation, ("requirement", "rule"), "requirement", "Compliance",
-     "#/compliance/items/{id}"),
+    (
+        "compliance.write",
+        Obligation,
+        ("requirement", "rule"),
+        "requirement",
+        "Compliance",
+        "#/compliance/items/{id}",
+    ),
     ("marketing.read", ContentRun, ("topic",), "topic", "Content", "#/marketing/briefs/{id}"),
-    ("fundraising.read", InvestorFirm, ("name",), "name", "Investor",
-     "#/fundraising/investors/{id}"),
-    ("fundraising.read", InvestorPerson, ("full_name", "work_email"), "full_name", "Investor person",
-     "#/fundraising/investors/{firm_id}"),
-    ("fundraising.read", GrantApplication, ("programme", "funder", "reference"), "programme",
-     "Grant", "#/grants/applications/{id}"),
-)  # fmt: skip
+    (
+        "fundraising.read",
+        InvestorFirm,
+        ("name",),
+        "name",
+        "Investor",
+        "#/fundraising/investors/{id}",
+    ),
+    (
+        "fundraising.read",
+        InvestorPerson,
+        ("full_name", "work_email"),
+        "full_name",
+        "Investor person",
+        "#/fundraising/investors/{firm_id}",
+    ),
+    (
+        "fundraising.read",
+        GrantApplication,
+        ("programme", "funder", "reference"),
+        "programme",
+        "Grant",
+        "#/grants/applications/{id}",
+    ),
+    ("projects.read", Project, ("name",), "name", "Project", "#/projects/{id}"),
+    ("projects.read", Milestone, ("title",), "title", "Milestone", "#/projects/milestones/{id}"),
+    (
+        "spending.read",
+        Purchase,
+        ("title", "vendor", "order_reference"),
+        "title",
+        "Purchase",
+        "#/spending/purchases/{id}",
+    ),
+    ("spending.read", Bill, ("vendor", "number"), "vendor", "Bill", "#/spending/bills/{id}"),
+    (
+        "documents.read",
+        CompanyDocument,
+        ("title", "party", "reference"),
+        "title",
+        "Company document",
+        "#/documents/{id}",
+    ),
+)
+
+#: Records of these kinds are not all for everyone with the permission.
+_HIDDEN = {
+    Purchase: lambda by: spending.seen_by(by, Purchase),
+    Bill: lambda by: spending.seen_by(by, Bill),
+    CompanyDocument: seen_by,
+}  # fmt: skip
 
 
 @router.get("/search")
@@ -327,7 +441,10 @@ async def search(
             continue
         rows = await session.scalars(
             select(model)
-            .where(or_(*(getattr(model, c).icontains(q, autoescape=True) for c in columns)))
+            .where(
+                or_(*(getattr(model, c).icontains(q, autoescape=True) for c in columns)),
+                *(_HIDDEN[model](caller) if model in _HIDDEN else ()),
+            )
             .limit(8)
         )
         for row in rows.unique():

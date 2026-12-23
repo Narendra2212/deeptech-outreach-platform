@@ -4,13 +4,16 @@ import httpx
 import pytest
 
 from src.core.approvals import KNOWN_ACTIONS, fingerprint
+from src.documents import service as documents
 from src.erp.client import ErpClient, ErpError, ErpUnavailableError
 from src.erp.controlled import CONTROLLED, action_for, content_of
 from src.grants import applications
 from src.investors import dataroom
 from src.marketing import service as content
 from src.outreach import campaigns, policy
+from src.projects import service as projects
 from src.sales.documents import ISSUE_ACTION
+from src.spending import service as spending
 
 
 def client_answering(*answers):
@@ -79,5 +82,10 @@ def test_every_approvable_action_can_have_a_policy():
         applications.SUBMIT,
         policy.AUTONOMY,
         content.ACTION,
+        documents.SIGN,
+        projects.COMPLETE,
+        spending.BILL,
+        spending.BUDGET,
+        spending.PURCHASE,
         *(action_for(d) for d in CONTROLLED),
     }

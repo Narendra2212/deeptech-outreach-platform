@@ -19,17 +19,20 @@ from src.company.profile import ProfileError
 from src.compliance.service import MAX_FILE, ComplianceError
 from src.core.approvals import ApprovalError
 from src.core.audit import json_safe
-from src.core.models import User
+from src.core.models import ApprovalRequest, User
 from src.crm.directory import DirectoryError
 from src.database.models import SendLedger
+from src.documents.service import DocumentError
 from src.grants.applications import GrantError
 from src.integrations.gmail import GmailAuthError, GmailTransientError
 from src.investors.desk import InvalidTransitionError, InvestorError
 from src.marketing.service import ContentError
 from src.outreach.sending import DRAFT_PROVIDER, OutreachGuardError
+from src.projects.service import ProjectError
 from src.reports.service import ReportError
 from src.sales.enums import Confidence
 from src.sales.errors import SalesError
+from src.spending.service import SpendingError
 from src.utils.site import SiteError
 
 #: Rules that said no. Their own words are shown to the user.
@@ -40,6 +43,9 @@ REFUSALS = (
     SalesError,
     ComplianceError,
     ContentError,
+    DocumentError,
+    ProjectError,
+    SpendingError,
     ApprovalError,
     OutreachGuardError,
     InvestorError,
@@ -87,6 +93,21 @@ async def find(session, model, item_id: int):
     if item is None:
         raise HTTPException(status_code=404, detail=f"No {model.__tablename__} {item_id}")
     return item
+
+
+async def approval_of(session, kind: str, item_id: int) -> dict[str, Any] | None:
+    """How the latest request about a record stands, and what was said."""
+    request = await session.scalar(
+        select(ApprovalRequest)
+        .where(ApprovalRequest.subject_type == kind, ApprovalRequest.subject_id == str(item_id))
+        .order_by(ApprovalRequest.id.desc())
+        .limit(1)
+    )
+    if request is None:
+        return None
+    said = [{"by": d.decided_by, "approved": d.approved, "reason": d.reason}
+            for d in request.decisions]  # fmt: skip
+    return {"state": request.state, "asked_by": request.requested_by, "decisions": said}
 
 
 async def page(session, query, order, limit: int, offset: int) -> tuple[int, list]:

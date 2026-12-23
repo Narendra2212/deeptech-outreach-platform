@@ -205,7 +205,7 @@ class WorkItem(Base, Stamped):
     """A task assigned to a person, optionally about some record.
 
     Follow-ups, manual LinkedIn actions and approvals chasing live here.
-    *Project* tasks live in ERPNext, which owns schedules and costing.
+    A milestone's deadline is kept in ``src.projects``; its task follows it.
     """
 
     __tablename__ = "work_items"

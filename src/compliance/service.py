@@ -494,7 +494,7 @@ class Register:
                 values = {
                     "title": f"{item.requirement}, due {filing.due_on}"[:500],
                     "assignee_id": responsible(item),
-                    "due_at": _end_of(filing.due_on),
+                    "due_at": end_of(filing.due_on),
                 }
                 if task is None:
                     await create_task(
@@ -518,7 +518,7 @@ class Register:
                 await update_task(self.session, task, values, by=self.by, from_source=True)
 
 
-def _end_of(day: date) -> datetime:
+def end_of(day: date) -> datetime:
     """The end of a day in the company's time, as naive UTC."""
     return datetime.combine(day, time(23, 59), _zone()).astimezone(UTC).replace(tzinfo=None)
 
