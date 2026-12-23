@@ -4,8 +4,10 @@ data "aws_ami" "al2023" {
   owners      = ["amazon"]
 
   filter {
-    name   = "name"
-    values = ["al2023-ami-*-x86_64"]
+    name = "name"
+    # "al2023-ami-*" also matches the ECS edition, whose agent restarted for ever
+    # on the first server because there is no ECS cluster for it to join.
+    values = ["al2023-ami-2023.*-kernel-6.1-x86_64"]
   }
 
   filter {
