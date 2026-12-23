@@ -8,6 +8,25 @@ covers. Search at the top finds companies, people, documents and orders.
 **Inbox** holds approvals waiting for you, your tasks and notifications. A task
 with a *Done when* line needs evidence to complete. You cannot approve your own request.
 
+## Weekly report
+
+Every Monday morning a report for the week before is prepared from the records:
+decisions needed, fundraising, grants, sales, cash and runway, purchasing, stock
+shortages, projects, engineering, production, customer issues, workload and
+compliance. You see the parts your role covers, and red marks what needs attention.
+
+- Activity is for the week, Monday to Sunday. Balances and open work are as of the
+  time shown at the top. *was* gives the figure in the report of the week before.
+- **Missing** means a source did not answer or a record does not exist. It never means zero.
+- **Comment** on a part, or on the whole report. Everyone who can read it is told.
+- **Read the figures again** updates the report until it is reviewed. Comments stay,
+  marked as being about earlier figures.
+- A founder uses **Mark reviewed** and writes what was decided. The figures are
+  final from then on, but comments can still be added.
+
+Expected revenue is each opportunity's estimate times its probability, not income.
+Runway uses approved months only, and needs the opening cash to be set.
+
 ## From lead to order
 
 1. **Accounts › Add account.** Give the source: a link or a note of how you know.

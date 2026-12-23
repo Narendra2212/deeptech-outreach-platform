@@ -15,10 +15,12 @@ import { renderGrants } from './views/grants.js';
 import { renderAgents } from './views/agents.js';
 import { renderSkills } from './views/skills.js';
 import { renderSettings } from './views/settings.js';
+import { renderWeekly } from './views/weekly.js';
 
 const views = {
   overview: renderOverview,
   inbox: renderInbox,
+  weekly: renderWeekly,
   sales: renderSales,
   erp: renderErp,
   compliance: renderCompliance,

@@ -379,6 +379,33 @@ class OutreachTasks:
         return asyncio.run(_run())
 
 
+class ReportTasks:
+    """The weekly company report."""
+
+    @staticmethod
+    @shared_task(bind=True, max_retries=0)
+    def prepare_weekly_report(self):
+        """Prepare last week's report if it is Monday morning or later and there is none."""
+        import asyncio
+
+        async def _run():
+            from src.outreach.people import SYSTEM
+            from src.reports.service import ReportError, prepare_if_due
+
+            async with AsyncSessionLocal() as db:
+                try:
+                    report = await prepare_if_due(db, SYSTEM, get_settings())
+                except ReportError as exc:
+                    # A person prepared it in the same moment.
+                    return {"skipped": True, "reason": str(exc)}
+                if report is None:
+                    return {"skipped": True, "reason": "Not due"}
+                await db.commit()
+                return {"report": report.id}
+
+        return asyncio.run(_run())
+
+
 # Celery Beat schedule
 # NOTE: @shared_task registers tasks under "<module>.<function_name>",
 # ignoring the wrapping `crawl_tasks` class used purely for namespacing here.
@@ -420,6 +447,12 @@ celery_app.conf.beat_schedule = {
     "task-deadlines": {
         "task": "src.scheduler.tasks.remind_task_deadlines",
         "schedule": crontab(minute=10),
+    },
+    # Hourly because this schedule is in UTC and the week is the company's. The
+    # task does nothing once the week's report exists.
+    "weekly-report": {
+        "task": "src.scheduler.tasks.prepare_weekly_report",
+        "schedule": crontab(minute=25),
     },
     "mail-replies": {
         "task": "src.scheduler.tasks.sync_mail_replies",

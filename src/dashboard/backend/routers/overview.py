@@ -25,6 +25,7 @@ from src.database.types import utcnow
 from src.grants.models import GrantApplication, GrantState
 from src.outreach.campaigns import AREA
 from src.outreach.models import Campaign, CampaignState
+from src.reports.models import WeeklyReport
 from src.sales.enums import LeadStage, OpportunityStage, OrderState, TenderState
 from src.sales.models import (
     CustomerOrder,
@@ -70,6 +71,13 @@ async def overview(session: Session, caller: Caller):
         mine = (WorkItem.assignee_id == caller.user_id, WorkItem.state.not_in(CLOSED))
         late = await _count(session, WorkItem, *mine, WorkItem.due_at < now)
         tile("My open tasks", await _count(session, WorkItem, *mine), "#/inbox", f"{late} overdue")
+    if caller.can("reports.approve"):
+        report = await session.scalar(
+            select(WeeklyReport).order_by(WeeklyReport.week_start.desc()).limit(1)
+        )
+        if report and not report.reviewed_at:
+            tile("Weekly report to review", f"{report.week_end:%d %b}", f"#/weekly/{report.id}",
+                 "week ending", alert=True)  # fmt: skip
     blocked = await _count(session, WorkItem, WorkItem.state == WorkState.BLOCKED)
     if blocked:
         tile("Blocked tasks", blocked, "#/inbox", alert=True)

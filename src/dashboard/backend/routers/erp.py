@@ -175,8 +175,12 @@ async def report(
     elif name == "Stock Balance":
         filters |= {"from_date": str(start), "to_date": str(end)}
     elif name == "Trial Balance":
-        year = await _fiscal_year(erp, start)
-        filters |= {"fiscal_year": year, "from_date": str(start), "to_date": str(end)}
+        year = await erp.fiscal_year(start)
+        if year is None:
+            raise HTTPException(
+                status_code=422, detail=f"ERPNext has no financial year covering {start}"
+            )
+        filters |= {"fiscal_year": year["name"], "from_date": str(start), "to_date": str(end)}
     else:
         filters |= {
             "filter_based_on": "Date Range",
@@ -197,18 +201,6 @@ async def report(
         if isinstance(row, dict) and row
     ]
     return {"name": name, "start": start, "end": end, "columns": columns, "rows": rows}
-
-
-async def _fiscal_year(erp: ErpClient, day: date) -> str:
-    rows = await erp.list(
-        "Fiscal Year",
-        fields=["name"],
-        filters=[["year_start_date", "<=", str(day)], ["year_end_date", ">=", str(day)]],
-        limit=1,
-    )
-    if not rows:
-        raise HTTPException(status_code=422, detail=f"ERPNext has no financial year covering {day}")
-    return rows[0]["name"]
 
 
 @router.get("/overdue")

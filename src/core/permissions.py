@@ -24,6 +24,7 @@ MODULES = (
     "projects",
     "compliance",
     "agents",
+    "reports",
     "settings",
     "admin",
 )
@@ -52,26 +53,33 @@ ROLES: dict[str, frozenset[str]] = {
     "administrator": frozenset(_all("settings", "admin") | _r(*MODULES)),
     "finance": frozenset(
         _all("finance")
-        | _rw("compliance")
+        | _rw("compliance", "reports")
         | _r("procurement", "inventory", "sales", "projects", "agents")
     ),
-    "fundraising": frozenset(_rw("fundraising", "agents") | _r("finance")),
-    "sales": frozenset(_rw("sales", "agents") | _r("projects", "inventory")),
-    "sales_manager": frozenset(_all("sales") | _rw("agents") | _r("projects", "inventory")),
-    "procurement": frozenset(_rw("procurement") | _r("inventory", "manufacturing", "projects")),
+    "fundraising": frozenset(_rw("fundraising", "agents", "reports") | _r("finance")),
+    "sales": frozenset(_rw("sales", "agents", "reports") | _r("projects", "inventory")),
+    "sales_manager": frozenset(
+        _all("sales") | _rw("agents", "reports") | _r("projects", "inventory")
+    ),
+    "procurement": frozenset(
+        _rw("procurement", "reports") | _r("inventory", "manufacturing", "projects")
+    ),
     "engineering": frozenset(
-        _rw("projects", "manufacturing") | _r("inventory", "procurement", "sales")
+        _rw("projects", "manufacturing", "reports") | _r("inventory", "procurement", "sales")
     ),
     "project_manager": frozenset(
-        _all("projects") | _r("sales", "procurement", "inventory", "manufacturing")
+        _all("projects") | _rw("reports") | _r("sales", "procurement", "inventory", "manufacturing")
     ),
-    "manufacturing": frozenset(_rw("manufacturing", "inventory") | _r("projects", "procurement")),
+    "manufacturing": frozenset(
+        _rw("manufacturing", "inventory", "reports") | _r("projects", "procurement")
+    ),
     "quality": frozenset(
         {"manufacturing.read", "manufacturing.approve", "inventory.read", "projects.read"}
+        | _rw("reports")
     ),
     "advisor": frozenset(_r("fundraising", "sales", "finance", "projects")),
     "accountant": frozenset(_r("finance", "procurement", "inventory")),
-    "compliance": frozenset(_rw("compliance")),
+    "compliance": frozenset(_rw("compliance", "reports")),
     # An outside accountant, company secretary, lawyer or consultant. Sees only
     # the obligations they are named as reviewer of.
     "professional": frozenset({"compliance.read", "compliance.approve"}),
@@ -124,6 +132,10 @@ _RULES: list[tuple[str, str, str]] = [
     (r"POST", r"/api/compliance/.*/review", "compliance.approve"),
     (r"GET", r"/api/compliance(/.*)?", "compliance.read"),
     (r".*", r"/api/compliance(/.*)?", "compliance.write"),
+    # Every internal role may open the weekly report; it shows each its own parts.
+    (r"POST", r"/api/reports/.*/review", "reports.approve"),
+    (r"GET", r"/api/reports(/.*)?", "reports.read"),
+    (r".*", r"/api/reports(/.*)?", "reports.write"),
     # The ERP router checks per document type; this is the floor.
     (r".*", r"/api/erp(/.*)?", SIGNED_IN),
     (r"GET", r"/api/(opportunities|investors|crm|export)(/.*)?", "fundraising.read"),

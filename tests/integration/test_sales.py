@@ -69,8 +69,8 @@ async def qualify(client, lead):
     )
 
 
-async def make_opportunity(client):
-    account, lead = await make_lead(client, estimated_value="500000.00")
+async def make_opportunity(client, **lead):
+    account, lead = await make_lead(client, estimated_value="500000.00", **lead)
     await qualify(client, lead)
     for stage in ("contacted", "engaged"):
         await ok(client.post(f"/api/sales/leads/{lead['id']}/stage", json={"stage": stage}))

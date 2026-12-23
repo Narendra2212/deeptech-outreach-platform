@@ -26,6 +26,7 @@ from src.dashboard.backend.routers import (
     fundraising as fundraising_router,
     grants as grants_router,
     overview as overview_router,
+    reports as reports_router,
     sales as sales_router,
     settings as settings_router,
     skills as skills_router,
@@ -93,6 +94,7 @@ app.include_router(sales_router.router)
 app.include_router(erp_router.router)
 app.include_router(overview_router.router)
 app.include_router(compliance_router.router)
+app.include_router(reports_router.router)
 app.include_router(sales_router.public_router)
 
 # Everything except the interface's own files and /health needs a signed-in

@@ -233,3 +233,15 @@ erDiagram
 | sales_segments | `id`, `name`, `application`, `search_terms`, `geographies`, `is_active`, `next_query`, `last_searched_at`, `last_result`, `created_at`, `updated_at` |
 | tender_requirements | `id`, `tender_id`, `kind`, `text`, `is_mandatory`, `capability_id`, `ruled_out` |
 | tenders | `id`, `reference`, `title`, `buyer`, `scope`, `currency`, `estimated_value`, `emd_amount`, `tender_fee`, `bid_security`, `submission_route`, `clarification_by`, `closes_on`, `award_information`, `state`, `created_at`, `updated_at`, `source_url`, `evidence`, `last_verified_on`, `confidence` |
+
+## Weekly report
+
+```mermaid
+erDiagram
+  weekly_reports ||--o{ weekly_report_comments : report_id
+```
+
+| Table | Columns |
+|---|---|
+| weekly_report_comments | `id`, `report_id`, `section`, `text`, `author`, `created_at` |
+| weekly_reports | `id`, `week_start`, `week_end`, `as_of`, `prepared_by`, `sections`, `reviewed_by`, `reviewed_at`, `review_note`, `created_at`, `updated_at` |

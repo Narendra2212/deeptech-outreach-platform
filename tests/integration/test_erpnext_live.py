@@ -14,9 +14,11 @@ from decimal import Decimal
 
 import httpx
 import pytest
+from sqlalchemy import select
 
 from src.dashboard.backend.main import settings as app_settings
 from src.erp.client import ErpClient, ErpUnavailableError
+from src.reports.models import WeeklyReport
 from tests.integration.conftest import requires_db
 from tests.integration.test_sales import approve, make_opportunity, make_quote, ok, refused
 
@@ -85,7 +87,14 @@ async def submit(company, doctype, name, amount=None):
     return await ok(one.post(f"{url}/submit"))
 
 
-async def test_order_to_cash_and_purchase_to_pay(company, erp, tag):
+async def stored(maker, section):
+    """Every item of a section, also those beyond what one screen shows."""
+    async with maker() as s:
+        report = await s.scalar(select(WeeklyReport))
+        return next(p for p in report.sections if p["key"] == section)["items"]
+
+
+async def test_order_to_cash_and_purchase_to_pay(company, erp, tag, maker):
     founder = await company("founder")
     order = await confirmed_order(company, tag)
     path = f"/api/erp/orders/{order['id']}"
@@ -114,6 +123,16 @@ async def test_order_to_cash_and_purchase_to_pay(company, erp, tag):
     assert (await ok(founder.post(f"{path}/plan-supply")))["material_request"] == (
         plan["material_request"]
     )
+
+    # The weekly report shows the shortage and the request, and no gap.
+    report = await ok(founder.post("/api/reports/weekly/prepare"))
+    parts = {s["key"]: s for s in report["sections"]}
+    gaps = {k: s["gaps"] for k, s in parts.items() if s["gaps"]}
+    assert set(gaps) == {"cash"} and "No month of accounts" in gaps["cash"][0], gaps
+    short = next(i for i in await stored(maker, "inventory") if i["text"] == item)
+    assert short["detail"].startswith("Short by 3 in")
+    assert any(plan["material_request"] in i["text"] for i in await stored(maker, "procurement"))
+    assert any(f["label"] == "In the ledger: Cash - ADPL" for f in parts["cash"]["figures"])
 
     # Buy them: order, receipt, bill, payment.
     supplier = await erp.insert(

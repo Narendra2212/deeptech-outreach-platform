@@ -319,3 +319,14 @@ dialog textarea { min-height: 80px; font-family: inherit; font-size: 15px; }
 .check { display: block; font-weight: normal; margin: 4px 0; }
 .check input, td input[type="checkbox"] { width: auto; }
 .gaps { margin: 0; padding-left: 20px; }
+
+.figures { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px 24px; margin: 0 0 12px; }
+.figures dt { color: var(--muted); font-size: 13px; }
+.figures dd { margin: 2px 0 0; font-weight: 600; }
+.figures .was { font-weight: normal; font-size: 13px; }
+.figures .alert dd, li.alert > :first-child { color: var(--bad); }
+
+@media print {
+  header, #tabs, .subtabs, button, .toast, dialog { display: none !important; }
+  .panel { break-inside: avoid; border: 0; padding: 0; }
+}

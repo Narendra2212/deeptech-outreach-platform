@@ -6,6 +6,7 @@ import asyncio
 import html
 import json
 import re
+from datetime import date
 from typing import Any
 from urllib.parse import quote
 
@@ -148,6 +149,16 @@ class ErpClient:
 
     async def method(self, name: str, **params: Any) -> Any:
         return (await self._call("POST", f"/api/method/{name}", data=params)).get("message")
+
+    async def fiscal_year(self, day: date) -> dict[str, Any] | None:
+        """The financial year a day falls in, with its first and last day."""
+        rows = await self.list(
+            "Fiscal Year",
+            fields=["name", "year_start_date", "year_end_date"],
+            filters=[["year_start_date", "<=", str(day)], ["year_end_date", ">=", str(day)]],
+            limit=1,
+        )
+        return rows[0] if rows else None
 
     async def report(self, name: str, filters: dict[str, Any]) -> dict[str, Any]:
         return await self.method(

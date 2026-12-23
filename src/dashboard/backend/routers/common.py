@@ -22,6 +22,7 @@ from src.grants.applications import GrantError
 from src.integrations.gmail import GmailAuthError, GmailTransientError
 from src.investors.desk import InvalidTransitionError, InvestorError
 from src.outreach.sending import DRAFT_PROVIDER, OutreachGuardError
+from src.reports.service import ReportError
 from src.sales.enums import Confidence
 from src.sales.errors import SalesError
 from src.utils.site import SiteError
@@ -35,6 +36,7 @@ REFUSALS = (
     InvestorError,
     InvalidTransitionError,
     GrantError,
+    ReportError,
     SiteError,
     GmailAuthError,
     GmailTransientError,

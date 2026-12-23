@@ -52,6 +52,13 @@ accountant, company secretary, lawyer or consultant the *professional* role. A
 professional sees only the items that name them as reviewer. The hourly job
 raises tasks and notices, so the worker and beat must be running.
 
+## Weekly report
+
+The worker prepares it from 07:00 on Monday, company time, and later in the week if
+it was not running then. It can also be prepared by hand. Only a founder can mark
+it reviewed. Set `OPENING_CASH` to the cash held before the first month recorded
+under Finance, or the report leaves runway out. It is in the currency of those months.
+
 ## Someone leaves
 
 Admin › People › **Suspend**. Their sessions end at once. Reassign their tasks
@@ -66,6 +73,7 @@ from the Inbox. Their compliance items show *no owner* until you reassign them. 
 | `PUBLIC_BASE_URL` | Public address, needed for unsubscribe links |
 | `COMPANY_NAME` | Printed on quotations |
 | `COMPANY_TIMEZONE` | Decides when a deadline has passed. `Asia/Kolkata` unless set |
+| `OPENING_CASH` | Cash before the first recorded month, for runway in the weekly report |
 | `OUTREACH_DAILY_LIMIT` | Most outreach emails in one day. 50 unless set |
 | `LEAD_DISCOVERY_NIGHTLY` | `true` searches every segment each night |
 | `COMPANY_COUNTRY`, `COMPANY_SECTORS`, `COMPANY_TRL` | Used to judge grants |

@@ -277,6 +277,7 @@ Served by the API process at `/ui`. Static HTML and ES modules in
 |---|---|
 | Overview | What needs attention, with links to the records |
 | Inbox | Approvals, tasks and notifications |
+| Weekly report | The past week in thirteen parts, with comments and management's review |
 | Sales | Accounts, leads, quotations, orders, messages, tenders |
 | Operations | ERPNext documents and reports |
 | Finance | Monthly figures, metrics, approval and rejection |

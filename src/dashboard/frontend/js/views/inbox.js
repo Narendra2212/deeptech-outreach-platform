@@ -71,7 +71,8 @@ export async function renderInbox(host) {
         ${notices.items.length ? button('read', 'Mark all read') : ''}</div>
         ${notices.items.length
           ? html`<ul class="plain">${notices.items.map(
-              (n) => html`<li><span class="muted">${dateTime(n.created_at)}</span> ${n.message}</li>`,
+              (n) => html`<li><span class="muted">${dateTime(n.created_at)}</span>
+                ${n.link?.startsWith('#/') && n.link !== '#/inbox' ? html`<a href="${n.link}">${n.message}</a>` : n.message}</li>`,
             )}</ul>`
           : html`<p class="empty">Nothing new.</p>`}</div>`,
     {

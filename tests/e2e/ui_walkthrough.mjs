@@ -382,8 +382,29 @@ try {
   await founder.getByText('PINV-1').waitFor();
   await founder.getByText('2,999,000').first().waitFor();
 
+  // The week's report: prepared, commented on by someone who sees only part of it, reviewed.
+  await go(founder, 'weekly');
+  await founder.getByRole('button', { name: /^Prepare / }).click();
+  await founder.waitForURL(/weekly\/\d+/);
+  await settled(founder);
+  const weekly = founder.url().split('#/')[1];
+  await founder.getByRole('heading', { name: 'Cash and runway' }).waitFor();
+  await go(seller, weekly);
+  assert.equal(await seller.getByText('Cash and runway').count(), 0);
+  assert.equal(await seller.getByRole('button', { name: 'Mark reviewed' }).count(), 0);
+  await seller.locator('.panel', { hasText: 'Sales and expected revenue' }).getByRole('button', { name: 'Comment' }).click();
+  await fill(seller, { text: 'Two <b>visits</b> next week' });
+  await press(founder, 'Read the figures again');
+  await founder.getByText('about earlier figures').waitFor();
+  await founder.getByText('Two <b>visits</b> next week').waitFor();
+  await shot(founder, 'weekly');
+  await press(founder, 'Mark reviewed');
+  await fill(founder, { note: 'Agreed: visit both' });
+  await founder.getByText('Agreed: visit both').waitFor();
+  assert.equal(await founder.getByRole('button', { name: 'Read the figures again' }).count(), 0);
+
   // Everything else opens without an error.
-  for (const view of ['overview', 'inbox', 'compliance/calendar', 'erp', 'finance', 'fundraising', 'fundraising/investors', 'fundraising/messages',
+  for (const view of ['overview', 'inbox', 'weekly', 'compliance/calendar', 'erp', 'finance', 'fundraising', 'fundraising/investors', 'fundraising/messages',
     'fundraising/data_room', 'campaigns', 'grants', 'grants/applications', 'agents', 'skills', 'settings',
     'admin/approvals', 'admin/audit', 'sales/leads', 'sales/accounts', 'sales/opportunities', 'sales/orders',
     'sales/messages', 'sales/tenders', 'sales/products', 'sales/capabilities', 'sales/segments']) {
@@ -398,7 +419,7 @@ try {
   assert.match(founder.url(), /sales\//);
 
   await founder.setViewportSize({ width: 390, height: 800 });
-  for (const view of ['campaigns', 'fundraising/investors', 'sales/leads']) await go(founder, view);
+  for (const view of [weekly, 'campaigns', 'fundraising/investors', 'sales/leads']) await go(founder, view);
   await shot(founder, 'phone');
   const overflow = await founder.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert.ok(overflow <= 0, `the page is ${overflow}px wider than a phone`);

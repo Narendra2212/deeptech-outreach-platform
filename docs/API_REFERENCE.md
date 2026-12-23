@@ -260,6 +260,16 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | GET | `/api/public/unsubscribe` | public | Ask before acting: mail scanners open every link in a message. |
 | POST | `/api/public/unsubscribe` | public | Unsubscribe |
 
+## reports
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/api/reports/weekly` | reports.read | Reports, newest first, without their contents. |
+| POST | `/api/reports/weekly/prepare` | reports.write | Prepare the last full week's report, or read its figures again. |
+| GET | `/api/reports/weekly/{report_id}` | reports.read | Get Report |
+| POST | `/api/reports/weekly/{report_id}/comments` | reports.write | Comment on a section, or on the whole report. Those who may read it are told. |
+| POST | `/api/reports/weekly/{report_id}/review` | reports.approve | Record that management has read it. The figures are final from then on. |
+
 ## sales
 
 | Method | Path | Permission | Purpose |

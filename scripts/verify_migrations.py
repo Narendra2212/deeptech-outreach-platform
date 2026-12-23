@@ -38,7 +38,7 @@ NEW_SINCE = {
     "campaigns", "campaign_steps", "campaign_recipients", "investor_activities",
     "data_room_files", "data_room_links", "data_room_link_files", "data_room_views",
     "grant_applications", "grant_requirements", "grant_budget_lines", "grant_milestones",
-    "grant_expenses", "sales_account_findings",
+    "grant_expenses", "sales_account_findings", "weekly_reports", "weekly_report_comments",
     "customer_orders", "company_capabilities", "tenders", "tender_requirements",
 }  # fmt: skip
 

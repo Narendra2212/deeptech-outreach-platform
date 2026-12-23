@@ -1,5 +1,6 @@
 """Application settings using Pydantic Settings."""
 
+from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 
@@ -42,6 +43,9 @@ class Settings(BaseSettings):
     )
     # Technology readiness level, 1 to 9. Unset means not yet assessed.
     company_trl: int | None = Field(default=None, ge=1, le=9, alias="COMPANY_TRL")
+    # Cash held before the first recorded month, for runway in the weekly report.
+    # Unset means unknown; it is never guessed.
+    opening_cash: Decimal | None = Field(default=None, alias="OPENING_CASH")
     # Off by default because search providers may charge for each query.
     lead_discovery_nightly: bool = Field(default=False, alias="LEAD_DISCOVERY_NIGHTLY")
     # Most outreach emails sent in one day, over every campaign and person.

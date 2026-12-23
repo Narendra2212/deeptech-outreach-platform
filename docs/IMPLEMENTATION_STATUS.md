@@ -47,7 +47,8 @@ ERPNext, exercised against a running instance), **Blocked**, **Not started**.
 | 19 | Drafting agents, 70 skills, review | Verified | `src/ai_engine` | `test_agents_api`, `test_cfo_agent` | Never run against a real model |
 | 19 | Agent registry and command centre | Not started | | | |
 | 20 | Scheduled jobs | Verified | `src/scheduler` | `test_cli_and_startups` | |
-| 20 | Configurable workflows, weekly company report | Not started | | | |
+| 20 | Weekly company report: thirteen parts by role, compared with the week before, comments, review | New | `src/reports`, Weekly report | `test_weekly_report`, `test_erpnext_live`, UI walkthrough | Engineering changes, warranty and HR are named as missing until those modules exist. No separate project report |
+| 20 | Configurable workflows | Not started | | | |
 | 21 | Overview, inbox, approvals, search, role-based menus | New | `src/dashboard/frontend` | UI walkthrough, `test_ui_serving` | The calendar covers compliance dates only |
 | 22–24 | Accounts, roles, sessions, audit, startup migrations | New | `src/core` | `test_platform_core` | No second factor or single sign-on |
 | 24 | Customer and vendor portals | Not started | | | No portal role exists, so nobody outside has access |
@@ -59,7 +60,7 @@ ERPNext, exercised against a running instance), **Blocked**, **Not started**.
 | Check | Result |
 |---|---|
 | Unit tests | 644 passed |
-| Integration tests, PostgreSQL | 163 passed |
+| Integration tests, PostgreSQL | 177 passed |
 | ERPNext 16.64.0, running instance | 8 passed |
 | Interface walkthrough in Chromium, including ERPNext | passed |
 | Migrations: empty, adopted, concurrent, reversed | passed |
@@ -85,16 +86,15 @@ of this version, load, and use by actual staff.
 
 ## Backlog, in order
 
-1. **Weekly company report** (§20 F). *Next task.* From the overview figures,
-   the compliance register and ERPNext reports.
-2. Feed approved ERPNext months into finance periods as drafts (§7).
-3. General document store with access levels (§17). Move compliance evidence and
+1. **Feed closed ERPNext months into finance periods as drafts** (§7). *Next task.*
+   Burn and runway, also in the weekly report, use these once approved.
+2. General document store with access levels (§17). Move compliance evidence and
    data-room files into it.
-4. Engineering change requests and test records (§11).
-5. RFQ and quotation comparison, quality inspection, serial numbers (§8, 9, 12).
-6. After-sales, HR, marketing (§13, 15, 14).
-7. Agent registry and workflow screens (§19, 20, 26).
-8. Second factor, then customer and vendor portals (§24).
+3. Engineering change requests and test records (§11).
+4. RFQ and quotation comparison, quality inspection, serial numbers (§8, 9, 12).
+5. After-sales, HR, marketing (§13, 15, 14).
+6. Agent registry and workflow screens (§19, 20, 26).
+7. Second factor, then customer and vendor portals (§24).
 
 ## Decisions only the company can make
 
@@ -108,4 +108,6 @@ of this version, load, and use by actual staff.
 - **A search provider key**, and whether to search every night. It may be charged per search.
 - **Technology readiness level and verified product claims.** Grant drafts leave them
   blank until recorded.
+- **Opening cash**: the cash held before the first recorded month. The weekly report
+  leaves runway out until `OPENING_CASH` is set.
 - **Release.** Nothing here has been deployed.

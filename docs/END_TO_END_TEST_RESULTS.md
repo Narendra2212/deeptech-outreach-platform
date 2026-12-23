@@ -17,6 +17,7 @@ Run on 2026-12-23 in a development container: Python 3.11, PostgreSQL, ERPNext
 | Engineering change control | Not built | |
 | Finance: trial balance balances after the above | Pass | `test_erpnext_live.py` |
 | Compliance: obligation, owner, evidence, deadline alert, professional review | Pass | `test_compliance.py`, `ui_walkthrough.mjs` |
+| Weekly report: prepared once a week, by role, comments, review, ERPNext shortage shown | Pass | `test_weekly_report.py`, `test_erpnext_live.py`, `ui_walkthrough.mjs` |
 | HR | Not built | |
 | Cross-module: company to ERPNext order in the interface | Pass | `ui_walkthrough.mjs` |
 
@@ -28,6 +29,8 @@ Run on 2026-12-23 in a development container: Python 3.11, PostgreSQL, ERPNext
 | A reused record number does not attach to another customer | Pass |
 | Change after approval cancels it, in the platform and ERPNext | Pass |
 | Nobody approves their own request | Pass |
+| The weekly report says what is missing when ERPNext is down | Pass |
+| Figures refreshed after management opened the report cannot be reviewed unseen | Pass |
 | Each role sees only its part of menus, search, overview and ERPNext | Pass |
 | Markup in names is shown as text | Pass |
 | An outside professional sees only the items they review | Pass |
