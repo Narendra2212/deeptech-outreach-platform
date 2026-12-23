@@ -1238,6 +1238,11 @@ class OutreachMessage(Base, TimestampMixin):
     sequence_step: Mapped[int] = mapped_column(
         Integer, nullable=False, default=1, server_default="1"
     )
+    #: Answers someone who wrote to us or met us, so the pacing of unasked-for
+    #: mail does not apply. Approval and the do-not-contact list still do.
+    is_reply: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
 
     recipient_address: Mapped[str] = mapped_column(String(300), nullable=False)
     recipient_normalized: Mapped[str] = mapped_column(String(300), nullable=False, index=True)

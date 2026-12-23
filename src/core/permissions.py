@@ -122,7 +122,7 @@ _RULES: list[tuple[str, str, str]] = [
     (r"GET", r"/api/(fundraising|grants|company)(/.*)?", "fundraising.read"),
     (r".*", r"/api/(fundraising|grants|company)(/.*)?", "fundraising.write"),
     # Shared by sales and fundraising. Each route checks the audience's own area.
-    (r".*", r"/api/(campaigns|suppressions)(/.*)?", SIGNED_IN),
+    (r".*", r"/api/(campaigns|suppressions|sending-modes)(/.*)?", SIGNED_IN),
     (r"POST", r"/api/agents/runs/.*/(review|approve|reject)", "agents.approve"),
     (r"GET", r"/api/agents(/.*)?", "agents.read"),
     (r".*", r"/api/agents(/.*)?", "agents.write"),

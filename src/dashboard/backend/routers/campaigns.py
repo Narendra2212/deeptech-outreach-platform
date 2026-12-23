@@ -4,7 +4,8 @@ Each route checks the permission of the campaign's own audience, so a sales
 person cannot read or change an investor campaign.
 """
 
-from typing import Annotated, Any
+from datetime import date
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import Field
@@ -18,7 +19,8 @@ from src.dashboard.backend.routers.common import In, Limit, Offset, find, out, p
 from src.dashboard.backend.routers.core import approval_out
 from src.database.models import Suppression
 from src.outreach.campaigns import AREA, FIELDS, PRESETS, Campaigns
-from src.outreach.models import Audience, Campaign, CampaignRecipient
+from src.outreach.models import Audience, Campaign, CampaignRecipient, SendingMode
+from src.outreach.policy import AREAS, Policies, policy_for
 from src.outreach.sending import SendControls
 
 router = APIRouter(prefix="/api", tags=["campaigns"])
@@ -37,7 +39,19 @@ Steps = Annotated[list[StepIn], Field(min_length=1, max_length=10)]
 DailyLimit = Annotated[int, Field(ge=1, le=50)]
 
 
-class CampaignIn(In):
+class Enrolment(In):
+    then_nurture: bool = False
+    #: Add people by itself while they meet these. Needs controlled sending.
+    auto_enrol: bool = False
+    enrol_stages: Annotated[list[str], Field(max_length=20)] | None = None
+    #: Segment ids for customers; kinds of investor for investors.
+    enrol_kinds: Annotated[list[int | str], Field(max_length=50)] | None = None
+    enrol_min_score: Annotated[int, Field(ge=0, le=100)] | None = None
+    enrol_limit: Annotated[int, Field(ge=1, le=500)] | None = None
+    enrol_until: date | None = None
+
+
+class CampaignIn(Enrolment):
     name: Name
     audience: Audience
     round_id: int | None = None
@@ -46,7 +60,7 @@ class CampaignIn(In):
     steps: Steps
 
 
-class CampaignPatch(In):
+class CampaignPatch(Enrolment):
     name: Name | None = None
     sender_name: Name | None = None
     daily_limit: DailyLimit | None = None
@@ -163,7 +177,9 @@ async def change_campaign(
     campaign_id: int, payload: CampaignPatch, session: Session, caller: Caller
 ):
     service, item = await _locked(session, caller, campaign_id)
-    values = sent(payload, "name", "sender_name", "daily_limit", "steps")
+    values = sent(
+        payload, "name", "sender_name", "daily_limit", "steps", "then_nurture", "auto_enrol"
+    )
     steps = values.pop("steps", None)
     async with refusals():
         await service.update(item, values, steps)
@@ -276,6 +292,51 @@ async def resume(campaign_id: int, session: Session, caller: Caller):
 @router.post("/campaigns/{campaign_id}/cancel")
 async def cancel(campaign_id: int, payload: ReasonIn, session: Session, caller: Caller):
     return await _act(session, caller, campaign_id, "cancel", payload.reason)
+
+
+# -- how far sending may go by itself -------------------------------------------------
+
+Area = Literal["fundraising", "sales"]
+
+
+class ModeIn(In):
+    mode: SendingMode
+    reason: Reason
+    #: Only for controlled sending: how many people campaigns may add in a day.
+    new_people_a_day: Annotated[int, Field(ge=1, le=25)] = 5
+
+
+class EnactIn(In):
+    new_people_a_day: Annotated[int, Field(ge=1, le=25)] = 5
+
+
+@router.get("/sending-modes")
+async def sending_modes(session: Session, caller: Caller):
+    """Draft only, approval of every message (the default) or controlled, for each side."""
+    shown = []
+    for area in AREAS:
+        if caller.can(f"{area}.read"):
+            policy = await policy_for(session, area)
+            shown.append(out(policy))
+    return {"items": shown}
+
+
+@router.post("/sending-modes/{area}")
+async def set_sending_mode(area: Area, payload: ModeIn, session: Session, caller: Caller):
+    """Change the mode. Controlled sending first needs someone else's approval."""
+    async with refusals():
+        policy, request = await Policies(session, caller).set(area, **payload.model_dump())
+        await session.commit()
+    return out(policy, approval=approval_out(request, caller) if request else None)
+
+
+@router.post("/sending-modes/{area}/enact")
+async def enact_sending_mode(area: Area, payload: EnactIn, session: Session, caller: Caller):
+    """Turn on controlled sending, now that it has been approved."""
+    async with refusals():
+        policy = await Policies(session, caller).enact(area, payload.new_people_a_day)
+        await session.commit()
+    return out(policy)
 
 
 # -- do not contact ------------------------------------------------------------------

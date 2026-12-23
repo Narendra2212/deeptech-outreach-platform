@@ -859,6 +859,12 @@ class DraftIn(In):
     contact_id: int
     lead_id: int
     purpose: outreach.Purpose
+    subject_choice: Annotated[int, Field(ge=0, le=9)] = 0
+    opening_choice: Annotated[int, Field(ge=0, le=9)] = 0
+
+
+class MeaningIn(In):
+    reply_class: ReplyClass
 
 
 class LinkedInIn(In):
@@ -912,9 +918,56 @@ async def draft_message(payload: DraftIn, session: Session, caller: Caller):
     lead = await find(session, SalesLead, payload.lead_id)
     async with refusals():
         message = await _service(session, caller).draft(
-            contact, lead, payload.purpose, sender=await sender_name(session, caller)
+            contact,
+            lead,
+            payload.purpose,
+            sender=await sender_name(session, caller),
+            subject_choice=payload.subject_choice,
+            opening_choice=payload.opening_choice,
         )
         await session.commit()
+    return message_out(message)
+
+
+@router.get("/message-options")
+async def message_options(
+    contact_id: int, lead_id: int, purpose: outreach.Purpose, session: Session, caller: Caller
+):
+    """The subjects and openings to choose from, for this person."""
+    contact = await find(session, SalesContact, contact_id)
+    lead = await find(session, SalesLead, lead_id)
+    return await _service(session, caller).options(contact, lead, purpose)
+
+
+async def _reply(session, reply_id: int):
+    entry = await find(session, SalesActivity, reply_id)
+    if entry.kind != ActivityKind.EMAIL_REPLY or entry.contact_id is None:
+        raise HTTPException(status_code=404, detail=f"No reply {reply_id}")
+    contact = await find(session, SalesContact, entry.contact_id)
+    return entry, contact, await session.get(SalesLead, entry.lead_id or 0)
+
+
+@router.post("/replies/{reply_id}/meaning")
+async def correct_reply(reply_id: int, payload: MeaningIn, session: Session, caller: Caller):
+    """Say what a reply meant, where the fixed rules got it wrong."""
+    entry, contact, lead = await _reply(session, reply_id)
+    async with refusals():
+        await _service(session, caller).reclassify(contact, entry, payload.reply_class, lead)
+        await session.commit()
+        await session.refresh(entry)
+    return out(entry)
+
+
+@router.post("/replies/{reply_id}/answer", status_code=201)
+async def draft_answer(reply_id: int, session: Session, caller: Caller):
+    """Draft an answer to finish. It needs approval like any other message."""
+    entry, contact, lead = await _reply(session, reply_id)
+    async with refusals():
+        message = await _service(session, caller).draft_answer(
+            contact, entry, lead, sender=await sender_name(session, caller)
+        )
+        await session.commit()
+        await session.refresh(message)
     return message_out(message)
 
 

@@ -834,6 +834,21 @@ class MessageIn(In):
     person_id: int
     target_id: int
     purpose: Purpose
+    subject_choice: Annotated[int, Field(ge=0, le=9)] = 0
+    opening_choice: Annotated[int, Field(ge=0, le=9)] = 0
+
+
+class AttachIn(In):
+    file_ids: Annotated[list[int], Field(max_length=10)]
+
+
+class LinkedInIn(In):
+    person_id: int
+    target_id: int
+
+
+class MeaningIn(In):
+    reply_class: ReplyClass
 
 
 class MessagePatch(In):
@@ -889,7 +904,78 @@ async def draft_message(payload: MessageIn, session: Session, caller: Caller):
     target = await find(session, InvestorTarget, payload.target_id)
     async with refusals():
         message = await _outreach(session, caller).draft(
-            person, target, payload.purpose, sender=await sender_name(session, caller)
+            person,
+            target,
+            payload.purpose,
+            sender=await sender_name(session, caller),
+            subject_choice=payload.subject_choice,
+            opening_choice=payload.opening_choice,
+        )
+        await session.commit()
+        await session.refresh(message)
+    return out(message)
+
+
+@router.get("/message-options")
+async def message_options(
+    person_id: int, target_id: int, purpose: Purpose, session: Session, caller: Caller
+):
+    """The subjects and openings to choose from, for this person."""
+    person = await find(session, InvestorPerson, person_id)
+    target = await find(session, InvestorTarget, target_id)
+    return await _outreach(session, caller).options(person, target, purpose)
+
+
+@router.put("/messages/{message_id}/attachments")
+async def attach_files(message_id: int, payload: AttachIn, session: Session, caller: Caller):
+    """Attach cleared data-room files. Any approval the message had is withdrawn."""
+    message, _ = await _message(session, message_id)
+    async with refusals():
+        await _outreach(session, caller).attach(message, payload.file_ids)
+        await session.commit()
+        await session.refresh(message)
+    return out(message)
+
+
+@router.post("/linkedin", status_code=201)
+async def queue_linkedin(payload: LinkedInIn, session: Session, caller: Caller):
+    """Add a task, with a suggested text, for a person to do by hand."""
+    person = await find(session, InvestorPerson, payload.person_id)
+    target = await find(session, InvestorTarget, payload.target_id)
+    async with refusals():
+        task = await _outreach(session, caller).queue_linkedin(
+            person, target, await sender_name(session, caller)
+        )
+        await session.commit()
+    return {"task_id": task.id}
+
+
+async def _reply(session, reply_id: int):
+    entry = await find(session, InvestorActivity, reply_id)
+    if entry.kind != ActivityKind.EMAIL_REPLY or entry.person_id is None:
+        raise HTTPException(status_code=404, detail=f"No reply {reply_id}")
+    person = await find(session, InvestorPerson, entry.person_id)
+    return entry, person, await session.get(InvestorTarget, entry.target_id or 0)
+
+
+@router.post("/replies/{reply_id}/meaning")
+async def correct_reply(reply_id: int, payload: MeaningIn, session: Session, caller: Caller):
+    """Say what a reply meant, where the fixed rules got it wrong."""
+    entry, person, target = await _reply(session, reply_id)
+    async with refusals():
+        await _outreach(session, caller).reclassify(person, entry, payload.reply_class, target)
+        await session.commit()
+        await session.refresh(entry)
+    return out(entry)
+
+
+@router.post("/replies/{reply_id}/answer", status_code=201)
+async def draft_answer(reply_id: int, session: Session, caller: Caller):
+    """Draft an answer to finish. It needs approval like any other message."""
+    entry, person, target = await _reply(session, reply_id)
+    async with refusals():
+        message = await _outreach(session, caller).draft_answer(
+            person, entry, target, sender=await sender_name(session, caller)
         )
         await session.commit()
         await session.refresh(message)

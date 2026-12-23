@@ -5,11 +5,14 @@ What is approved is therefore the exact text each person will get, and the
 messages use the same approval, suppression list and send ledger as any other.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 
 from sqlalchemy import (
+    JSON,
+    Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Integer,
@@ -26,6 +29,16 @@ from src.database.types import Stamped, str_enum
 class Audience(StrEnum):
     CUSTOMERS = "customers"
     INVESTORS = "investors"
+
+
+#: Whose permissions and sending mode govern each audience.
+AREA_OF = {Audience.CUSTOMERS: "sales", Audience.INVESTORS: "fundraising"}
+
+
+class SendingMode(StrEnum):
+    DRAFT_ONLY = "draft_only"
+    APPROVAL = "approval"
+    CONTROLLED = "controlled"
 
 
 class CampaignState(StrEnum):
@@ -64,6 +77,22 @@ class Campaign(Base, Stamped):
     paused_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by: Mapped[str] = mapped_column(String(320), nullable=False)
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    approved_by: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    #: Move people who never answered to "nurture" once the last message is out.
+    then_nurture: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+
+    #: Adds people by itself while they meet these conditions. Works only in
+    #: controlled mode; see :mod:`src.outreach.policy`.
+    auto_enrol: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    enrol_stages: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    enrol_kinds: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    enrol_min_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    enrol_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    enrol_until: Mapped[date | None] = mapped_column(Date, nullable=True)
 
     steps: Mapped[list["CampaignStep"]] = relationship(
         cascade="all, delete-orphan", lazy="selectin", order_by="CampaignStep.position"
@@ -114,9 +143,26 @@ class CampaignRecipient(Base, Stamped):
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     #: "ai" when a model suggested it, so the approver can look harder.
     note_by: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    #: Added by the campaign itself, under its standing approval.
+    is_automatic: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
 
     __table_args__ = (
         UniqueConstraint("campaign_id", "contact_id", name="uq_campaign_contact"),
         UniqueConstraint("campaign_id", "person_id", name="uq_campaign_person"),
         CheckConstraint("(contact_id IS NULL) <> (person_id IS NULL)", name="ck_recipient_one"),
     )
+
+
+class SendingPolicy(Base):
+    """What each side may do without a person approving. No row means approval."""
+
+    __tablename__ = "sending_policies"
+
+    area: Mapped[str] = mapped_column(String(20), primary_key=True)
+    mode: Mapped[SendingMode] = mapped_column(str_enum(SendingMode), nullable=False)
+    new_people_a_day: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    changed_by: Mapped[str] = mapped_column(String(320), nullable=False)
+    changed_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)

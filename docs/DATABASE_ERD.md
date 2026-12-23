@@ -36,9 +36,9 @@ erDiagram
 
 | Table | Columns |
 |---|---|
-| campaign_recipients | `id`, `campaign_id`, `contact_id`, `lead_id`, `person_id`, `target_id`, `state`, `stopped_reason`, `note`, `note_by`, `created_at`, `updated_at` |
+| campaign_recipients | `id`, `campaign_id`, `contact_id`, `lead_id`, `person_id`, `target_id`, `state`, `stopped_reason`, `note`, `note_by`, `is_automatic`, `created_at`, `updated_at` |
 | campaign_steps | `id`, `campaign_id`, `position`, `wait_days`, `subject`, `body` |
-| campaigns | `id`, `name`, `audience`, `round_id`, `state`, `sender_name`, `daily_limit`, `paused_reason`, `created_by`, `started_at`, `created_at`, `updated_at` |
+| campaigns | `id`, `name`, `audience`, `round_id`, `state`, `sender_name`, `daily_limit`, `paused_reason`, `created_by`, `started_at`, `approved_by`, `then_nurture`, `auto_enrol`, `enrol_stages`, `enrol_kinds`, `enrol_min_score`, `enrol_limit`, `enrol_until`, `created_at`, `updated_at` |
 
 ## Grants
 
@@ -178,13 +178,14 @@ erDiagram
 | investors | `id`, `name`, `slug`, `investor_type`, `sectors`, `investment_thesis`, `country`, `city`, `website`, `ticket_size_min`, `ticket_size_max`, `ticket_currency`, `investment_stages`, `aum`, `email`, `linkedin_url`, `twitter_url`, `portfolio`, `notes`, `raw_data`, `is_active`, `is_verified`, `relevance_score`, `priority`, `created_at`, `updated_at` |
 | opportunities | `id`, `name`, `slug`, `opportunity_type`, `sectors`, `country`, `city`, `location`, `website`, `application_url`, `description`, `eligibility`, `requirements`, `funding_amount`, `funding_min`, `funding_max`, `funding_currency`, `equity_percentage`, `investment_stage`, `trl_level`, `program_duration`, `application_opens`, `application_closes`, `is_rolling`, `email`, `phone`, `linkedin_url`, `twitter_url`, `contact_form_url`, `public_email`, `portfolio`, `notes`, `raw_data`, `opportunity_score`, `priority`, `is_active`, `is_verified`, `last_scraped_at`, `created_at`, `updated_at` |
 | outreach_approvals | `id`, `message_id`, `content_sha256`, `approved_by`, `approved_at`, `expires_at`, `status`, `revoked_at` |
-| outreach_messages | `id`, `round_id`, `target_id`, `recipient_person_id`, `sales_contact_id`, `sales_lead_id`, `campaign_recipient_id`, `campaign_position`, `sequence_step`, `recipient_address`, `recipient_normalized`, `subject`, `body_text`, `attachments`, `state`, `created_at`, `updated_at` |
+| outreach_messages | `id`, `round_id`, `target_id`, `recipient_person_id`, `sales_contact_id`, `sales_lead_id`, `campaign_recipient_id`, `campaign_position`, `sequence_step`, `is_reply`, `recipient_address`, `recipient_normalized`, `subject`, `body_text`, `attachments`, `state`, `created_at`, `updated_at` |
 | outreach_templates | `id`, `name`, `template_type`, `subject_template`, `body_template`, `sectors`, `opportunity_types`, `is_active`, `usage_count`, `variables`, `created_at`, `updated_at` |
 | research_claims | `id`, `entity_type`, `entity_id`, `field`, `value_json`, `source_id`, `confidence`, `observed_at`, `status`, `created_at`, `updated_at` |
 | research_sources | `id`, `canonical_url`, `title`, `publisher`, `source_type`, `retrieved_at`, `published_on`, `rights_class`, `redistribution_status`, `attribution`, `excerpt`, `created_at`, `updated_at` |
 | safe_instruments | `id`, `investor_name`, `investor_id`, `principal`, `valuation_cap`, `discount`, `currency`, `signed_on`, `converted_on`, `is_post_money`, `review_status`, `document_uri`, `notes`, `created_at`, `updated_at` |
 | scraping_jobs | `id`, `job_type`, `source`, `status`, `started_at`, `completed_at`, `items_found`, `items_processed`, `items_failed`, `error_message`, `retry_count`, `schedule`, `created_at`, `updated_at` |
 | send_ledger | `id`, `message_id`, `approval_id`, `approval_sha256`, `recipient_person_id`, `recipient_address`, `recipient_normalized`, `sequence_step`, `provider`, `provider_message_id`, `thread_id`, `rfc_message_id`, `dispatch_status`, `reserved_at`, `dispatch_started_at`, `completed_at`, `error_code`, `error_detail` |
+| sending_policies | `area`, `mode`, `new_people_a_day`, `reason`, `changed_by`, `changed_at` |
 | sent_outreach | `id`, `template_id`, `recipient_type`, `recipient_id`, `recipient_email`, `subject`, `body`, `sent_at`, `opened_at`, `replied_at`, `status`, `created_at`, `updated_at` |
 | startups | `id`, `name`, `slug`, `sectors`, `technology`, `country`, `city`, `website`, `linkedin_url`, `funding_total`, `funding_currency`, `funding_stage`, `founded_year`, `employees`, `founders`, `investors`, `description`, `raw_data`, `is_active`, `created_at`, `updated_at` |
 | suppressions | `id`, `scope`, `value`, `normalized_value`, `reason`, `source`, `active`, `created_at`, `updated_at` |

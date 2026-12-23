@@ -17,13 +17,12 @@ from src.config.settings import Settings
 from src.core.audit import record
 from src.core.identity import Principal
 from src.core.models import WorkItem
-from src.core.work import create_task
 from src.database.models import OutreachMessage, SendLedger
 from src.database.types import utcnow
 from src.outreach.models import CampaignRecipient
-from src.outreach.people import SYSTEM, Correspondence
+from src.outreach.people import SYSTEM, Correspondence, pick
 from src.outreach.replies import footer
-from src.sales.enums import ActivityKind, LeadStage
+from src.sales.enums import INTERESTED, ActivityKind, LeadStage, ReplyClass
 from src.sales.errors import SalesError
 from src.sales.models import Product, SalesActivity, SalesContact, SalesLead
 from src.sales.pipeline import Pipeline
@@ -32,47 +31,102 @@ from src.sales.pipeline import Pipeline
 class Purpose(StrEnum):
     INTRODUCTION = "introduction"
     MEETING_REQUEST = "meeting_request"
+    SITE_VISIT = "site_visit"
     TENDER_ENQUIRY = "tender_enquiry"
     DISTRIBUTOR = "distributor"
     POST_MEETING = "post_meeting"
+    PROPOSAL_FOLLOW_UP = "proposal_follow_up"
     FOLLOW_UP = "follow_up"
     REACTIVATION = "reactivation"
 
 
-_OPENING = {
+#: May answer someone who has written to us; the rest start or continue unasked.
+ANSWERS = {Purpose.MEETING_REQUEST, Purpose.SITE_VISIT, Purpose.POST_MEETING,
+           Purpose.PROPOSAL_FOLLOW_UP}  # fmt: skip
+
+#: Subjects and openings to choose from. The first of each is the default.
+_TEXT: dict[Purpose, tuple[tuple[str, ...], tuple[str, ...]]] = {
     Purpose.INTRODUCTION: (
-        "{company} and {account}",
-        "I am writing about {topic}. {company} develops industrial drones, and I would like to "
-        "learn whether this is work {account} is looking at.",
+        ("{company} and {account}", "{topic} at {account}", "A question about {topic}"),
+        (
+            "I am writing about {topic}. {company} develops industrial drones, and I would like "
+            "to learn whether this is work {account} is looking at.",
+            "How does {account} handle {topic} today? {company} develops industrial drones for "
+            "work at height, and I would like to understand whether it could help before "
+            "suggesting anything.",
+        ),
     ),
     Purpose.MEETING_REQUEST: (
-        "Request for a short call: {topic}",
-        "Would you have 20 minutes in the next two weeks to talk about {topic}? I would like to "
-        "understand how {account} does this today before suggesting anything.",
+        ("Request for a short call: {topic}", "20 minutes about {topic}?"),
+        (
+            "Would you have 20 minutes in the next two weeks to talk about {topic}? I would like "
+            "to understand how {account} does this today before suggesting anything.",
+            "Could we arrange a short call about {topic}? If a colleague at {account} is closer "
+            "to this work, please feel free to include them.",
+        ),
+    ),
+    Purpose.SITE_VISIT: (
+        ("Site assessment: {topic}", "Could we see the site for {topic}?"),
+        (
+            "To say honestly whether we can help with {topic}, we would need to see the site. "
+            "Could you suggest a date, and tell me about any access or safety rules?",
+            "Would {account} be open to a site assessment for {topic}? We would look at access, "
+            "surfaces and flight restrictions, and tell you plainly if it is not suitable.",
+        ),
     ),
     Purpose.TENDER_ENQUIRY: (
-        "Tender and vendor registration enquiry: {company}",
-        "Could you tell me how {account} announces tenders for {topic}, and how a company "
-        "registers as a vendor?",
+        ("Tender and vendor registration enquiry: {company}", "Registering as a vendor"),
+        (
+            "Could you tell me how {account} announces tenders for {topic}, and how a company "
+            "registers as a vendor?",
+            "I would like to register {company} as a vendor for {topic}. Which documents does "
+            "{account} need, and where are its tenders published?",
+        ),
     ),
     Purpose.DISTRIBUTOR: (
-        "Working with {account} on industrial drones",
-        "{company} is looking for partners who know their local customers well. Would {account} "
-        "be open to discussing distribution or integration?",
+        ("Working with {account} on industrial drones", "{company} and {account}: partnership"),
+        (
+            "{company} is looking for partners who know their local customers well. Would "
+            "{account} be open to discussing distribution or integration?",
+            "Do your customers ask {account} about drones for work at height? {company} develops "
+            "them, and I would like to explore whether we could work together.",
+        ),
     ),
     Purpose.POST_MEETING: (
-        "Following our conversation: {topic}",
-        "Thank you for your time. [Summarise what was agreed and the next step before sending.]",
+        ("Following our conversation: {topic}", "Thank you, and next steps on {topic}"),
+        (
+            "Thank you for your time. [Summarise what was agreed and the next step before "
+            "sending.]",
+            "Thank you for the conversation. I have noted these points; please correct anything I "
+            "misunderstood.\n\n[List what each side will do, and by when.]",
+        ),
+    ),
+    Purpose.PROPOSAL_FOLLOW_UP: (
+        ("Our proposal for {topic}", "Any questions on our proposal?"),
+        (
+            "I wanted to check that you received our proposal for {topic}, and whether anything "
+            "in it needs explaining or changing.",
+            "Is there anything {account} would need to see before deciding on our proposal for "
+            "{topic}?",
+        ),
     ),
     Purpose.FOLLOW_UP: (
-        "Re: {topic}",
-        "I wrote recently about {topic} and wanted to check whether it is relevant to you. If "
-        "someone else at {account} looks after this, I would be grateful for a pointer.",
+        ("Re: {topic}", "Checking in about {topic}"),
+        (
+            "I wrote recently about {topic} and wanted to check whether it is relevant to you. "
+            "If someone else at {account} looks after this, I would be grateful for a pointer.",
+            "Is {topic} something {account} plans to look at this year? A one-line no is fine "
+            "too.",
+        ),
     ),
     Purpose.REACTIVATION: (
-        "Is {topic} still of interest?",
-        "We were in touch earlier about {topic}. Has anything changed at {account} that would "
-        "make it worth picking up again?",
+        ("Is {topic} still of interest?", "Picking up on {topic}"),
+        (
+            "We were in touch earlier about {topic}. Has anything changed at {account} that "
+            "would make it worth picking up again?",
+            "Some time has passed since we discussed {topic}. Should I keep in touch, or close "
+            "this on our side?",
+        ),
     ),
 }
 
@@ -107,46 +161,68 @@ class SalesOutreach(Correspondence):
             "subject_id": str(about.id if about else person.account_id),
         }
 
-    async def engaged(self, about: SalesLead) -> None:
-        if about.stage == LeadStage.CONTACTED:
-            await self.pipeline.move_lead(about, LeadStage.ENGAGED)
+    async def after_reply(
+        self, person: SalesContact, about: SalesLead, kind: ReplyClass, text: str
+    ) -> None:
+        reached = about.stage in (LeadStage.CONTACTED, LeadStage.ENGAGED, LeadStage.NURTURE)
+        if kind in (*INTERESTED, ReplyClass.QUESTION):
+            if about.stage in (LeadStage.CONTACTED, LeadStage.NURTURE):
+                await self.pipeline.move_lead(about, LeadStage.ENGAGED)
+        elif kind == ReplyClass.NOT_NOW and reached and about.stage != LeadStage.NURTURE:
+            await self.pipeline.move_lead(about, LeadStage.NURTURE, f"They wrote: {text[:300]}")
+        elif kind == ReplyClass.NEGATIVE and reached:
+            await self.pipeline.move_lead(about, LeadStage.LOST, f"They wrote: {text[:300]}")
 
-    async def compose(
-        self, contact: SalesContact, lead: SalesLead, purpose: Purpose, sender: str
-    ) -> tuple[str, str]:
-        """Subject and body from a fixed template and recorded facts only."""
-        account = lead.account.name
-        subject, opening = _OPENING[purpose]
+    def message_links(self, person: SalesContact, about: SalesLead | None) -> dict:
+        return {"sales_contact_id": person.id, "sales_lead_id": about.id if about else None}
+
+    async def options(
+        self, contact: SalesContact, lead: SalesLead, purpose: Purpose
+    ) -> dict[str, list[str]]:
+        """Subjects and openings to choose from, made of recorded facts only."""
         words = {
             "company": self.settings.company_name,
-            "account": account,
+            "account": lead.account.name,
             "topic": (lead.use_case or lead.title).strip().rstrip("."),
         }
-        parts = [f"Dear {contact.full_name},", opening.format(**words)]
+        subjects, openings = _TEXT[purpose]
+        return {
+            "subjects": [t.format(**words)[:500] for t in subjects],
+            "openings": [t.format(**words) for t in openings],
+        }
+
+    async def draft(
+        self,
+        contact: SalesContact,
+        lead: SalesLead,
+        purpose: Purpose,
+        *,
+        sender: str,
+        subject_choice: int = 0,
+        opening_choice: int = 0,
+    ) -> OutreachMessage:
+        """Draft a message. Nothing is sent until it is approved and reserved."""
+        if contact.account_id != lead.account_id:
+            raise SalesError("That contact belongs to a different account")
+        answering = purpose in ANSWERS and await self.has_replied(contact)
+        address = await self.check_can_write(contact, answering=answering)
+        options = await self.options(contact, lead, purpose)
+        parts = [f"Dear {contact.full_name},", pick(options["openings"], opening_choice)]
         if purpose in (Purpose.INTRODUCTION, Purpose.DISTRIBUTOR):
             claims = await verified_claims(self.session)
             if claims:
                 parts.append("\n".join(f"- {c}" for c in claims[:3]))
         parts.append(f"Regards,\n{sender}\n{self.settings.company_name}")
         parts.append(footer(contact.email, self.settings))
-        return subject.format(**words)[:500], "\n\n".join(parts)
-
-    async def draft(
-        self, contact: SalesContact, lead: SalesLead, purpose: Purpose, *, sender: str
-    ) -> OutreachMessage:
-        """Draft a message. Nothing is sent until it is approved and reserved."""
-        if contact.account_id != lead.account_id:
-            raise SalesError("That contact belongs to a different account")
-        address = await self.check_can_write(contact)
-        subject, body = await self.compose(contact, lead, purpose, sender)
         message = OutreachMessage(
             sales_contact_id=contact.id,
             sales_lead_id=lead.id,
             sequence_step=await self.last_step(address) + 1,
             recipient_address=contact.email,
             recipient_normalized=address,
-            subject=subject,
-            body_text=body,
+            subject=pick(options["subjects"], subject_choice),
+            body_text="\n\n".join(parts),
+            is_reply=answering,
         )
         self.session.add(message)
         await self.session.flush()
@@ -159,27 +235,20 @@ class SalesOutreach(Correspondence):
         return await self.reserve_for(contact, message)
 
     async def queue_linkedin(self, contact: SalesContact, lead: SalesLead, sender: str) -> WorkItem:
-        """A task for a person to do by hand. Nothing here automates LinkedIn."""
-        if not contact.linkedin_url:
-            raise SalesError(f"{contact.full_name} has no LinkedIn page recorded")
         if contact.account_id != lead.account_id:
             raise SalesError("That contact belongs to a different account")
-        _, opening = _OPENING[Purpose.MEETING_REQUEST]
-        text = opening.format(
-            company=self.settings.company_name,
-            account=lead.account.name,
-            topic=lead.use_case or lead.title,
-        )
-        return await create_task(
-            self.session,
-            by=self.by,
-            title=f"LinkedIn message to {contact.full_name}, {lead.account.name}",
-            description=f"{contact.linkedin_url}\n\nSuggested text:\n{text}\n\n{sender}",
-            kind="linkedin",
+        words = {
+            "company": self.settings.company_name,
+            "account": lead.account.name,
+            "topic": lead.use_case or lead.title,
+        }
+        return await self.linkedin_task(
+            contact,
+            f"LinkedIn message to {contact.full_name}, {lead.account.name}",
+            f"{_TEXT[Purpose.MEETING_REQUEST][1][0].format(**words)}\n\n{sender}",
             assignee_id=lead.owner_id or self.by.user_id,
             subject_type="sales_lead",
             subject_id=str(lead.id),
-            acceptance_criteria="Sent by hand; note the date and any reply.",
             dedupe_key=f"linkedin:{contact.id}:{lead.id}",
         )
 

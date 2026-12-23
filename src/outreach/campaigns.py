@@ -47,18 +47,21 @@ from src.database.models import (
     Suppression,
 )
 from src.database.types import utcnow
-from src.investors.desk import known_facts
+from src.investors.desk import InvestorDesk, known_facts
 from src.investors.models import InvestorActivity
 from src.investors.outreach import InvestorOutreach
 from src.outreach.models import (
+    AREA_OF,
     Audience,
     Campaign,
     CampaignRecipient,
     CampaignState,
     CampaignStep,
     RecipientState,
+    SendingMode,
 )
 from src.outreach.people import SYSTEM, UNSENT, Correspondence
+from src.outreach.policy import modes, policy_for
 from src.outreach.replies import footer
 from src.outreach.sending import (
     MAX_SEQUENCE_STEPS,
@@ -71,7 +74,7 @@ from src.outreach.sending import (
     normalize_address,
 )
 from src.sales.documents import PROMISE_RE
-from src.sales.enums import LeadStage, OrderState, ReplyClass
+from src.sales.enums import INTERESTED, LeadStage, OrderState, ReplyClass
 from src.sales.errors import SalesError
 from src.sales.models import (
     CustomerOrder,
@@ -82,10 +85,12 @@ from src.sales.models import (
     SalesOpportunity,
 )
 from src.sales.outreach import SalesOutreach, verified_claims
+from src.sales.pipeline import Pipeline
 
 START = "campaign.start"
-#: Whose permissions govern each audience.
-AREA = {Audience.CUSTOMERS: "sales", Audience.INVESTORS: "fundraising"}
+AREA = AREA_OF
+#: How long the last message is given before someone counts as not answering.
+DAYS_TO_ANSWER = 7
 LIVE = (CampaignState.PENDING_APPROVAL, CampaignState.ACTIVE, CampaignState.PAUSED)
 RUNNING = (RecipientState.READY, RecipientState.ACTIVE)
 
@@ -116,6 +121,24 @@ FIELDS = {
     },
 }
 _FIELD_RE = re.compile(r"\{\{\s*(\w+)\s*\}\}")
+
+
+def _investor_preset(name: str, first: str, second: str, third: str) -> dict[str, Any]:
+    """Four messages, on days 0, 4, 9 and 16. Whoever stays silent goes to nurture."""
+    return {
+        "name": name,
+        "then_nurture": True,
+        "steps": [
+            {"subject": "{{company}} and {{organisation}}", "body": first},
+            {"wait_days": 4, "body": second},
+            {"wait_days": 5, "body": third},
+            {
+                "wait_days": 7,
+                "body": "I will leave it here for now. If the timing changes, a reply reaches me.",
+            },
+        ],
+    }
+
 
 #: Starting points. A person edits them before use.
 PRESETS: dict[Audience, list[dict[str, Any]]] = {
@@ -205,7 +228,55 @@ PRESETS: dict[Audience, list[dict[str, Any]]] = {
                     "body": "I will leave it here. If the timing changes, a reply reaches me.",
                 },
             ],
-        }
+        },
+        _investor_preset(
+            "Angel investors",
+            "I am a founder at {{company}}. We develop AI-enabled drones for industrial painting "
+            "and are preparing our {{round}} round. {{note}}\n\nDo you look at companies at this "
+            "stage, and may I send you a short summary?",
+            "I wanted to add one thing: we would value your experience as much as the "
+            "investment. Would a short call be useful?",
+            "Is this outside what you usually look at? If you know someone it suits better, I "
+            "would be grateful for a pointer.",
+        ),
+        _investor_preset(
+            "Venture capital",
+            "{{company}} develops AI-enabled drones for industrial painting, and we are preparing "
+            "our {{round}} round. {{note}}\n\nIs industrial robotics within what "
+            "{{organisation}} invests in, and who would be the right person to speak to?",
+            "I wanted to check whether our {{round}} round fits {{organisation}}'s stage and "
+            "cheque size. If it is too early, what would you want to see first?",
+            "Would a one-page summary help you decide whether this is worth a conversation?",
+        ),
+        _investor_preset(
+            "Family offices",
+            "I am writing from {{company}}. We develop drones that paint industrial structures, "
+            "work that is often done at height by hand. We are preparing our {{round}} round. "
+            "{{note}}\n\nDoes {{organisation}} consider direct investments in young companies?",
+            "I wanted to check whether direct investment in industrial technology is something "
+            "{{organisation}} looks at, and how you prefer to be approached.",
+            "If it helps, I can send a short summary that separates what we have shown from what "
+            "we plan.",
+        ),
+        _investor_preset(
+            "Strategic investors",
+            "{{company}} develops AI-enabled drones for industrial painting, and we are preparing "
+            "our {{round}} round. {{note}}\n\nWould {{organisation}} be interested in discussing "
+            "this as an investor, a pilot partner or both?",
+            "Who at {{organisation}} looks after investments or partnerships in industrial "
+            "robotics? I would be grateful for a pointer.",
+            "Would a technical conversation with your team be a better first step than an "
+            "investment one?",
+        ),
+        _investor_preset(
+            "Grant and programme enquiries",
+            "{{company}} develops industrial drones in India. Could you tell me whether a company "
+            "like ours can apply to {{organisation}}, and where the current guidelines are "
+            "published?",
+            "I am following up on my question about eligibility. A link to the current "
+            "guidelines would be enough.",
+            "Is there someone else I should ask about applying to {{organisation}}?",
+        ),
     ],
 }
 
@@ -262,6 +333,7 @@ class Campaigns:
             values["round_id"] = None
         campaign = Campaign(name=name, audience=audience, created_by=self.by.name, **values)
         campaign.steps = self._steps(audience, steps)
+        self._check_enrolment(campaign)
         self.session.add(campaign)
         await self.session.flush()
         record(self.session, self.by, "campaign.created", "campaign", campaign.id)
@@ -289,6 +361,21 @@ class Campaigns:
             )
         return made
 
+    def _check_enrolment(self, campaign: Campaign) -> None:
+        if not campaign.auto_enrol:
+            return
+        known = {s.value for s in self.stages(campaign.audience)}
+        if not campaign.enrol_stages or not set(campaign.enrol_stages) <= known:
+            raise CampaignError("Choose the stages to add people from")
+        if not campaign.enrol_limit or not campaign.enrol_until:
+            raise CampaignError("Say how many people it may add in all, and until when")
+        texts = [t for s in campaign.steps for t in (s.subject, s.body) if t]
+        if any("note" in _FIELD_RE.findall(t) for t in texts):
+            raise CampaignError(
+                "{{note}} is written by a person, so a campaign that adds people by itself "
+                "cannot use it"
+            )
+
     def _editable(self, campaign: Campaign) -> None:
         self.require(campaign.audience, "write")
         if campaign.state != CampaignState.DRAFT:
@@ -303,6 +390,7 @@ class Campaigns:
             made = self._steps(campaign.audience, steps)
             campaign.steps = made
             changes["steps"] = {"to": len(made)}
+        self._check_enrolment(campaign)
         await self.session.flush()
         record(self.session, self.by, "campaign.saved", "campaign", campaign.id, changes)
         return campaign
@@ -317,10 +405,12 @@ class Campaigns:
         segment_id: int | None = None,
     ) -> list[dict[str, Any]]:
         """Everyone who could be added, and for each what stands in the way."""
-        self.require(campaign.audience, "read")
-        if campaign.audience == Audience.CUSTOMERS:
+        customers = campaign.audience == Audience.CUSTOMERS
+        if self.by != SYSTEM:
+            self.require(campaign.audience, "read")
+        if customers:
             query = (
-                select(SalesContact, SalesLead, SalesAccount.name)
+                select(SalesContact, SalesLead, SalesAccount.name, SalesAccount.segment_id)
                 .join(SalesAccount, SalesAccount.id == SalesContact.account_id)
                 .join(SalesLead, SalesLead.account_id == SalesAccount.id)
                 .where(
@@ -333,7 +423,9 @@ class Campaigns:
                 query = query.where(SalesAccount.segment_id == segment_id)
         else:
             query = (
-                select(InvestorPerson, InvestorTarget, InvestorFirm.name)
+                select(
+                    InvestorPerson, InvestorTarget, InvestorFirm.name, InvestorFirm.investor_type
+                )
                 .join(
                     InvestorTarget,
                     or_(
@@ -357,7 +449,7 @@ class Campaigns:
                 .order_by(InvestorTarget.fit_score.desc().nulls_last(), InvestorTarget.id)
             )
         side, seen, found = self.side(campaign.audience), set(), []
-        for person, about, organisation in (await self.session.execute(query)).unique():
+        for person, about, organisation, kind in (await self.session.execute(query)).unique():
             if person.id in seen:
                 continue
             seen.add(person.id)
@@ -369,6 +461,8 @@ class Campaigns:
                     "title": person.title,
                     "organisation": organisation,
                     "stage": about.stage.value,
+                    "score": about.score if customers else about.fit_score,
+                    "kind": kind,
                     "email": side.email_of(person),
                     "problem": await self._problem(side, person, campaign),
                 }
@@ -574,6 +668,7 @@ class Campaigns:
                     "email": side.email_of(person),
                     "state": recipient.state.value,
                     "stopped_reason": recipient.stopped_reason,
+                    "is_automatic": recipient.is_automatic,
                     "note": recipient.note,
                     "note_by": recipient.note_by,
                     "problem": problem,
@@ -630,7 +725,22 @@ class Campaigns:
             .where(CampaignRecipient.campaign_id == campaign.id)
             .order_by(OutreachMessage.id)
         )
+        standing = (
+            {
+                "sender": campaign.sender_name,
+                "round": campaign.round_id,
+                "steps": [[s.subject, s.body] for s in campaign.steps],
+                "stages": sorted(campaign.enrol_stages),
+                "kinds": sorted(campaign.enrol_kinds or [], key=str),
+                "min_score": campaign.enrol_min_score,
+                "limit": campaign.enrol_limit,
+                "until": campaign.enrol_until,
+            }
+            if campaign.auto_enrol
+            else None
+        )
         return {
+            "standing": standing,
             "daily_limit": campaign.daily_limit,
             "waits": [s.wait_days for s in campaign.steps],
             "messages": [[m.id, m.sequence_step, message_content_hash(m)] for m in rows],
@@ -640,7 +750,12 @@ class Campaigns:
         """Write out every message and ask for approval of exactly those."""
         self._editable(campaign)
         shown = await self.preview(campaign)
-        if not shown:
+        if campaign.auto_enrol:
+            self._check_enrolment(campaign)
+            area = AREA[campaign.audience]
+            if (await policy_for(self.session, area)).mode != SendingMode.CONTROLLED:
+                raise CampaignError(f"Controlled sending is not turned on for {area}")
+        elif not shown:
             raise CampaignError("Add at least one person first")
         if problems := [f"{p['name']}: {p['problem']}" for p in shown if p["problem"]]:
             raise CampaignError(
@@ -651,33 +766,12 @@ class Campaigns:
         await self._discard_messages(campaign)
         side = self.side(campaign.audience)
         for person in shown:
-            address = normalize_address(person["email"])
-            last = await side.last_step(address)
-            for message in person["messages"]:
-                item = OutreachMessage(
-                    campaign_recipient_id=person["id"],
-                    campaign_position=message["position"],
-                    sequence_step=last + message["position"],
-                    round_id=campaign.round_id,
-                    recipient_address=person["email"],
-                    recipient_normalized=address,
-                    subject=message["subject"],
-                    body_text=message["body"],
-                )
-                if campaign.audience == Audience.CUSTOMERS:
-                    item.sales_contact_id, item.sales_lead_id = (
-                        person["person_id"],
-                        person["about_id"],
-                    )
-                else:
-                    item.recipient_person_id, item.target_id = (
-                        person["person_id"],
-                        person["about_id"],
-                    )
-                self.session.add(item)
-        await self.session.flush()
+            await self._store(campaign, side, person)
 
-        text = " ".join(m["body"] + m["subject"] for p in shown for m in p["messages"])
+        text = " ".join(
+            [m["body"] + m["subject"] for p in shown for m in p["messages"]]
+            + [f"{s.subject or ''} {s.body}" for s in campaign.steps]
+        )
         warnings = sorted({w.lower() for w in PROMISE_RE.findall(text)})
         notes = [f"check these commitments: {', '.join(warnings)}"] if warnings else []
         suggested = sum(p["note_by"] == "ai" for p in shown)
@@ -691,12 +785,113 @@ class Campaigns:
             content=await self._content(campaign),
             summary=f"Send the campaign {campaign.name} to {len(shown)} people, "
             f"{len(campaign.steps)} messages each at most"
+            + (self.standing(campaign) if campaign.auto_enrol else "")
             + (f" [{'; '.join(notes)}]" if notes else ""),
             by=self.by,
         )
         campaign.state = CampaignState.PENDING_APPROVAL
         await self.session.flush()
         return request
+
+    @staticmethod
+    def standing(campaign: Campaign) -> str:
+        score = f" scoring {campaign.enrol_min_score} or more" if campaign.enrol_min_score else ""
+        stages = ", ".join(s.replace("_", " ") for s in campaign.enrol_stages)
+        return (
+            f". It will also ADD PEOPLE BY ITSELF, without showing you each message: up to "
+            f"{campaign.enrol_limit} at the stages {stages}{score}, until "
+            f"{campaign.enrol_until:%d %B %Y}"
+        )
+
+    async def _store(self, campaign: Campaign, side: Correspondence, person: dict) -> list:
+        """Keep the exact messages one person would get, as drafts."""
+        address = normalize_address(person["email"])
+        last = await side.last_step(address)
+        customers = campaign.audience == Audience.CUSTOMERS
+        keys = (
+            ("sales_contact_id", "sales_lead_id")
+            if customers
+            else ("recipient_person_id", "target_id")
+        )
+        made = [
+            OutreachMessage(
+                campaign_recipient_id=person["id"],
+                campaign_position=message["position"],
+                sequence_step=last + message["position"],
+                round_id=campaign.round_id,
+                recipient_address=person["email"],
+                recipient_normalized=address,
+                subject=message["subject"],
+                body_text=message["body"],
+                **dict(zip(keys, (person["person_id"], person["about_id"]), strict=True)),
+            )
+            for message in person["messages"]
+        ]
+        self.session.add_all(made)
+        await self.session.flush()
+        return made
+
+    async def enrol(self, campaign: Campaign, room: int) -> int:
+        """Add people who meet the approved conditions, with the approved text.
+
+        Everyone passes the same checks as someone added by hand: a verified
+        address, a basis for writing, not on the do-not-contact list, not in
+        another campaign and not waiting for an answer.
+        """
+        everyone = await self.recipients(campaign)
+        automatic = [r for r in everyone if r.is_automatic]
+        room = min(room, campaign.enrol_limit - len(automatic))
+        if room <= 0:
+            return 0
+        side, controls = self.side(campaign.audience), SendControls(self.session)
+        known = {r.contact_id or r.person_id for r in everyone}
+        customers = campaign.audience == Audience.CUSTOMERS
+        addresses: set[str] = set()
+        added = 0
+        for found in await self.candidates(campaign, stages=campaign.enrol_stages):
+            if added >= room:
+                break
+            if (
+                found["problem"]
+                or found["person_id"] in known
+                or (found["score"] or 0) < (campaign.enrol_min_score or 0)
+                or (campaign.enrol_kinds and found["kind"] not in campaign.enrol_kinds)
+                or normalize_address(found["email"]) in addresses
+            ):
+                continue
+            addresses.add(normalize_address(found["email"]))
+            keys = ("contact_id", "lead_id") if customers else ("person_id", "target_id")
+            recipient = CampaignRecipient(
+                campaign_id=campaign.id,
+                is_automatic=True,
+                **dict(zip(keys, (found["person_id"], found["about_id"]), strict=True)),
+            )
+            try:
+                async with self.session.begin_nested():
+                    self.session.add(recipient)
+                    await self.session.flush()
+                    messages = await self.write(campaign, recipient)
+                    for message in await self._store(
+                        campaign, side, {**found, "id": recipient.id, "messages": messages}
+                    ):
+                        await controls.approve(
+                            message,
+                            approved_by=f"{campaign.approved_by} (standing approval)"[:200],
+                        )
+            except CampaignError:
+                # Something the text needs is not recorded for them yet.
+                continue
+            record(
+                self.session,
+                self.by,
+                "campaign.enrolled",
+                "campaign",
+                campaign.id,
+                {"recipient": {"to": recipient.id}},
+                f"Standing approval by {campaign.approved_by}",
+            )
+            added += 1
+        return added
 
     async def _discard_messages(self, campaign: Campaign) -> None:
         ids = select(CampaignRecipient.id).where(CampaignRecipient.campaign_id == campaign.id)
@@ -749,6 +944,7 @@ class Campaigns:
             )
         ):
             await controls.approve(message, approved_by=", ".join(approvers)[:200])
+        campaign.approved_by = ", ".join(approvers)[:320]
         campaign.state = CampaignState.ACTIVE
         campaign.started_at = utcnow()
         await self.session.flush()
@@ -842,7 +1038,7 @@ class Campaigns:
             "sent_by_message": {str(p): n for p, n in sorted(sent)},
             "reached": sum(n for p, n in sent if p == 1),
             "replied": len(replied),
-            "interested": len(by_class.get(ReplyClass.POSITIVE, ())),
+            "interested": len(set().union(*(by_class.get(k, ()) for k in INTERESTED))),
             "bounced": len(by_class.get(ReplyClass.BOUNCE, ())),
             "opted_out": opted_out,
             **outcome,
@@ -918,6 +1114,7 @@ async def run_due(
     today = midnight.astimezone(UTC).replace(tzinfo=None)
     naive_now = now.astimezone(UTC).replace(tzinfo=None)
     service = Campaigns(session, SYSTEM, settings)
+    mode = await modes(session)
 
     for campaign in await session.scalars(
         select(Campaign)
@@ -926,12 +1123,32 @@ async def run_due(
         # Two workers must not both spend today's allowance.
         .with_for_update()
     ):
+        area = AREA[campaign.audience]
+        if mode[area] == SendingMode.DRAFT_ONLY or (
+            campaign.auto_enrol and mode[area] != SendingMode.CONTROLLED
+        ):
+            counts["held"] += 1
+            continue
         if reason := await _unhealthy(service, campaign):
             campaign.state, campaign.paused_reason = CampaignState.PAUSED, reason
             record(session, SYSTEM, "campaign.paused", "campaign", campaign.id, reason=reason)
             await _tell(service, campaign, f"Campaign {campaign.name} paused itself: {reason}")
             counts["paused"] += 1
             continue
+        enrolling = campaign.auto_enrol and now.astimezone(zone).date() <= campaign.enrol_until
+        if enrolling:
+            automatic = await session.scalar(
+                select(func.count(CampaignRecipient.id))
+                .join(Campaign, Campaign.id == CampaignRecipient.campaign_id)
+                .where(
+                    Campaign.audience == campaign.audience,
+                    CampaignRecipient.is_automatic.is_(True),
+                    CampaignRecipient.created_at >= today,
+                )
+            )
+            allowed = (await policy_for(session, area)).new_people_a_day - (automatic or 0)
+            if added := await service.enrol(campaign, allowed):
+                counts["added"] += added
         everyone = await session.scalar(
             select(func.count(SendLedger.id)).where(SendLedger.reserved_at >= today)
         )
@@ -954,7 +1171,9 @@ async def run_due(
             counts[what] += 1
             room -= what == "queued"
         await session.flush()
-        if not any(r.state in RUNNING for r in await service.recipients(campaign)):
+        people = await service.recipients(campaign)
+        still_adding = enrolling and sum(r.is_automatic for r in people) < campaign.enrol_limit
+        if not still_adding and not any(r.state in RUNNING for r in people):
             campaign.state = CampaignState.FINISHED
             record(session, SYSTEM, "campaign.finished", "campaign", campaign.id)
             await _tell(service, campaign, f"Campaign {campaign.name} has finished")
@@ -1024,10 +1243,14 @@ async def _advance(
     if closed:
         return await stop("Their lead is closed" if about is None else f"Now {about.stage.value}")
     message = next((m for m, entry in rows if entry is None and m.state in UNSENT), None)
+    sent = [entry.completed_at for _, entry in rows if entry]
     if message is None:
+        if campaign.then_nurture and sent:
+            if max(sent) + timedelta(days=DAYS_TO_ANSWER) > now:
+                return "waiting"
+            await _to_nurture(service, campaign, about)
         recipient.state = RecipientState.FINISHED
         return "finished_person"
-    sent = [entry.completed_at for _, entry in rows if entry]
     step = next(s for s in campaign.steps if s.position == message.campaign_position)
     if sent and max(sent) + timedelta(days=step.wait_days) > now:
         return "waiting"
@@ -1043,6 +1266,18 @@ async def _advance(
     recipient.state = RecipientState.ACTIVE
     busy.add(organisation)
     return "queued"
+
+
+async def _to_nurture(service: Campaigns, campaign: Campaign, about: Any) -> None:
+    """Nobody answered, so set them aside unless the talks moved on meanwhile."""
+    why = f"No answer to the campaign {campaign.name}"
+    if campaign.audience == Audience.CUSTOMERS:
+        if about.stage == LeadStage.CONTACTED:
+            await Pipeline(service.session, SYSTEM).move_lead(about, LeadStage.NURTURE, why)
+    elif about.stage == TargetStage.CONTACTED:
+        await InvestorDesk(service.session, SYSTEM, service.settings).move(
+            about, TargetStage.NURTURE, why
+        )
 
 
 async def _unhealthy(service: Campaigns, campaign: Campaign) -> str | None:

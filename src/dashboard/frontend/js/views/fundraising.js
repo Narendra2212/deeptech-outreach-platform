@@ -3,7 +3,7 @@
 import { api, dateTime, money } from '../api.js';
 import { toast } from '../app.js';
 import {
-  basisFields, clearable, EMAIL_HINT, importCsv, mayApprove, messageList, replyFields, sourceFields, timeline,
+  basisFields, clearable, EMAIL_HINT, importCsv, mayApprove, draftMessage, messageList, replyActions, replyFields, sourceFields, timeline,
 } from '../outreach.js';
 import {
   ask, button, can, download, facts, html, panel, people, pill, reload, show, sourceLink, subtabs, table, words,
@@ -14,6 +14,10 @@ const TABS = ['rounds', 'investors', 'messages', 'data_room'];
 const STAGES = ['discovered', 'research', 'qualified', 'prioritised', 'intro_requested', 'ready_to_contact', 'contacted', 'engaged', 'meeting', 'diligence', 'partner_meeting', 'negotiation', 'term_sheet', 'soft_circle', 'committed', 'documentation', 'closed'];
 // Set by recording the money, not by hand.
 const MONEY_STAGES = ['soft_circle', 'committed', 'documentation', 'closed'];
+const PURPOSES = [['introduction', 'First contact'], ['introduced', 'After someone introduced us'], ['warm_intro_request', 'Ask someone to introduce us'],
+  ['deck', 'Send the pitch deck'], ['funding_enquiry', 'Funding enquiry'], ['meeting_request', 'Ask for a meeting'], ['follow_up', 'Follow-up'],
+  ['post_meeting', 'Thank you after a meeting'], ['update', 'Investor update'], ['diligence_response', 'Answer a due diligence request'],
+  ['clarification', 'Clarify something'], ['negotiation', 'Discuss terms']];
 const INSTRUMENTS = [['equity', 'Equity'], ['ccps', 'CCPS'], ['ccd', 'CCD'], ['safe', 'SAFE'], ['convertible_note', 'Convertible note'], ['debt', 'Debt'], ['undecided', 'Not decided']];
 const FUNDING = ['pre_seed', 'seed', 'series_a', 'series_b', 'series_c', 'growth', 'late_stage'];
 
@@ -281,7 +285,7 @@ async function renderTarget(host, nav, id) {
       ${button('jump', 'Other stage')}${t.stage === 'nurture' ? '' : button('nurture', 'Not now')}${button('passed', 'Passed')}</div>` : '')}
     ${panel('What they invest in', factTable(b.facts, writer))}
     ${panel('People', peopleTable(b.people, (p) => writer && html`<div class="inline-actions">
-      ${p.work_email ? button('write', 'Write', { id: p.id }) : ''}${button('reply', 'Log reply', { id: p.id })}</div>`),
+      ${p.work_email ? button('write', 'Write', { id: p.id }) : ''}${p.linkedin_url ? button('linkedin', 'LinkedIn task', { id: p.id }) : ''}${button('reply', 'Log reply', { id: p.id })}</div>`),
     firm ? link('investors', firm.id, 'Edit people') : '')}
     ${panel('Introductions', table([
       ['Through', (i) => html`${i.connector_name}<div class="muted">${i.relationship_note}</div>`],
@@ -302,7 +306,7 @@ async function renderTarget(host, nav, id) {
     ${panel('Messages', table([
       ['Subject', (m) => m.subject], ['To', (m) => m.recipient_address], ['State', (m) => pill(m.state)],
     ], b.messages, 'None.'), html`<a href="#/fundraising/messages">All messages</a>`)}
-    ${panel('Timeline', timeline(b.timeline), writer ? button('note', 'Add note') : '')}
+    ${panel('Timeline', timeline(b.timeline, writer), writer ? button('note', 'Add note') : '')}
     ${panel('Stages', html`<ul class="plain">${b.history.map((h) => html`<li><span class="muted">${dateTime(h.occurred_at)} · ${h.actor}</span>
       ${words(h.from_stage)} to ${words(h.to_stage)} <span class="muted">${h.reason}</span></li>`)}</ul>`)}`, {
     judge,
@@ -320,12 +324,12 @@ async function renderTarget(host, nav, id) {
     ]), 'patch', url),
     nurture: () => ask('Keep in touch, not now', [{ name: 'reason', label: 'Why, and when to try again', required: true }], (v) => change('post', `${url}/transition`, { ...v, to_stage: 'nurture' })),
     passed: () => ask('They passed', [{ name: 'reason', label: 'Their reason', required: true }], (v) => change('post', `${url}/transition`, { ...v, to_stage: 'passed' })),
-    write: ({ id: pid }) => ask('Draft a message', [
-      { name: 'purpose', label: 'Purpose', required: true, options: ['introduction', 'meeting_request', 'follow_up', 'post_meeting', 'update'] },
-    ], async (v) => {
-      await api.post(`${F}/messages`, { ...v, person_id: pid, target_id: Number(id) });
-      window.location.hash = '#/fundraising/messages';
-    }, 'Draft'),
+    ...replyActions(F, 'fundraising'),
+    write: ({ id: pid }) => draftMessage(F, PURPOSES, { person_id: pid, target_id: Number(id) }, 'fundraising'),
+    linkedin: async ({ id: pid }) => {
+      await api.post(`${F}/linkedin`, { person_id: pid, target_id: Number(id) });
+      toast('Task added. Send it by hand from your own account.');
+    },
     reply: ({ id: pid }) => ask('Log a reply', replyFields('target_id', []).filter((f) => f.name !== 'target_id'),
       (v) => change('post', `/people/${pid}/replies`, { ...v, target_id: Number(id) })),
     addIntro: () => form('Add introduction', [

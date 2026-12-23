@@ -164,20 +164,25 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | POST | `/api/fundraising/investors/{firm_id}/facts` | fundraising.write | Add Fact |
 | POST | `/api/fundraising/investors/{firm_id}/people` | fundraising.write | Add Person |
 | POST | `/api/fundraising/investors/{firm_id}/research` | fundraising.write | Read the firm's own website for its thesis and published addresses. |
+| POST | `/api/fundraising/linkedin` | fundraising.write | Add a task, with a suggested text, for a person to do by hand. |
 | GET | `/api/fundraising/links` | fundraising.read | List Links |
 | POST | `/api/fundraising/links` | fundraising.write | Ask for approval to show these files to one named investor. |
 | POST | `/api/fundraising/links/{link_id}/issue` | fundraising.write | Make an approved link work. The address is shown here once and not stored. |
 | POST | `/api/fundraising/links/{link_id}/revoke` | fundraising.write | Revoke Link |
 | POST | `/api/fundraising/meetings/{meeting_id}/outcome` | fundraising.write | Close Meeting |
+| GET | `/api/fundraising/message-options` | fundraising.read | The subjects and openings to choose from, for this person. |
 | GET | `/api/fundraising/messages` | fundraising.read | List Messages |
 | POST | `/api/fundraising/messages` | fundraising.write | Draft Message |
 | PATCH | `/api/fundraising/messages/{message_id}` | fundraising.write | Edit Message |
 | POST | `/api/fundraising/messages/{message_id}/approve` | fundraising.approve | Approve this exact text. Editing it afterwards withdraws the approval. |
+| PUT | `/api/fundraising/messages/{message_id}/attachments` | fundraising.write | Attach cleared data-room files. Any approval the message had is withdrawn. |
 | POST | `/api/fundraising/messages/{message_id}/gmail-draft` | fundraising.approve | Put an approved message in Gmail's Drafts, to be sent by hand. |
 | POST | `/api/fundraising/messages/{message_id}/reserve-send` | fundraising.approve | Queue Message |
 | POST | `/api/fundraising/messages/{message_id}/settle` | fundraising.write | Settle Message |
 | PATCH | `/api/fundraising/people/{person_id}` | fundraising.write | Change Person |
 | POST | `/api/fundraising/people/{person_id}/replies` | fundraising.write | Record a reply that arrived outside the connected mailbox. |
+| POST | `/api/fundraising/replies/{reply_id}/answer` | fundraising.write | Draft an answer to finish. It needs approval like any other message. |
+| POST | `/api/fundraising/replies/{reply_id}/meaning` | fundraising.write | Say what a reply meant, where the fixed rules got it wrong. |
 | GET | `/api/fundraising/rounds` | fundraising.read | List Rounds |
 | POST | `/api/fundraising/rounds` | fundraising.write | Add Round |
 | GET | `/api/fundraising/rounds/{round_id}` | fundraising.read | Get Round |
@@ -329,6 +334,7 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | POST | `/api/sales/leads/{lead_id}/convert` | sales.write | Convert Lead |
 | POST | `/api/sales/leads/{lead_id}/stage` | sales.write | Move Lead |
 | POST | `/api/sales/linkedin` | sales.write | Queue Linkedin |
+| GET | `/api/sales/message-options` | sales.read | The subjects and openings to choose from, for this person. |
 | GET | `/api/sales/messages` | sales.read | List Messages |
 | POST | `/api/sales/messages` | sales.write | Draft Message |
 | PATCH | `/api/sales/messages/{message_id}` | sales.write | Edit a draft. Any approval it had is withdrawn. |
@@ -349,6 +355,8 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | POST | `/api/sales/products/{product_id}/claims` | sales.write | Add Claim |
 | GET | `/api/sales/qualification` | sales.read | Get Weights |
 | PUT | `/api/sales/qualification` | sales.write | Set Weights |
+| POST | `/api/sales/replies/{reply_id}/answer` | sales.write | Draft an answer to finish. It needs approval like any other message. |
+| POST | `/api/sales/replies/{reply_id}/meaning` | sales.write | Say what a reply meant, where the fixed rules got it wrong. |
 | PATCH | `/api/sales/requirements/{requirement_id}` | sales.write | Change Requirement |
 | GET | `/api/sales/segments` | sales.read | List Segments |
 | POST | `/api/sales/segments` | sales.write | Add Segment |
@@ -366,6 +374,14 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | Method | Path | Permission | Purpose |
 |---|---|---|---|
 | GET | `/api/search` | signed in | Search |
+
+## sending-modes
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/api/sending-modes` | signed in | Draft only, approval of every message (the default) or controlled, for each side. |
+| POST | `/api/sending-modes/{area}` | signed in | Change the mode. Controlled sending first needs someone else's approval. |
+| POST | `/api/sending-modes/{area}/enact` | signed in | Turn on controlled sending, now that it has been approved. |
 
 ## service
 

@@ -21,6 +21,8 @@ this client.
 from __future__ import annotations
 
 import base64
+import mimetypes
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.message import EmailMessage
@@ -162,6 +164,7 @@ def build_mime_message(
     message_id: str | None = None,
     references: str | None = None,
     unsubscribe_url: str | None = None,
+    attachments: Sequence[tuple[str, bytes]] = (),
 ) -> str:
     """Build a base64url-encoded RFC 5322 message for the Gmail API.
 
@@ -184,6 +187,10 @@ def build_mime_message(
         message["List-Unsubscribe"] = f"<{unsubscribe_url}>"
         message["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
     message.set_content(body_text)
+    for name, content in attachments:
+        kind = mimetypes.guess_type(name)[0] or "application/octet-stream"
+        maintype, _, subtype = kind.partition("/")
+        message.add_attachment(content, maintype=maintype, subtype=subtype, filename=name)
 
     return base64.urlsafe_b64encode(message.as_bytes()).decode("ascii")
 
@@ -333,6 +340,7 @@ class GmailClient:
         thread_id: str | None = None,
         references: str | None = None,
         unsubscribe_url: str | None = None,
+        attachments: Sequence[tuple[str, bytes]] = (),
     ) -> SendReceipt:
         """Send one message.
 
@@ -353,6 +361,7 @@ class GmailClient:
             message_id=message_id,
             references=references,
             unsubscribe_url=unsubscribe_url,
+            attachments=attachments,
         )
         payload = {"raw": raw} | ({"threadId": thread_id} if thread_id else {})
 

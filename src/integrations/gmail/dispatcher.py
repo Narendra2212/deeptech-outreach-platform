@@ -31,10 +31,11 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Protocol
+from typing import Any, Protocol
 
-from sqlalchemy import select, update
+from sqlalchemy import case, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer
 
 from src.config.constants import DispatchStatus
 from src.config.settings import get_settings
@@ -45,7 +46,15 @@ from src.integrations.gmail.client import (
     GmailTransientError,
     SendReceipt,
 )
-from src.outreach.models import Campaign, CampaignRecipient, CampaignState
+from src.investors.models import DataRoomFile, FileAccess
+from src.outreach.models import (
+    AREA_OF,
+    Campaign,
+    CampaignRecipient,
+    CampaignState,
+    SendingMode,
+)
+from src.outreach.policy import modes
 from src.outreach.replies import unsubscribe_link
 from src.outreach.sending import DRAFT_PROVIDER, SendControls, message_content_hash
 from src.utils.logging import get_logger
@@ -70,7 +79,7 @@ class MailSender(Protocol):
         subject: str,
         body_text: str,
         reply_to: str | None = None,
-        **extras: str,
+        **extras: Any,
     ) -> SendReceipt: ...
 
 
@@ -140,6 +149,11 @@ class OutreachDispatcher:
         in flight or was interrupted, and in neither case may it be picked up
         again automatically.
         """
+        mode = await modes(self.session)
+        sending = [area for area, m in mode.items() if m != SendingMode.DRAFT_ONLY]
+        on_its_own = [
+            audience for audience, area in AREA_OF.items() if mode[area] == SendingMode.CONTROLLED
+        ]
         result = await self.session.execute(
             select(SendLedger)
             .where(
@@ -154,7 +168,18 @@ class OutreachDispatcher:
                         CampaignRecipient.id == OutreachMessage.campaign_recipient_id,
                     )
                     .join(Campaign, Campaign.id == CampaignRecipient.campaign_id)
-                    .where(Campaign.state != CampaignState.ACTIVE)
+                    .where(
+                        (Campaign.state != CampaignState.ACTIVE)
+                        | (Campaign.auto_enrol & Campaign.audience.not_in(on_its_own))
+                    )
+                ),
+                SendLedger.message_id.in_(
+                    select(OutreachMessage.id).where(
+                        case(
+                            (OutreachMessage.sales_contact_id.is_not(None), "sales"),
+                            else_="fundraising",
+                        ).in_(sending)
+                    )
                 ),
             )
             .order_by(SendLedger.reserved_at)
@@ -207,6 +232,15 @@ class OutreachDispatcher:
                 error="content_changed",
             )
 
+        files, problem = await self._attachments(message)
+        if problem:
+            await self.controls.mark_failed(entry, error_code="attachment", error_detail=problem)
+            return DispatchOutcome(
+                ledger_id=entry.id,
+                status=DispatchStatus.FAILED_PRE_DISPATCH,
+                error="attachment",
+            )
+
         # Someone may have opted out between reservation and now.
         person = (
             await self.session.get(InvestorPerson, message.recipient_person_id)
@@ -246,6 +280,8 @@ class OutreachDispatcher:
             )
 
         extras = await self._extras(message, entry)
+        if files:
+            extras["attachments"] = files
         try:
             receipt = await self.sender.send(
                 recipient=message.recipient_address,
@@ -308,9 +344,28 @@ class OutreachDispatcher:
             provider_message_id=receipt.provider_message_id,
         )
 
-    async def _extras(self, message: OutreachMessage, entry: SendLedger) -> dict[str, str]:
+    async def _attachments(
+        self, message: OutreachMessage
+    ) -> tuple[list[tuple[str, bytes]], str | None]:
+        """The approved files, if each is still cleared for investors and unchanged."""
+        files = []
+        for wanted in (message.attachments or {}).get("files", []):
+            item = await self.session.get(
+                DataRoomFile, wanted["id"], options=[undefer(DataRoomFile.content)]
+            )
+            if (
+                item is None
+                or item.withdrawn_at
+                or item.access != FileAccess.INVESTORS
+                or item.sha256 != wanted["sha256"]
+            ):
+                return [], f"{wanted['name']} is no longer cleared for investors"
+            files.append((wanted["name"], item.content))
+        return files, None
+
+    async def _extras(self, message: OutreachMessage, entry: SendLedger) -> dict[str, Any]:
         """Headers that depend on earlier mail: the conversation, and opting out."""
-        extras: dict[str, str] = {}
+        extras: dict[str, Any] = {}
         if link := unsubscribe_link(entry.recipient_normalized, get_settings()):
             extras["unsubscribe_url"] = link
         if message.subject.lower().startswith("re:"):

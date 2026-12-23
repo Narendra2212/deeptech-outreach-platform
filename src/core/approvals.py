@@ -29,6 +29,7 @@ KNOWN_ACTIONS = (
     "data_room.share",
     "grant.submit",
     "sales_document.issue",
+    "sending.autonomy",
     "erp.bom.submit",
     "erp.delivery_note.submit",
     "erp.journal_entry.submit",

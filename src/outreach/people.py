@@ -6,6 +6,7 @@ people, replies and timeline are stored.
 
 from __future__ import annotations
 
+import re
 from datetime import timedelta
 from typing import Any
 
@@ -22,11 +23,13 @@ from src.config.settings import Settings
 from src.core.audit import record
 from src.core.enums import WorkPriority
 from src.core.identity import Principal
+from src.core.models import WorkItem
 from src.core.work import create_task
 from src.database.models import OutreachMessage, SendLedger
 from src.database.types import utcnow
 from src.outreach.models import CampaignRecipient, RecipientState
-from src.outreach.replies import classify_reply
+from src.outreach.policy import area_of, check_may_send
+from src.outreach.replies import SUGGESTED, classify_reply, footer
 from src.outreach.sending import (
     DRAFT_PROVIDER,
     SEQUENCE_WINDOW_DAYS,
@@ -37,7 +40,16 @@ from src.outreach.sending import (
 from src.sales.enums import ActivityKind, LawfulBasis, ReplyClass
 
 SYSTEM = Principal(name="system")
+NOT_NOW_DAYS = 90
+#: "[Say what was agreed.]" and the like, left for a person to fill in.
+_BLANK_RE = re.compile(r"\[[A-Z][^\]\n]{7,}\]")
 UNSENT = (MessageState.DRAFT, MessageState.APPROVED, MessageState.RESERVED)
+
+
+def pick(options: list[str], choice: int) -> str:
+    if not 0 <= choice < len(options):
+        raise OutreachGuardError(f"Choose 0 to {len(options) - 1}")
+    return options[choice]
 
 
 class Correspondence:
@@ -67,8 +79,12 @@ class Correspondence:
         """Who handles a reply and what it is about, for its task."""
         raise NotImplementedError
 
-    async def engaged(self, about: Any) -> None:
-        """An interested reply came in."""
+    async def after_reply(self, person: Any, about: Any, kind: ReplyClass, text: str) -> None:
+        """Move the record on, now that they have answered."""
+
+    async def has_met(self, person: Any, about: Any) -> bool:
+        """Whether we have met since we last wrote."""
+        return False
 
     # -- shared rules ----------------------------------------------------------
 
@@ -122,10 +138,10 @@ class Correspondence:
             )
         )
 
-    async def check_can_write(self, person: Any) -> str:
+    async def check_can_write(self, person: Any, *, answering: bool = False) -> str:
         """Contactable, not waiting for an answer from us, and nothing unsent."""
         address = await self.check_contactable(person)
-        if await self.has_replied(person):
+        if not answering and await self.has_replied(person):
             raise OutreachGuardError(
                 f"{person.full_name} has replied, so answer them personally rather than "
                 "continuing the sequence"
@@ -159,7 +175,7 @@ class Correspondence:
             raise OutreachGuardError("Approving needs a personal account; sign in as yourself")
         if message.campaign_recipient_id:
             raise OutreachGuardError("This belongs to a campaign, which is approved as a whole")
-        if "[Summarise" in message.body_text:
+        if _BLANK_RE.search(message.subject + message.body_text):
             raise OutreachGuardError("Fill in the part in square brackets first")
         await self.controls.approve(message, approved_by=self.by.name)
         record(self.session, self.by, "message.approved", "outreach_message", message.id)
@@ -170,8 +186,9 @@ class Correspondence:
         address = await self.check_contactable(person)
         if address != message.recipient_normalized:
             raise OutreachGuardError("The contact's address changed after this was written")
-        if await self.has_replied(person):
+        if not message.is_reply and await self.has_replied(person):
             raise OutreachGuardError(f"{person.full_name} has replied; answer them personally")
+        await check_may_send(self.session, area_of(message))
         entry = await self.controls.reserve_send(message, provider="gmail")
         record(self.session, self.by, "message.queued", "outreach_message", message.id)
         return entry
@@ -185,8 +202,10 @@ class Correspondence:
         address = await self.check_contactable(person)
         if address != message.recipient_normalized:
             raise OutreachGuardError("The contact's address changed after this was written")
-        if await self.has_replied(person):
+        if not message.is_reply and await self.has_replied(person):
             raise OutreachGuardError(f"{person.full_name} has replied; answer them personally")
+        if message.attachments:
+            raise OutreachGuardError("Attach the files in Gmail, or queue this message instead")
         entry = await self.controls.reserve_send(message, provider=DRAFT_PROVIDER)
         entry.provider_message_id = await mailbox.create_draft(
             recipient=message.recipient_address,
@@ -252,8 +271,32 @@ class Correspondence:
             **links,
         )
         await self.session.flush()
+        await self._act_on(person, entry, about)
+        return entry
+
+    async def reclassify(self, person: Any, entry: Any, kind: ReplyClass, about: Any) -> Any:
+        """A person corrects what a reply was taken to mean."""
+        if entry.kind != ActivityKind.EMAIL_REPLY:
+            raise OutreachGuardError("That is not a reply")
+        before, entry.reply_class = entry.reply_class, kind
+        if before == ReplyClass.BOUNCE:
+            person.email_invalid_at = None
+        await self.session.flush()
+        record(
+            self.session,
+            self.by,
+            "reply.reclassified",
+            self.activity.__tablename__,
+            entry.id,
+            {"reply_class": {"from": before, "to": kind}},
+        )
+        await self._act_on(person, entry, about)
+        return entry
+
+    async def _act_on(self, person: Any, entry: Any, about: Any) -> None:
+        kind, text = entry.reply_class, entry.summary
         if kind == ReplyClass.OUT_OF_OFFICE:
-            return entry
+            return
         await self.cancel_unsent(person, f"Reply received: {kind.value.replace('_', ' ')}", kind)
 
         email = self.email_of(person)
@@ -267,22 +310,82 @@ class Correspondence:
                 source=SuppressionSource.UNSUBSCRIBE,
             )
         else:
-            days = 90 if kind == ReplyClass.NOT_NOW else 1
+            days = NOT_NOW_DAYS if kind == ReplyClass.NOT_NOW else 1
+            suggested = SUGGESTED.get(kind)
             await create_task(
                 self.session,
                 by=self.by,
                 title=f"{person.full_name} replied ({kind.value.replace('_', ' ')})"[:500],
-                description=text[:2000],
+                description=text[:2000]
+                + (f"\n\nSuggested answer, for you to finish:\n{suggested}" if suggested else ""),
                 kind="reply",
                 priority=WorkPriority.HIGH if days == 1 else WorkPriority.LOW,
                 due_at=utcnow() + timedelta(days=days),
                 dedupe_key=f"reply:{self.activity.__tablename__}:{entry.id}",
                 **self.reply_subject(person, about),
             )
-        if about is not None and kind in (ReplyClass.POSITIVE, ReplyClass.QUESTION):
-            await self.engaged(about)
+        if about is not None:
+            await self.after_reply(person, about, kind, text)
         await self.session.flush()
-        return entry
+
+    async def draft_answer(
+        self, person: Any, entry: Any, about: Any, *, sender: str
+    ) -> OutreachMessage:
+        """Turn the suggested answer into a draft. It needs approval like any other."""
+        suggested = SUGGESTED.get(entry.reply_class)
+        if entry.kind != ActivityKind.EMAIL_REPLY or suggested is None:
+            raise OutreachGuardError("There is nothing to answer here")
+        address = await self.check_can_write(person, answering=True)
+        if not await self.has_replied(person) and entry.reply_class != ReplyClass.NOT_NOW:
+            raise OutreachGuardError("We have already written to them since this reply")
+        subject = await self.session.scalar(
+            select(OutreachMessage.subject)
+            .join(SendLedger, SendLedger.message_id == OutreachMessage.id)
+            .where(
+                SendLedger.recipient_normalized == address,
+                SendLedger.dispatch_status == DispatchStatus.SENT,
+            )
+            .order_by(SendLedger.sequence_step.desc())
+            .limit(1)
+        )
+        subject = subject or "Your message"
+        message = OutreachMessage(
+            is_reply=True,
+            sequence_step=await self.last_step(address) + 1,
+            recipient_address=self.email_of(person),
+            recipient_normalized=address,
+            subject=subject if subject.lower().startswith("re:") else f"Re: {subject}"[:500],
+            body_text="\n\n".join(
+                [
+                    f"Dear {person.full_name},",
+                    suggested,
+                    f"Regards,\n{sender}\n{self.settings.company_name}",
+                    footer(address, self.settings),
+                ]
+            ),
+            **self.message_links(person, about),
+        )
+        self.session.add(message)
+        await self.session.flush()
+        record(self.session, self.by, "message.drafted", "outreach_message", message.id)
+        return message
+
+    def message_links(self, person: Any, about: Any) -> dict[str, Any]:
+        raise NotImplementedError
+
+    async def linkedin_task(self, person: Any, title: str, text: str, **links: Any) -> WorkItem:
+        """A task for a person to do by hand. Nothing here automates LinkedIn."""
+        if not person.linkedin_url:
+            raise OutreachGuardError(f"{person.full_name} has no LinkedIn page recorded")
+        return await create_task(
+            self.session,
+            by=self.by,
+            title=title[:500],
+            description=f"{person.linkedin_url}\n\nSuggested text:\n{text}",
+            kind="linkedin",
+            acceptance_criteria="Sent by hand; note the date and any reply.",
+            **links,
+        )
 
     async def cancel_unsent(self, person: Any, reason: str, kind: ReplyClass | None = None) -> None:
         """Withdraw anything drafted, approved or queued but not yet sent."""

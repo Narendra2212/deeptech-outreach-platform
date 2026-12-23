@@ -28,6 +28,7 @@ from src.outreach.sending import SendControls, normalize_address
 TABLES = [
     Base.metadata.tables[n]
     for n in (
+        "sending_policies",
         "fundraising_rounds",
         "investor_firms",
         "investor_people",

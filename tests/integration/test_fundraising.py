@@ -124,7 +124,7 @@ async def test_the_whole_way_from_research_to_money(company, maker, monkeypatch)
     # Reply, which makes a task.
     reply = {"text": "Interested. Can we meet?", "target_id": target["id"]}
     logged = await ok(team.post(f"{API}/people/{person['id']}/replies", json=reply))
-    assert logged["reply_class"] == "positive"
+    assert logged["reply_class"] == "meeting_requested"
     assert "Test Partner" in str(await ok(team.get("/api/tasks?scope=all")))
 
     # Meeting, its brief, its outcome and the follow-up.

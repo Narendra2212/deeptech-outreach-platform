@@ -3,7 +3,7 @@
 import { api, date, dateTime, money } from '../api.js';
 import { toast } from '../app.js';
 import {
-  basisFields, clearable, EMAIL_HINT, importCsv, mayApprove, messageList, replyFields, sourceFields, timeline,
+  basisFields, clearable, EMAIL_HINT, importCsv, mayApprove, draftMessage, messageList, replyActions, replyFields, sourceFields, timeline,
 } from '../outreach.js';
 import {
   ask, button, can, download, facts, html, panel, people, pill, reload, show, sourceLink, subtabs, table, words,
@@ -137,7 +137,7 @@ async function renderAccount(host, nav, id) {
     ], a.opportunities)}${a.orders.length ? table([
       ['Purchase order', (o) => o.po_number], ['State', (o) => pill(o.state)], ['Amount', (o) => money(o.amount, o.currency), 'num'],
     ], a.orders) : ''}`)}
-    ${panel('Timeline', timeline(a.activities), button('activity', 'Add note'))}`, {
+    ${panel('Timeline', timeline(a.activities, can('sales.write')), button('activity', 'Add note'))}`, {
     research: async () => {
       const r = await api.post(`${S}/accounts/${id}/research`);
       toast(r.problem ?? `${r.pages.length} pages read, ${r.new} new findings`, r.problem ? 'bad' : 'ok');
@@ -162,13 +162,9 @@ async function renderAccount(host, nav, id) {
       form(c ? 'Edit person' : 'Add person', c ? clearable(contactFields(c)) : contactFields(),
         c ? 'patch' : 'post', c ? `/contacts/${cid}` : `/accounts/${id}/contacts`);
     },
-    write: ({ id: cid }) => ask('Draft a message', [
-      { name: 'lead_id', label: 'About', options: leadOptions, required: true, whole: true },
-      { name: 'purpose', label: 'Purpose', required: true, options: ['introduction', 'meeting_request', 'tender_enquiry', 'distributor', 'post_meeting', 'follow_up', 'reactivation'] },
-    ], async (v) => {
-      await api.post(`${S}/messages`, { ...v, contact_id: cid });
-      window.location.hash = '#/sales/messages';
-    }, 'Draft'),
+    ...replyActions(S, 'sales'),
+    write: ({ id: cid }) => draftMessage(S, ['introduction', 'meeting_request', 'site_visit', 'tender_enquiry', 'distributor', 'post_meeting', 'proposal_follow_up', 'follow_up', 'reactivation'],
+      { contact_id: cid }, 'sales', [{ name: 'lead_id', label: 'About', options: leadOptions, required: true, whole: true }]),
     linkedin: ({ id: cid }) => ask('LinkedIn task', [
       { name: 'lead_id', label: 'About', options: leadOptions, required: true, whole: true },
     ], async (v) => {

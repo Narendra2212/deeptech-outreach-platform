@@ -410,7 +410,7 @@ class SendControls:
             raise AlreadySentError(
                 f"A send has already been reserved for {message.recipient_normalized}"
             )
-        self._check_follow_up(step, earlier)
+        self._check_follow_up(step, earlier, message.is_reply)
 
         entry = SendLedger(
             message_id=message.id,
@@ -439,7 +439,7 @@ class SendControls:
         return entry
 
     @staticmethod
-    def _check_follow_up(step: int, earlier: Sequence[SendLedger]) -> None:
+    def _check_follow_up(step: int, earlier: Sequence[SendLedger], is_reply: bool = False) -> None:
         """Allow a follow-up only when every earlier step is settled, and with a gap.
 
         An ambiguous step blocks the sequence: until a person settles whether
@@ -452,7 +452,7 @@ class SendControls:
         if not earlier or any(e.dispatch_status not in settled for e in earlier):
             raise TooSoonError("An earlier message has not been confirmed as sent")
         sent = [e for e in earlier if e.dispatch_status == DispatchStatus.SENT]
-        if not sent:
+        if not sent or is_reply:
             return
         since = _utcnow() - timedelta(days=SEQUENCE_WINDOW_DAYS)
         if sum((e.completed_at or e.reserved_at) >= since for e in sent) >= MAX_SEQUENCE_STEPS:

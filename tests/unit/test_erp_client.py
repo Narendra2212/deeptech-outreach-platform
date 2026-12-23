@@ -8,7 +8,7 @@ from src.erp.client import ErpClient, ErpError, ErpUnavailableError
 from src.erp.controlled import CONTROLLED, action_for, content_of
 from src.grants import applications
 from src.investors import dataroom
-from src.outreach import campaigns
+from src.outreach import campaigns, policy
 from src.sales.documents import ISSUE_ACTION
 
 
@@ -76,5 +76,6 @@ def test_every_approvable_action_can_have_a_policy():
         campaigns.START,
         dataroom.SHARE,
         applications.SUBMIT,
+        policy.AUTONOMY,
         *(action_for(d) for d in CONTROLLED),
     }

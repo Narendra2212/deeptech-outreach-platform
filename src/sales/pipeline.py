@@ -72,7 +72,7 @@ _LEAD_MOVES: dict[LeadStage, set[LeadStage]] = {
     LeadStage.QUALIFIED: {LeadStage.CONTACTED},
     LeadStage.CONTACTED: {LeadStage.ENGAGED},
     LeadStage.ENGAGED: set(),
-    LeadStage.NURTURE: {LeadStage.ENRICHED, LeadStage.QUALIFIED},
+    LeadStage.NURTURE: {LeadStage.ENRICHED, LeadStage.QUALIFIED, LeadStage.ENGAGED},
     LeadStage.LOST: {LeadStage.ENRICHED},
     LeadStage.CONVERTED: set(),
 }

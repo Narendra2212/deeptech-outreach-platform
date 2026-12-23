@@ -159,11 +159,20 @@ class Met(StrEnum):
 
 class ReplyClass(StrEnum):
     POSITIVE = "positive"
+    MEETING_REQUESTED = "meeting_requested"
+    #: They asked for the pitch deck, or a brochure.
+    DECK_REQUESTED = "deck_requested"
+    #: They want to know more.
     QUESTION = "question"
     NOT_NOW = "not_now"
     NEGATIVE = "negative"
     UNSUBSCRIBE = "unsubscribe"
     OUT_OF_OFFICE = "out_of_office"
     BOUNCE = "bounce"
+    #: They named someone else to write to.
+    REFERRED = "referred"
     WRONG_PERSON = "wrong_person"
     UNCLEAR = "unclear"
+
+
+INTERESTED = (ReplyClass.POSITIVE, ReplyClass.MEETING_REQUESTED, ReplyClass.DECK_REQUESTED)
