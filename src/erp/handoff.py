@@ -26,6 +26,15 @@ from src.sales.models import CustomerOrder, Product, SalesAccount
 
 CENT = Decimal("0.01")
 
+#: The field that shows a document found by its reference is the right one. Record
+#: ids can be issued again after a database is restored from an older backup.
+_IDENTIFYING = {
+    "Customer": "customer_name",
+    "Item": "item_code",
+    "Sales Order": "po_no",
+    "Project": "project_name",
+}
+
 
 class Handoff:
     def __init__(self, session: AsyncSession, erp: ErpClient, by: Principal, company: str):
@@ -44,19 +53,36 @@ class Handoff:
         )
 
     async def ensure(
-        self, entity: str, entity_id: Any, doctype: str, values: dict[str, Any]
+        self,
+        entity: str,
+        entity_id: Any,
+        doctype: str,
+        values: dict[str, Any],
+        reference: str | None = None,
     ) -> str:
         """The ERPNext document for a record, created if it does not exist yet."""
         known = await self.link(entity, entity_id, doctype)
         if known:
             return known
-        reference = f"{entity}:{entity_id}"
+        reference = reference or f"{entity}:{entity_id}"
+        identity = _IDENTIFYING.get(doctype)
 
         async def find() -> str | None:
             rows = await self.erp.list(
-                doctype, fields=["name"], filters=[["aerora_ref", "=", reference]], limit=1
+                doctype,
+                fields=["name", *([identity] if identity else [])],
+                filters=[["aerora_ref", "=", reference]],
+                limit=1,
             )
-            return rows[0]["name"] if rows else None
+            if not rows:
+                return None
+            if identity and rows[0][identity] != values[identity]:
+                raise ErpError(
+                    f"{doctype} {rows[0]['name']} in ERPNext carries the reference {reference} "
+                    f"but is for {rows[0][identity]}, not {values[identity]}. Was one of the two "
+                    "databases restored from a backup? Nothing was linked."
+                )
+            return rows[0]["name"]
 
         name = await find()
         if name is None:
@@ -239,5 +265,6 @@ class Handoff:
                         for row in buy
                     ],
                 },
+                reference=f"sales_order:{name}",
             )
         return {"to_buy": buy, "to_make": make, "material_request": request}

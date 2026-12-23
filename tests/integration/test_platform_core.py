@@ -332,3 +332,19 @@ async def test_follow_ups_need_a_confirmed_earlier_step_and_a_gap(maker):
             await send(2)
         first.completed_at = utcnow() - timedelta(days=5)
         assert (await send(2)).sequence_step == 2
+
+
+# -- front page and search ---------------------------------------------------------
+
+
+async def test_the_front_page_and_search_show_only_permitted_records(company):
+    sales, accountant = await company("sales"), await company("accountant")
+    source = {"source_url": "https://example.com"}
+    body = {"name": "100% Findable Works", **source}
+    assert (await sales.post("/api/sales/accounts", json=body)).status_code == 201
+    query = {"q": "100% find"}
+    assert len((await sales.get("/api/search", params=query)).json()["items"]) == 1
+    assert (await sales.get("/api/search", params={"q": "%%"})).json()["items"] == []
+    assert (await accountant.get("/api/search", params=query)).json()["items"] == []
+    links = [t["link"] for t in (await accountant.get("/api/overview")).json()["tiles"]]
+    assert links == ["#/inbox", "#/inbox"]

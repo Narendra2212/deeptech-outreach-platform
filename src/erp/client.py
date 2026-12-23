@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import html
 import json
 import re
 from typing import Any
@@ -46,7 +47,8 @@ def _message(reply: httpx.Response) -> str:
         pass
     if not any(texts):
         texts = [str(body.get("exception") or body.get("message") or "").split(":", 1)[-1]]
-    text = re.sub(r"<[^>]+>", "", "; ".join(t for t in texts if t)).strip()
+    text = re.sub(r"<[^>]+>", "", "; ".join(t for t in texts if t))
+    text = html.unescape(text).strip()
     return text[:1000] or f"ERPNext answered HTTP {reply.status_code}"
 
 

@@ -189,6 +189,27 @@ async def test_order_to_cash_and_purchase_to_pay(company, erp, tag):
     assert total["debit"] == total["credit"] > 0
 
 
+async def test_a_reused_id_does_not_adopt_another_companys_record(company, erp, tag):
+    """As after restoring an old backup: the reference exists, for someone else."""
+    order = await confirmed_order(company, tag)
+    other = await erp.insert(
+        "Customer",
+        {
+            "customer_name": f"Someone Else {tag}",
+            "customer_group": "Commercial",
+            "territory": "All Territories",
+            "aerora_ref": f"sales_account:{order['account_id']}",
+        },
+    )
+    founder = await company("founder")
+    reply = founder.post(f"/api/erp/orders/{order['id']}/handoff")
+    await refused(reply, "restored from a backup")
+    orders = await erp.list(
+        "Sales Order", fields=["name"], filters=[["customer", "=", other["name"]]]
+    )
+    assert orders == []
+
+
 async def test_a_draft_changed_after_approval_is_not_submitted(company, erp, tag):
     one, two = await company("founder"), await company("founder", "two")
     entry = await erp.insert(

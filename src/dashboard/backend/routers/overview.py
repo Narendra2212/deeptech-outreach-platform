@@ -1,0 +1,141 @@
+"""The front page and search. Each caller sees only what their roles cover."""
+
+from datetime import date, timedelta
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Query
+from sqlalchemy import func, or_, select
+
+from src.config.constants import MessageState
+from src.core.enums import ApprovalState, WorkState
+from src.core.models import ApprovalRequest, WorkItem
+from src.core.work import CLOSED
+from src.dashboard.backend.deps import Caller, Session
+from src.database.models import InvestorFirm, OutreachMessage
+from src.database.types import utcnow
+from src.sales.enums import LeadStage, OpportunityStage, OrderState, TenderState
+from src.sales.models import (
+    CustomerOrder,
+    Product,
+    SalesAccount,
+    SalesContact,
+    SalesDocument,
+    SalesLead,
+    SalesOpportunity,
+    Tender,
+)
+
+router = APIRouter(prefix="/api", tags=["overview"])
+
+
+async def _count(session, model, *conditions) -> int:
+    return await session.scalar(select(func.count()).select_from(model).where(*conditions)) or 0
+
+
+@router.get("/overview")
+async def overview(session: Session, caller: Caller):
+    """Figures that call for attention, each with a link to the records behind it."""
+    today, now = date.today(), utcnow()
+    tiles: list[dict[str, Any]] = []
+
+    def tile(label: str, value: Any, link: str, sub: str = "", *, alert: bool = False) -> None:
+        tiles.append(
+            {"label": label, "value": value, "sub": sub, "link": link, "alert": bool(alert)}
+        )
+
+    waiting = await _count(
+        session,
+        ApprovalRequest,
+        ApprovalRequest.state == ApprovalState.PENDING,
+        ApprovalRequest.permission.in_(caller.permissions),
+        or_(
+            ApprovalRequest.requested_by != caller.name,
+            ApprovalRequest.allow_self_approval.is_(True),
+        ),
+    )
+    tile("Waiting for your approval", waiting, "#/inbox", alert=waiting)
+    if caller.user_id:
+        mine = (WorkItem.assignee_id == caller.user_id, WorkItem.state.not_in(CLOSED))
+        late = await _count(session, WorkItem, *mine, WorkItem.due_at < now)
+        tile("My open tasks", await _count(session, WorkItem, *mine), "#/inbox", f"{late} overdue")
+    blocked = await _count(session, WorkItem, WorkItem.state == WorkState.BLOCKED)
+    if blocked:
+        tile("Blocked tasks", blocked, "#/inbox", alert=True)
+
+    if caller.can("sales.read"):
+        open_stages = SalesOpportunity.stage.not_in(
+            [OpportunityStage.WON, OpportunityStage.LOST, OpportunityStage.NURTURE]
+        )
+        late = await _count(
+            session, SalesOpportunity, open_stages, SalesOpportunity.expected_close_on < today
+        )
+        tile(
+            "Open opportunities",
+            await _count(session, SalesOpportunity, open_stages),
+            "#/sales/opportunities",
+            f"{late} past their expected close",
+            alert=late,
+        )
+        worked = SalesLead.stage.not_in([LeadStage.CONVERTED, LeadStage.LOST, LeadStage.NURTURE])
+        due = await _count(session, SalesLead, worked, SalesLead.next_follow_up_on <= today)
+        tile("Leads being worked", await _count(session, SalesLead, worked), "#/sales/leads",
+             f"{due} follow-ups due", alert=due)  # fmt: skip
+        deciding = Tender.state.in_(
+            [TenderState.IDENTIFIED, TenderState.ASSESSED, TenderState.BIDDING]
+        )
+        soon = await _count(
+            session, Tender, deciding, Tender.closes_on.between(today, today + timedelta(days=14))
+        )
+        tile("Tenders closing in 14 days", soon, "#/sales/tenders", alert=soon)
+        live = CustomerOrder.state.in_([OrderState.RECORDED, OrderState.CONFIRMED])
+        late = await _count(session, CustomerOrder, live, CustomerOrder.deliver_by < today)
+        tile("Orders to deliver", await _count(session, CustomerOrder, live), "#/sales/orders",
+             f"{late} late", alert=late)  # fmt: skip
+
+    if caller.can("fundraising.read"):
+        messages = await _count(
+            session,
+            OutreachMessage,
+            OutreachMessage.sales_contact_id.is_(None),
+            OutreachMessage.state == MessageState.DRAFT,
+        )
+        tile("Investor messages in draft", messages, "#/fundraising")
+    return {"tiles": tiles, "as_of": now}
+
+
+#: What search looks in: permission, model, columns to match, label and link.
+_SEARCHED = (
+    ("sales.read", SalesAccount, ("name", "domain"), "name", "Account", "#/sales/accounts/{id}"),
+    ("sales.read", SalesContact, ("full_name", "email"), "full_name", "Contact",
+     "#/sales/accounts/{account_id}"),
+    ("sales.read", SalesLead, ("title",), "title", "Lead", "#/sales/leads/{id}"),
+    ("sales.read", SalesOpportunity, ("name",), "name", "Opportunity",
+     "#/sales/opportunities/{id}"),
+    ("sales.read", SalesDocument, ("number", "title"), "number", "Document",
+     "#/sales/opportunities/{opportunity_id}"),
+    ("sales.read", CustomerOrder, ("po_number",), "po_number", "Order", "#/sales/orders"),
+    ("sales.read", Tender, ("title", "reference", "buyer"), "title", "Tender", "#/sales/tenders"),
+    ("sales.read", Product, ("sku", "name"), "name", "Product", "#/sales/products"),
+    ("fundraising.read", InvestorFirm, ("name",), "name", "Investor", "#/fundraising"),
+)  # fmt: skip
+
+
+@router.get("/search")
+async def search(
+    session: Session, caller: Caller, q: Annotated[str, Query(min_length=2, max_length=200)]
+):
+    results = []
+    for permission, model, columns, title, label, link in _SEARCHED:
+        if not caller.can(permission):
+            continue
+        rows = await session.scalars(
+            select(model)
+            .where(or_(*(getattr(model, c).icontains(q, autoescape=True) for c in columns)))
+            .limit(8)
+        )
+        for row in rows.unique():
+            keys = {k: getattr(row, k, None) for k in ("id", "account_id", "opportunity_id")}
+            results.append(
+                {"type": label, "title": getattr(row, title), "link": link.format(**keys)}
+            )
+    return {"items": results}

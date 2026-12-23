@@ -1,6 +1,11 @@
 /* Application shell: gate, routing and shared chrome. */
 
-import { api, clearApiKey, setApiKey } from './api.js';
+import { api, clearApiKey, setApiKey, setSignedInAs, setToken } from './api.js';
+import { ask, html, show } from './ui.js';
+import { renderAdmin } from './views/admin.js';
+import { renderErp } from './views/erp.js';
+import { renderInbox } from './views/inbox.js';
+import { renderSales } from './views/sales.js';
 import { renderOverview } from './views/overview.js';
 import { renderFinance } from './views/finance.js';
 import { renderFundraising } from './views/fundraising.js';
@@ -11,12 +16,16 @@ import { renderSettings } from './views/settings.js';
 
 const views = {
   overview: renderOverview,
+  inbox: renderInbox,
+  sales: renderSales,
+  erp: renderErp,
   finance: renderFinance,
   fundraising: renderFundraising,
   grants: renderGrants,
   agents: renderAgents,
   skills: renderSkills,
   settings: renderSettings,
+  admin: renderAdmin,
 };
 
 const gate = document.getElementById('gate');
@@ -36,7 +45,7 @@ export function toast(message, tone = 'ok') {
 }
 
 /** Readiness is cached per load so every view can check it cheaply. */
-export const state = { readiness: null };
+export const state = { readiness: null, me: null };
 
 async function loadReadiness() {
   try {
@@ -73,13 +82,19 @@ export function featureNote(key) {
     : feature.note ?? '';
 }
 
+/** `#/sales/accounts/12` is the view "sales" with the arguments "accounts", "12". */
 function currentView() {
-  const hash = window.location.hash.replace(/^#\//, '');
-  return views[hash] ? hash : 'overview';
+  const [name, ...args] = window.location.hash.replace(/^#\//, '').split('/').map(decodeURIComponent);
+  return Object.hasOwn(views, name) ? [name, args] : ['overview', []];
 }
 
+let shown = 0;
+
 async function route() {
-  const name = currentView();
+  const [name, args] = currentView();
+  // A view still loading when the next is chosen must not overwrite it.
+  const turn = ++shown;
+  const host = document.createElement('div');
 
   for (const link of document.querySelectorAll('#tabs a')) {
     link.classList.toggle('active', link.dataset.view === name);
@@ -88,18 +103,19 @@ async function route() {
   viewHost.innerHTML = '<div class="spinner">Loading…</div>';
 
   try {
-    await views[name](viewHost);
+    await views[name](host, args);
   } catch (error) {
     // A failed view must say why rather than leaving a blank panel. 401 is
     // called out separately because it means the key, not the data.
     const isAuth = error?.status === 401;
-    viewHost.innerHTML = `
+    host.innerHTML = `
       <div class="banner bad">
         <strong>Could not load this view.</strong>
         <div>${escapeForBanner(error?.message ?? 'Unknown error')}</div>
-        ${isAuth ? '<div>The API key was rejected. Sign out and re-enter it.</div>' : ''}
+        ${isAuth ? '<div>Your session has ended. Sign in again.</div>' : ''}
       </div>`;
   }
+  if (turn === shown) viewHost.replaceChildren(host);
 }
 
 function escapeForBanner(text) {
@@ -110,46 +126,111 @@ function escapeForBanner(text) {
 
 /* -- gate ---------------------------------------------------------------- */
 
-async function verifyKey() {
-  // /health is unauthenticated, so a successful call proves the server is up
-  // but not that the key is right. An authenticated endpoint is used instead.
-  await api.get('/api/skills', { pack: 'cfo' });
+/** Who the server says we are. Throws when we are nobody. */
+async function identify() {
+  state.me = await api.get('/api/auth/me');
+  setSignedInAs(state.me.verified ? state.me.name : null);
 }
 
 async function enterApp() {
   gate.hidden = true;
   shell.hidden = false;
+  document.getElementById('who').textContent = state.me.full_name ?? state.me.name;
+  document.getElementById('change-password').hidden = !state.me.verified;
+  document.getElementById('sign-out').textContent = state.me.verified ? 'Sign out' : 'Sign in';
+  for (const link of document.querySelectorAll('#tabs a[data-needs]')) {
+    link.hidden = !state.me.permissions.includes(link.dataset.needs);
+  }
   await loadReadiness();
   await route();
   document.getElementById('footer-note').textContent =
     'Figures are computed by the platform. Drafts require review before anything is sent.';
 }
 
+function showGate() {
+  shell.hidden = true;
+  gate.hidden = false;
+  document.getElementById('gate-email').focus();
+}
+
 document.getElementById('gate-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const error = document.getElementById('gate-error');
   error.hidden = true;
-
-  setApiKey(document.getElementById('gate-key').value.trim());
+  const value = (id) => document.getElementById(id).value;
+  clearApiKey();
 
   try {
-    await verifyKey();
+    if (value('gate-email')) {
+      const reply = await api.post('/api/auth/login', {
+        email: value('gate-email').trim(),
+        password: value('gate-password'),
+      });
+      setToken(reply.token);
+    } else {
+      setApiKey(value('gate-key').trim());
+    }
+    await identify();
   } catch (err) {
     clearApiKey();
-    error.textContent =
-      err?.status === 401
-        ? 'That key was rejected by the server.'
-        : `Could not reach the API: ${err.message}`;
+    error.textContent = err.message;
     error.hidden = false;
     return;
   }
-
+  document.getElementById('gate-password').value = '';
+  document.getElementById('gate-key').value = '';
   await enterApp();
 });
 
-document.getElementById('sign-out').addEventListener('click', () => {
+document.getElementById('sign-out').addEventListener('click', async () => {
+  if (state.me?.verified) await api.post('/api/auth/logout').catch(() => null);
   clearApiKey();
-  window.location.reload();
+  showGate();
+});
+
+document.getElementById('change-password').addEventListener('click', () => {
+  ask('Change password', [
+    { name: 'current', label: 'Current password', type: 'password', required: true },
+    { name: 'new', label: 'New password', type: 'password', required: true, hint: 'At least 12 characters. You will be signed out everywhere.' },
+  ], async (values) => {
+    await api.post('/api/auth/password', values);
+    clearApiKey();
+    showGate();
+  });
+});
+
+/* -- search -------------------------------------------------------------- */
+
+const searchBox = document.getElementById('search');
+const searchList = document.getElementById('search-results');
+let searchTimer;
+
+searchBox.addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  const q = searchBox.value.trim();
+  if (q.length < 2) {
+    searchList.hidden = true;
+    return;
+  }
+  searchTimer = setTimeout(async () => {
+    try {
+      const { items } = await api.get('/api/search', { q });
+      if (searchBox.value.trim() !== q) return; // A newer search is on its way.
+      show(searchList, items.length
+        ? items.map((i) => html`<li><a href="${i.link}">${i.title} <span class="muted">${i.type}</span></a></li>`)
+        : html`<li class="muted">Nothing found.</li>`);
+      searchList.hidden = false;
+    } catch (error) {
+      toast(error.message, 'bad');
+    }
+  }, 250);
+});
+searchList.addEventListener('click', () => {
+  searchList.hidden = true;
+  searchBox.value = '';
+});
+searchBox.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') searchList.hidden = true;
 });
 
 window.addEventListener('hashchange', route);
@@ -157,13 +238,14 @@ window.addEventListener('hashchange', route);
 /* -- boot ---------------------------------------------------------------- */
 
 (async function boot() {
-  // Try the stored key first, including the empty-key case, which is valid
-  // when the server has no API_KEY configured.
+  // Also succeeds with nothing stored when the server runs in development
+  // without an API_KEY.
   try {
-    await verifyKey();
-    await enterApp();
+    await identify();
   } catch {
-    gate.hidden = false;
-    document.getElementById('gate-key').focus();
+    clearApiKey();
+    showGate();
+    return;
   }
+  await enterApp();
 })();
