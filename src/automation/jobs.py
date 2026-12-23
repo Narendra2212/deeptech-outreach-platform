@@ -151,6 +151,48 @@ async def rehearse_leads(ctx: Context) -> dict[str, Any]:
     return {"would_search": list(names), "is_on": ctx.settings.lead_discovery_nightly}
 
 
+async def _active_rounds(ctx: Context) -> list[Any]:
+    from src.config.constants import RoundStatus
+    from src.database.models import FundraisingRound
+
+    query = select(FundraisingRound).where(FundraisingRound.status == RoundStatus.ACTIVE)
+    return list(await ctx.session.scalars(query.order_by(FundraisingRound.id)))
+
+
+async def find_investors(ctx: Context) -> dict[str, Any]:
+    from src.investors.desk import InvestorDesk
+    from src.outreach.people import SYSTEM
+    from src.search_engines.manager import licensed_search
+
+    if not ctx.settings.investor_discovery_weekly:
+        return skipped("INVESTOR_DISCOVERY_WEEKLY is off")
+    if (search := licensed_search()) is None:
+        return skipped("No search provider is configured")
+    counts = {"found": 0, "searched": 0, "failed_searches": 0}
+    for round_ in await _active_rounds(ctx):
+        if not round_.sectors:
+            continue
+        result = await InvestorDesk(ctx.session, SYSTEM, ctx.settings).discover(round_, search)
+        counts["found"] += len(result["created"])
+        counts["searched"] += len(result["queries"])
+        counts["failed_searches"] += len(result["errors"])
+        await ctx.session.commit()
+    return counts
+
+
+async def rehearse_investors(ctx: Context) -> dict[str, Any]:
+    """Which rounds would be searched for. Searching costs money, so nothing is."""
+    names = [r.name for r in await _active_rounds(ctx) if r.sectors]
+    return {"would_search_for": names, "is_on": ctx.settings.investor_discovery_weekly}
+
+
+async def research_investors(ctx: Context) -> dict[str, Any]:
+    from src.investors.desk import read_and_score
+    from src.outreach.people import SYSTEM
+
+    return await read_and_score(ctx.session, SYSTEM, ctx.settings)
+
+
 async def find_grants(ctx: Context) -> dict[str, Any]:
     from src.grants.programmes import search_sources
 
@@ -279,7 +321,7 @@ _ALL = (
     Job(
         "raise-follow-ups", "Raise follow-ups",
         "Turns follow-up dates, unanswered proposals, open diligence requests, grant "
-        "deadlines and stalled deals into tasks for their owners.",
+        "deadlines, coming meetings and stalled deals into tasks for their owners.",
         "settings", "0 8 * * *", follow_ups,
     ),
     Job(
@@ -292,6 +334,18 @@ _ALL = (
         "Searches the market segments that waited longest and reads new company websites.",
         "sales", "50 1 * * *", find_leads, rehearse_leads,
         "Searching costs money; it must also be allowed in Settings.", retries=1, minutes=60,
+    ),
+    Job(
+        "find-investors", "Find new investors",
+        "Searches the web for firms that may suit each active round. Finds firms, never people.",
+        "fundraising", "20 1 * * 1", find_investors, rehearse_investors,
+        "Searching costs money; it must also be allowed in Settings.", retries=1, minutes=60,
+    ),
+    Job(
+        "research-investors", "Read and score investors",
+        "Reads the public websites of firms in active rounds, at most 15 a night, and scores "
+        "every investor again. What it reads stays unverified until a person checks it.",
+        "fundraising", "20 2 * * *", research_investors, None, retries=1, minutes=60,
     ),
     Job(
         "find-grants", "Find grants",

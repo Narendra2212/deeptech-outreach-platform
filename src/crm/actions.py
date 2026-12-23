@@ -26,6 +26,7 @@ PAGES = {
     "sales_account": "sales/accounts",
     "sales_lead": "sales/leads",
     "sales_opportunity": "sales/opportunities",
+    "investor_meeting": "meetings",
 }
 
 

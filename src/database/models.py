@@ -955,6 +955,9 @@ class InvestorFirm(Base, TimestampMixin):
         default=Confidence.UNVERIFIED,
         server_default=Confidence.UNVERIFIED.value,
     )
+    #: When their website was last read, and why it could not be, if so.
+    researched_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    research_note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     #: Link to the pre-existing investor record, where one matches.
     investor_id: Mapped[int | None] = mapped_column(

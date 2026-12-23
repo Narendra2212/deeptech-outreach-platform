@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config.constants import (
     TARGET_STAGE_ORDER,
+    TERMINAL_TARGET_STAGES,
     ClaimStatus,
     CommitmentStatus,
     DispatchStatus,
@@ -55,7 +56,7 @@ from src.investors.scoring import score_investor_fit
 from src.sales.enums import ActivityKind, Confidence, LawfulBasis, ReplyClass
 from src.sales.pipeline import normalize_domain, normalize_name
 from src.startups.collector import _host, _is_publisher
-from src.utils.site import around, published_emails, read_site
+from src.utils.site import SiteError, around, published_emails, read_site
 
 LISTS = {"sectors", "stages", "geographies", "portfolio", "related_portfolio"}
 AMOUNTS = {"cheque_min", "cheque_max"}
@@ -390,7 +391,13 @@ class InvestorDesk:
         if not firm.website:
             raise InvestorError("Record the firm's website first")
         domain = normalize_domain(firm.website)
-        pages = await read(domain)
+        try:
+            pages = await read(domain)
+        except SiteError as exc:
+            firm.researched_at, firm.research_note = utcnow(), str(exc)[:2000]
+            await self.session.flush()
+            raise
+        firm.researched_at, firm.research_note = utcnow(), None
         found: dict[str, tuple[list[str], str, str]] = {}
         for page in pages:
             lowered = page.text.lower()
@@ -1136,3 +1143,39 @@ IMPORT_COLUMNS = {
 }  # fmt: skip
 
 __all__ = ["InvalidTransitionError", "InvestorDesk", "InvestorError", "known_facts"]
+
+
+async def read_and_score(
+    session: AsyncSession, by: Principal, settings: Settings, *, sites: int = 15,
+    read: Any = read_site,
+) -> dict[str, int]:  # fmt: skip
+    """Read the websites of firms in active rounds, longest waiting first, then score."""
+    desk = InvestorDesk(session, by, settings)
+    counts = {"read": 0, "unreadable": 0, "facts": 0, "scored": 0}
+    active = FundraisingRound.status == RoundStatus.ACTIVE
+    waiting = await session.scalars(
+        select(InvestorFirm)
+        .where(
+            InvestorFirm.website.is_not(None),
+            InvestorFirm.researched_at.is_(None)
+            | (InvestorFirm.researched_at < utcnow() - timedelta(days=90)),
+            InvestorFirm.id.in_(
+                select(InvestorTarget.firm_id)
+                .join(FundraisingRound, FundraisingRound.id == InvestorTarget.round_id)
+                .where(active, InvestorTarget.stage.not_in(TERMINAL_TARGET_STAGES))
+            ),
+        )
+        .order_by(InvestorFirm.researched_at.asc().nulls_first(), InvestorFirm.id)
+        .limit(sites)
+    )
+    for firm in list(waiting):
+        try:
+            counts["facts"] += len((await desk.research(firm, read=read))["facts_added"])
+            counts["read"] += 1
+        except SiteError:
+            counts["unreadable"] += 1
+        # Kept one at a time: a slow site late on must not lose the rest.
+        await session.commit()
+    for round_ in list(await session.scalars(select(FundraisingRound).where(active))):
+        counts["scored"] += await desk.rank(round_)
+    return counts

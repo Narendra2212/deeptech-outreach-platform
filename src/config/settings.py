@@ -48,6 +48,7 @@ class Settings(BaseSettings):
     opening_cash: Decimal | None = Field(default=None, alias="OPENING_CASH")
     # Off by default because search providers may charge for each query.
     lead_discovery_nightly: bool = Field(default=False, alias="LEAD_DISCOVERY_NIGHTLY")
+    investor_discovery_weekly: bool = Field(default=False, alias="INVESTOR_DISCOVERY_WEEKLY")
     # Most outreach emails sent in one day, over every campaign and person.
     outreach_daily_limit: int = Field(default=50, ge=1, le=500, alias="OUTREACH_DAILY_LIMIT")
 

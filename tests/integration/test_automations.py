@@ -12,9 +12,14 @@ from src.automation.service import execute, tick
 from src.config.settings import get_settings
 from src.core.models import WorkItem
 from src.dashboard.backend.routers import automations as router
+from src.database.models import FundraisingRound, InvestorFirm
 from src.database.types import utcnow
+from src.investors.desk import read_and_score
+from src.outreach.people import SYSTEM
+from src.utils.site import SiteError
 from tests.integration.conftest import requires_db
-from tests.integration.helpers import Mailbox, ok, refused
+from tests.integration.helpers import Mailbox, ok, refused, site
+from tests.integration.test_fundraising import make_target
 from tests.integration.test_sales import make_lead
 
 pytestmark = [pytest.mark.integration, requires_db]
@@ -226,3 +231,55 @@ def test_missed_times_are_found_in_the_company_zone():
     after = datetime(2027, 1, 4, 3, 30)  # Monday, 09:00 in India
     assert next_time("0 9 * * 1", after, zone) == datetime(2027, 1, 11, 3, 30)
     assert next_time("*/15 * * * *", after, zone) == datetime(2027, 1, 4, 3, 45)
+
+
+HOME = "<title>Fund</title><p>We are a venture fund. We invest in robotics at seed.</p>"
+
+
+async def test_investors_are_read_once_and_scored(company, maker):
+    team = await company("fundraising")
+    round_, firm, _ = await make_target(team)
+    async with maker() as s:
+        (await s.get(FundraisingRound, round_["id"])).status = "active"
+        (await s.get(InvestorFirm, firm["id"])).website = "https://ventures.example"
+        await s.commit()
+        first = await read_and_score(s, SYSTEM, get_settings(), read=site(home=HOME))
+        assert (first["read"], first["scored"]) == (1, 1) and first["facts"] > 0
+        again = await read_and_score(s, SYSTEM, get_settings(), read=site(home=HOME))
+        assert (again["read"], again["facts"], again["scored"]) == (0, 0, 1)
+        await s.commit()
+
+        async def broken(domain):
+            raise SiteError("It did not answer")
+
+        held = await s.get(InvestorFirm, firm["id"])
+        held.researched_at = None
+        await s.commit()
+        assert (await read_and_score(s, SYSTEM, get_settings(), read=broken))["unreadable"] == 1
+        await s.refresh(held)
+        assert held.research_note == "It did not answer" and held.researched_at
+
+
+async def test_searching_for_investors_needs_consent_and_a_provider(maker, monkeypatch):
+    run, settings = jobs.JOBS["find-investors"].run, get_settings()
+    async with maker() as s:
+        context = jobs.Context(s, settings.model_copy())
+        assert "is off" in (await run(context))["reason"]
+        context.settings.investor_discovery_weekly = True
+        monkeypatch.setattr("src.search_engines.manager.licensed_search", lambda: None)
+        assert "No search provider" in (await run(context))["reason"]
+
+
+async def test_a_coming_meeting_asks_for_preparation_once(company, maker):
+    team = await company("fundraising")
+    _, _, target = await make_target(team)
+    starts = (utcnow() + timedelta(days=1)).replace(microsecond=0)
+    body = {"target_id": target["id"], "title": "First call", "agenda": "Us",
+            "starts_at": f"{starts.isoformat()}+00:00",
+            "ends_at": f"{(starts + timedelta(minutes=30)).isoformat()}+00:00"}  # fmt: skip
+    await ok(team.post("/api/meetings", json=body))
+    async with maker() as s:
+        context = jobs.Context(s, get_settings())
+        run = jobs.JOBS["raise-follow-ups"].run
+        assert (await run(context))["meetings"] == 1
+        assert (await run(context))["meetings"] == 0

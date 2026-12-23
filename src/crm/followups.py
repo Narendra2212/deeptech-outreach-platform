@@ -14,10 +14,16 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.config.constants import TERMINAL_TARGET_STAGES
+from src.config.constants import TERMINAL_TARGET_STAGES, MeetingStatus
 from src.config.settings import Settings
 from src.core.work import create_task
-from src.database.models import DiligenceRequest, InvestorFirm, InvestorPerson, InvestorTarget
+from src.database.models import (
+    DiligenceRequest,
+    InvestorFirm,
+    InvestorMeeting,
+    InvestorPerson,
+    InvestorTarget,
+)
 from src.database.types import utcnow
 from src.grants.models import GrantApplication, GrantState
 from src.outreach.people import SYSTEM
@@ -27,6 +33,7 @@ from src.sales.models import SalesActivity, SalesDocument, SalesLead, SalesOppor
 NO_ANSWER_DAYS = 7
 STALLED_DAYS = 21
 GRANT_DAYS = 21
+MEETING_DAYS = 2
 
 
 async def raise_follow_ups(
@@ -107,6 +114,31 @@ async def raise_follow_ups(
         await task("grants", f"{grant.programme} closes on {grant.closes_on:%d %b}: finish it",
                    f"grant:{grant.id}:{grant.closes_on}", ("grant_application", grant.id),
                    assignee_id=grant.owner_id, due=due)  # fmt: skip
+
+    for lead in await session.scalars(
+        select(SalesLead).where(
+            SalesLead.stage == LeadStage.QUALIFIED, SalesLead.next_follow_up_on.is_(None)
+        )
+    ):
+        await task("qualified", f"Qualified, and no next step yet: {lead.title}",
+                   f"qualified:{lead.id}", ("sales_lead", lead.id),
+                   assignee_id=lead.owner_id, due=now + timedelta(days=2))  # fmt: skip
+
+    owner = func.coalesce(InvestorTarget.owner_id, SalesOpportunity.owner_id, SalesLead.owner_id)
+    for meeting, who in await session.execute(
+        select(InvestorMeeting, owner)
+        .outerjoin(InvestorTarget, InvestorTarget.id == InvestorMeeting.target_id)
+        .outerjoin(SalesOpportunity, SalesOpportunity.id == InvestorMeeting.opportunity_id)
+        .outerjoin(SalesLead, SalesLead.id == InvestorMeeting.lead_id)
+        .where(
+            InvestorMeeting.starts_at.between(now, now + timedelta(days=MEETING_DAYS)),
+            InvestorMeeting.status != MeetingStatus.CANCELLED,
+        )
+    ):
+        await task("meetings", f"Prepare for {meeting.title}: read its preparation sheet",
+                   f"meeting:{meeting.id}:{meeting.starts_at:%Y-%m-%d}",
+                   ("investor_meeting", meeting.id), assignee_id=who,
+                   due=meeting.starts_at - timedelta(hours=2))  # fmt: skip
 
     last = (
         select(SalesActivity.opportunity_id, func.max(SalesActivity.occurred_at).label("at"))
