@@ -213,11 +213,24 @@ const billFields = (c, v = {}, own = true) => [
   ] : []),
 ];
 
-function addBill(choices, v = {}) {
+/** What the reader found, beside where it found it, so a person can compare. */
+function readBill(choices, v = {}) {
+  ask('Read a bill from its PDF', [{ name: 'file', label: 'The bill as PDF, up to 15 MB', type: 'file', required: true, hint: 'Nothing is saved until you have checked the form that follows. A scan without text cannot be read.' }], async ({ file }) => {
+    const { found, like_last_time: before, vendor_as_before: vendor } = await api.upload(`${S}/bills/read`, file);
+    const values = Object.fromEntries(Object.entries(found).map(([k, f]) => [k, f.value]));
+    // The dialog that is open closes first.
+    setTimeout(() => addBill(choices, { ...(v.purchase_id ? {} : before), ...values, ...(vendor && { vendor }), ...v }, file, found));
+  }, 'Read');
+}
+
+const checkHint = (f, found) => (found[f.name] ? { ...f, hint: `Read from: “${found[f.name].from}”. Check it.` } : f);
+
+function addBill(choices, v = {}, scan = null, found = {}) {
   ask('Record a bill or receipt', [
     ...(v.purchase_id ? [] : [{ name: 'purchase_id', label: 'For a purchase', whole: true, options: choices.purchases.map((p) => [p.id, `${p.name} (${p.total})`]), hint: 'Then what it is spent on comes from the purchase.' }]),
-    ...billFields(choices, v, !v.purchase_id), { name: 'file', label: 'The bill, up to 15 MB', type: 'file', hint: 'Needed before it can be paid.' },
-  ], async ({ file, ...given }) => {
+    ...billFields(choices, v, !v.purchase_id).map((f) => checkHint(f, found)),
+    ...(scan ? [] : [{ name: 'file', label: 'The bill, up to 15 MB', type: 'file', hint: 'Needed before it can be paid.' }]),
+  ], async ({ file = scan, ...given }) => {
     const made = await api.post(`${S}/bills`, { ...(v.purchase_id && { purchase_id: v.purchase_id }), ...given });
     window.location.hash = `#/spending/bills/${made.id}`;
     // The bill is kept even if its file is refused; the message then says why.
@@ -234,9 +247,10 @@ async function renderBills(host) {
   ];
   show(host, html`${nav('bills')}
     <p class="muted">Someone pays at the bank and records it here. The platform pays nobody and keeps no bank details.</p>
-    ${panel(`To pay (${owed.total})`, table(columns, owed.items, 'Nothing to pay.'), can('spending.write') ? button('add', 'Record a bill', {}, 'primary') : '')}
+    ${panel(`To pay (${owed.total})`, table(columns, owed.items, 'Nothing to pay.'), can('spending.write') ? html`<div class="inline-actions">${button('read', 'Read from a PDF')}${button('add', 'Record a bill', {}, 'primary')}</div>` : '')}
     ${panel(`All bills (${all.total})`, table(columns, all.items, 'No bills yet.'), button('export', 'Spreadsheet for the accountant'))}`, {
     add: () => addBill(choices),
+    read: () => readBill(choices),
     export: () => ask('Spreadsheet for the accountant', [
       { name: 'start', label: 'Bills dated from', type: 'date', required: true, value: `${today().slice(0, 8)}01` }, { name: 'end', label: 'Until', type: 'date', required: true, value: today() },
     ], (v) => download(`${S}/bills/export?start=${v.start}&end=${v.end}`, `bills-${v.start}-${v.end}.csv`), 'Download'),
@@ -277,7 +291,7 @@ async function renderBill(host, id) {
       reload();
     },
     pay: () => ask('Record a payment', [
-      { name: 'amount', label: 'Amount paid', required: true, value: b.owed }, { name: 'paid_on', label: 'Paid on', type: 'date', required: true, value: today() },
+      { name: 'amount', label: 'Amount paid', required: true, value: (Number(b.owed) - Number(b.tds_kept)).toFixed(2), hint: Number(b.tds_kept) ? `${cash(b.tds_kept)} TDS is kept back for the tax office.` : '' }, { name: 'paid_on', label: 'Paid on', type: 'date', required: true, value: today() },
       { name: 'bank_reference', label: 'Bank reference', required: true }, { name: 'paid_to', label: 'Paid to, if not the vendor', hint: 'Such as a colleague who paid it. TDS is recorded with its challan, under GST and TDS.' },
     ], (v) => send('post', '/payments', v)),
     charge: () => send('post', '/charge-to-grant'),

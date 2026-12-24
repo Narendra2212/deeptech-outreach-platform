@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,6 +19,8 @@ from src.core.work import create_task, notify_permission
 from src.database.types import utcnow
 from src.workflows.catalogue import RECIPES, TRIGGERS, Fact, Trigger
 from src.workflows.models import WorkflowRule, WorkflowRun
+
+logger = structlog.get_logger(__name__)
 
 #: Who the work is said to come from. It may hold no permission at all.
 RULES = Principal("workflow rules")
@@ -299,40 +302,51 @@ async def preview(session: AsyncSession, values: dict[str, Any]) -> list[dict[st
     return [{"record": trigger.title(item)} for item, _ in found[-50:]]
 
 
-async def run_rules(session: AsyncSession) -> dict[str, Any]:
-    """The scheduled step. Everything is answered once, however often this runs."""
-    counts = {"rules": 0, "answered": 0, "tasks": 0}
-    now = utcnow()
-    for rule in list(
+async def _run_rule(session: AsyncSession, rule: WorkflowRule, now: datetime) -> tuple[int, int]:
+    trigger = TRIGGERS[rule.trigger]
+    if trigger.event:
+        found = await _happened(session, rule, trigger, now)
+    else:
+        found = await _comes_up(session, rule, trigger, today())
+    done = set(
         await session.scalars(
-            select(WorkflowRule)
-            .where(WorkflowRule.is_enabled.is_(True))
-            .order_by(WorkflowRule.id)
-            .with_for_update(skip_locked=True)
-        )
-    ):
-        trigger = TRIGGERS.get(rule.trigger)
-        if trigger is None:
-            continue
-        counts["rules"] += 1
-        if trigger.event:
-            found = await _happened(session, rule, trigger, now)
-        else:
-            found = await _comes_up(session, rule, trigger, today())
-        done = set(
-            await session.scalars(
-                select(WorkflowRun.key).where(
-                    WorkflowRun.rule_id == rule.id, WorkflowRun.key.in_([k for _, k in found])
-                )
+            select(WorkflowRun.key).where(
+                WorkflowRun.rule_id == rule.id, WorkflowRun.key.in_([k for _, k in found])
             )
         )
-        fresh = [f for f in found if f[1] not in done]
-        for item, key in fresh[:MOST_AT_ONCE]:
-            counts["tasks"] += await _answer(session, rule, trigger, item, key)
-            counts["answered"] += 1
-        if len(fresh) <= MOST_AT_ONCE:
-            rule.checked_until = now
+    )
+    fresh = [f for f in found if f[1] not in done]
+    tasks = 0
+    for item, key in fresh[:MOST_AT_ONCE]:
+        tasks += await _answer(session, rule, trigger, item, key)
+    if len(fresh) <= MOST_AT_ONCE:
+        rule.checked_until = now
     await session.flush()
+    return min(len(fresh), MOST_AT_ONCE), tasks
+
+
+async def run_rules(session: AsyncSession) -> dict[str, Any]:
+    """The scheduled step. Everything is answered once, however often this runs."""
+    counts: dict[str, Any] = {"rules": 0, "answered": 0, "tasks": 0}
+    now = utcnow()
+    rules = await session.scalars(
+        select(WorkflowRule)
+        .where(WorkflowRule.is_enabled.is_(True), WorkflowRule.trigger.in_(TRIGGERS))
+        .order_by(WorkflowRule.id)
+        .with_for_update(skip_locked=True)
+    )
+    for rule_id, name, rule in [(r.id, r.name, r) for r in rules]:
+        try:
+            async with session.begin_nested():
+                answered, tasks = await _run_rule(session, rule, now)
+        except Exception:
+            # One rule that fails must not hold up the others. It is tried again next time.
+            logger.exception("A workflow rule failed", rule_id=rule_id)
+            counts.setdefault("failed", []).append(name)
+            continue
+        counts["rules"] += 1
+        counts["answered"] += answered
+        counts["tasks"] += tasks
     return counts
 
 

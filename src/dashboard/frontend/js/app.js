@@ -20,6 +20,7 @@ import { renderAgents } from './views/agents.js';
 import { renderAutomations } from './views/automations.js';
 import { renderMarketing } from './views/marketing.js';
 import { renderMeetings } from './views/meetings.js';
+import { renderPapers } from './views/papers.js';
 import { renderProjects } from './views/projects.js';
 import { renderSkills } from './views/skills.js';
 import { renderSpending } from './views/spending.js';
@@ -41,6 +42,7 @@ const views = {
   campaigns: renderCampaigns,
   grants: renderGrants,
   marketing: renderMarketing,
+  papers: renderPapers,
   projects: renderProjects,
   spending: renderSpending,
   banking: renderBanking,

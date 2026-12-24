@@ -31,12 +31,14 @@ from src.integrations.gmail import GmailAuthError, GmailTransientError
 from src.investors.desk import InvalidTransitionError, InvestorError
 from src.marketing.service import ContentError
 from src.outreach.sending import DRAFT_PROVIDER, OutreachGuardError
+from src.prepared.service import PaperError
 from src.projects.service import ProjectError
 from src.reports.service import ReportError
 from src.sales.enums import Confidence
 from src.sales.errors import SalesError
 from src.spending.service import SpendingError
 from src.tax.rules import TaxError
+from src.utils.reading import ReadingError
 from src.utils.site import SiteError
 from src.workflows.service import WorkflowError
 
@@ -49,6 +51,7 @@ REFUSALS = (
     ComplianceError,
     ContentError,
     DocumentError,
+    PaperError,
     ProjectError,
     SpendingError,
     BankError,
@@ -63,6 +66,7 @@ REFUSALS = (
     GrantError,
     ProfileError,
     ReportError,
+    ReadingError,
     SiteError,
     GmailAuthError,
     GmailTransientError,

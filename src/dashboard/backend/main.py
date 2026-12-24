@@ -34,6 +34,7 @@ from src.dashboard.backend.routers import (
     marketing as marketing_router,
     meetings as meetings_router,
     overview as overview_router,
+    papers as papers_router,
     projects as projects_router,
     reports as reports_router,
     sales as sales_router,
@@ -111,6 +112,7 @@ app.include_router(spending_router.router)
 app.include_router(banking_router.router)
 app.include_router(tax_router.router)
 app.include_router(workflows_router.router)
+app.include_router(papers_router.router)
 app.include_router(documents_router.router)
 app.include_router(automations_router.router)
 app.include_router(core_router.router)

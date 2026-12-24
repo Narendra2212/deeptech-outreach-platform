@@ -16,11 +16,11 @@ function onlyIf(rule, triggers) {
 }
 
 export async function renderRecipes(host, nav) {
-  const { recipes, modules } = await api.get(W);
+  const { recipes, modules, triggers } = await api.get(W);
   const writer = can('settings.write');
   show(host, html`${nav}<p class="muted">Ready checklists for each part of the company. Switch on the ones you want. A rule creates tasks and tells people. It cannot send, pay, sign or approve anything.</p>
     ${Object.entries(modules).map(([key, name]) => panel(name, table([
-      ['Recipe', (r) => html`<strong>${r.name}</strong><div class="muted">${r.why}</div>`], ['When', when], ['Tasks', steps],
+      ['Recipe', (r) => html`<strong>${r.name}</strong><div class="muted">${r.why}</div>`], ['When', (r) => html`${when(r)}${onlyIf(r, triggers)}`], ['Tasks', steps],
       ['', (r) => (r.in_use ? pill('on') : writer && button('use', 'Switch on', { id: r.key }))],
     ], recipes.filter((r) => r.module === key))))}
     ${writer ? button('all', 'Switch on every recipe', {}, 'primary') : ''}`, {

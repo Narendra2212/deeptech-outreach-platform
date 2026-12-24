@@ -272,6 +272,16 @@ erDiagram
 | startups | `id`, `name`, `slug`, `sectors`, `technology`, `country`, `city`, `website`, `linkedin_url`, `funding_total`, `funding_currency`, `funding_stage`, `founded_year`, `employees`, `founders`, `investors`, `description`, `raw_data`, `is_active`, `created_at`, `updated_at` |
 | suppressions | `id`, `scope`, `value`, `normalized_value`, `reason`, `source`, `active`, `created_at`, `updated_at` |
 
+## Prepared papers
+
+```mermaid
+erDiagram
+```
+
+| Table | Columns |
+|---|---|
+| prepared_papers | `id`, `kind`, `subject`, `starts_on`, `ends_on`, `title`, `needs`, `body`, `gaps`, `link`, `state`, `as_of`, `updated_by`, `version`, `created_at`, `updated_at` |
+
 ## Projects and milestones
 
 ```mermaid
@@ -419,3 +429,16 @@ erDiagram
 |---|---|
 | weekly_report_comments | `id`, `report_id`, `section`, `text`, `author`, `created_at` |
 | weekly_reports | `id`, `week_start`, `week_end`, `as_of`, `prepared_by`, `sections`, `reviewed_by`, `reviewed_at`, `review_note`, `created_at`, `updated_at` |
+
+## Workflow rules
+
+```mermaid
+erDiagram
+  users |o--o{ workflow_rules : person_id
+  workflow_rules ||--o{ workflow_runs : rule_id
+```
+
+| Table | Columns |
+|---|---|
+| workflow_rules | `id`, `name`, `recipe`, `trigger`, `days`, `conditions`, `steps`, `to_owner`, `person_id`, `tell`, `is_enabled`, `enabled_at`, `checked_until`, `updated_by`, `version`, `created_at`, `updated_at` |
+| workflow_runs | `id`, `rule_id`, `key`, `record`, `link`, `result`, `at` |

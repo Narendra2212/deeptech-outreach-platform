@@ -343,6 +343,24 @@ async def workflow_rules(ctx: Context) -> dict[str, Any]:
     return await run_rules(ctx.session)
 
 
+async def watch_over(ctx: Context) -> dict[str, Any]:
+    from src.crm.watch import watch
+
+    return await watch(ctx.session, ctx.settings)
+
+
+async def brief(ctx: Context) -> dict[str, Any]:
+    from src.crm.watch import morning_brief
+
+    return await morning_brief(ctx.session, ctx.settings)
+
+
+async def prepare_papers(ctx: Context) -> dict[str, Any]:
+    from src.prepared.service import prepare
+
+    return await prepare(ctx.session, ctx.settings)
+
+
 async def weekly_report(ctx: Context) -> dict[str, Any]:
     from src.outreach.people import SYSTEM
     from src.reports.service import ReportError, prepare_if_due
@@ -448,6 +466,26 @@ _ALL = (
         "you switched on.",
         "settings", "*/5 * * * *", workflow_rules,
         approval="A rule can create tasks and tell people. It cannot send, pay or approve.",
+    ),
+    Job(
+        "watch", "Watch money, grants and what waits",
+        "Tells the people concerned when a budget is nearly used, money gets short, a monthly "
+        "bill is missing, a new grant may suit, a decision waits or a meeting has no outcome.",
+        "settings", "15 9 * * *", watch_over,
+        approval="Notices inside the application only. Nothing is sent outside.",
+    ),
+    Job(
+        "morning-brief", "Morning brief",
+        "One line for each person: tasks due and late, decisions waiting and today's meetings.",
+        "settings", "35 7 * * *", brief,
+    ),
+    Job(
+        "prepare-papers", "Write the monthly papers",
+        "Prepares last month's investor update, use of grant money, money summary, sales, "
+        "marketing and project reviews, data room check and compliance calendar from the records.",
+        "settings", "10 6 * * *", prepare_papers,
+        approval="A person finishes and uses each paper. None is sent, and an edited one is "
+        "never written over.", minutes=20,
     ),
     Job(
         "read-bank", "Read and match bank lines",

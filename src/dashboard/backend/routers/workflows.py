@@ -84,7 +84,7 @@ async def list_rules(session: Session, caller: Caller):
         "items": [rule_out(r, counts.get(r.id, 0)) for r in rules],
         "modules": MODULES,
         "recipes": [
-            {"key": r.key, "name": r.name, "why": r.why, "days": r.days,
+            {"key": r.key, "trigger": r.trigger, "name": r.name, "why": r.why, "days": r.days,
              "steps": r.steps, "conditions": r.conditions,
              "module": TRIGGERS[r.trigger].module, "when": TRIGGERS[r.trigger].label,
              "in_use": used.get(r.key, False)}

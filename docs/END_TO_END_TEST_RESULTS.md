@@ -1,7 +1,7 @@
 # End-to-end test results
 
-Run on 2026-12-23 in a development container: Python 3.11, PostgreSQL, ERPNext
-16.64.0, Chromium. No test sent mail, called a language model or touched production.
+Run on 2026-12-24 in a development container: Python 3.11, PostgreSQL, Chromium.
+The ERPNext 16.64.0 rows are from 2026-12-23 and were not repeated. No test sent mail, called a language model or touched production.
 
 ## Release 1 acceptance
 
@@ -36,6 +36,10 @@ later message to that person.
 | Finance: trial balance balances after the above | Pass | `test_erpnext_live.py` |
 | Compliance: obligation, owner, evidence, deadline alert, professional review | Pass | `test_compliance.py`, `ui_walkthrough.mjs` |
 | Weekly report: prepared once a week, by role, comments, review, ERPNext shortage shown | Pass | `test_weekly_report.py`, `test_erpnext_live.py`, `ui_walkthrough.mjs` |
+| Banking: statement read, payment matched, charge explained by a rule | Pass, with made-up statements | `test_banking.py`, `ui_walkthrough.mjs` |
+| GST and TDS: rate confirmed by a second person, bill, portal file, challan, paper approved and closed | Pass, with made-up files | `test_tax.py` |
+| Workflow rules: each event answered once, only for those who may see it | Pass | `test_workflows.py`, `ui_walkthrough.mjs` |
+| Prepared papers: from records, an edited one left alone | Pass | `test_ahead_of_time.py`, `ui_walkthrough.mjs` |
 | HR | Not built | |
 | Cross-module: company to ERPNext order in the interface | Pass | `ui_walkthrough.mjs` |
 

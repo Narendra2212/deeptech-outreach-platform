@@ -8,7 +8,7 @@ figure must never look like a zero.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Collection
 from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
@@ -271,6 +271,11 @@ class Week:
         """The last full week, Monday to Sunday by the company's calendar."""
         today = now.replace(tzinfo=UTC).astimezone(zone).date()
         start = today - timedelta(days=today.weekday() + 7)
+        return cls.of(start, start + timedelta(days=6), now, zone)
+
+    @classmethod
+    def of(cls, start: date, end: date, now: datetime, zone: ZoneInfo) -> Week:
+        """Any other period, for a paper that covers a month."""
 
         def utc(day: date) -> datetime:
             local = datetime.combine(day, time(), zone)
@@ -278,11 +283,11 @@ class Week:
 
         return cls(
             start=start,
-            end=start + timedelta(days=6),
-            today=today,
+            end=end,
+            today=now.replace(tzinfo=UTC).astimezone(zone).date(),
             now=now,
             since=utc(start),
-            until=utc(start + timedelta(days=7)),
+            until=utc(end + timedelta(days=1)),
         )
 
     def holds(self, column: Any) -> Any:
@@ -296,7 +301,7 @@ class Builder:
         self.week = week
         self.settings = settings
 
-    async def build(self) -> list[dict[str, Any]]:
+    async def build(self, only: Collection[str] | None = None) -> list[dict[str, Any]]:
         parts = [
             (self._decisions, "decisions", "Decisions needed", "reports.read"),
             (self._fundraising, "fundraising", "Fundraising", "fundraising.read"),
@@ -319,6 +324,8 @@ class Builder:
         ]
         done = []
         for fill, key, title, needs in parts:
+            if only is not None and key not in only:
+                continue
             section = Section(key, title, needs)
             await fill(section)
             done.append(asdict(section))

@@ -7,7 +7,6 @@ were last read and what people added.
 from __future__ import annotations
 
 import asyncio
-import io
 from collections.abc import Iterable, Sequence
 from datetime import date
 from typing import Any
@@ -29,10 +28,10 @@ from src.grants.eligibility import Eligibility, RuleError, assess_eligibility, c
 from src.grants.extraction import ExtractedGrant, parse_grant_page
 from src.grants.models import GrantDetail, GrantRule, GrantSource, ProgrammeStatus, SourceKind
 from src.grants.rules import Finding, Rule, RuleKind, country_name
+from src.utils.reading import ReadingError, pdf_text as read_pdf
 from src.utils.site import SiteError, fetch_file
 
 MAX_PDF = 15_000_000
-MAX_PDF_PAGES = 150
 _READABLE = (
     "text/html", "text/plain", "application/xhtml+xml", "application/pdf",
     "application/rss+xml", "application/atom+xml", "application/xml", "text/xml",
@@ -261,22 +260,10 @@ async def save_with_rules(
 
 
 def pdf_text(content: bytes) -> str:
-    """The text of a PDF. A scanned one has none, and says so."""
-    from pypdf import PdfReader
-    from pypdf.errors import PyPdfError
-
     try:
-        reader = PdfReader(io.BytesIO(content))
-        if len(reader.pages) > MAX_PDF_PAGES:
-            raise GrantError(f"The PDF has more than {MAX_PDF_PAGES} pages")
-        text = "\n\n".join(page.extract_text() or "" for page in reader.pages)
-    except (PyPdfError, ValueError, KeyError, RecursionError) as exc:
-        if isinstance(exc, GrantError):
-            raise
-        raise GrantError("The PDF could not be read") from exc
-    if len(text.strip()) < 20:
-        raise GrantError("The PDF has no text in it; it may be a scan. Type in what it says.")
-    return text
+        return read_pdf(content)
+    except ReadingError as exc:
+        raise GrantError(str(exc)) from exc
 
 
 def page_text(markup: str) -> str:

@@ -1,5 +1,6 @@
 """Spending API: budgets, purchases, bills, payments made, cash and runway."""
 
+import asyncio
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Annotated, Any
@@ -45,7 +46,9 @@ from src.spending.models import (
     PurchaseState,
     RecurringCost,
 )
-from src.spending.service import NOTHING, ZERO, Spending, paid, seen_by, usage
+from src.spending.service import NOTHING, ZERO, Spending, paid, seen_by, usage, vendor_key
+from src.tax.models import TaxProfile
+from src.utils.reading import bill_fields, pdf_text
 
 router = APIRouter(prefix="/api/spending", tags=["spending"])
 
@@ -537,6 +540,8 @@ async def _bill(session, item: Bill) -> dict[str, Any]:
         "purchase": order and {"id": order.id, "name": f"{order.title}, {order.vendor}"},
         "monthly_cost": item.recurring and {"id": item.recurring.id, "name": item.recurring.name},
         "charged_to": await _charged_to(session, item),
+        #: TDS goes to the tax office, so it is not part of what the vendor is paid.
+        "tds_kept": str(await service.kept_back(session, item)),
         "approval": await approval_of(session, "bill", item.id),
     }
 
@@ -583,6 +588,32 @@ async def add_bill(payload: BillIn, session: Session, caller: Caller):
         item = await _desk(session, caller).add_bill(payload.model_dump())
         await session.commit()
         return await _bill(session, item)
+
+
+@router.post("/bills/read")
+async def read_bill(request: Request, session: Session, caller: Caller):
+    """What a PDF bill seems to say, to fill in the form. Nothing is saved."""
+    content, _ = await read_upload(request, "bill.pdf")
+    async with refusals():
+        text = await asyncio.to_thread(pdf_text, content)
+    ours = await session.scalar(select(TaxProfile.gstin).limit(1))
+    found = await asyncio.to_thread(bill_fields, text, get_settings().company_name, ours)
+    known = None
+    if vendor := found.get("vendor"):
+        # What the last bill of this vendor was put on is a good guess for this one.
+        known = await session.scalar(
+            select(Bill)
+            .where(Bill.vendor_key == vendor_key(vendor["value"]), Bill.state != BillState.VOID,
+                   *seen_by(caller, Bill))
+            .order_by(Bill.id.desc())
+            .limit(1)
+        )  # fmt: skip
+    same = ("budget_line_id", "milestone_id", "grant_line_id", "recurring_id")
+    return json_safe(
+        {"found": found,
+         "like_last_time": {c: getattr(known, c) for c in same} if known else {},
+         "vendor_as_before": known.vendor if known else None}
+    )  # fmt: skip
 
 
 @router.get("/bills/{bill_id}")

@@ -4,6 +4,7 @@ from datetime import date, timedelta
 
 import pytest
 
+from src.workflows import service
 from src.workflows.catalogue import MODULES, RECIPES, TRIGGERS
 from src.workflows.service import RULES, check, run_rules
 from tests.integration.conftest import requires_db
@@ -153,3 +154,23 @@ async def test_the_shared_key_cannot_make_rules(company):
         (await company.anonymous(**{"X-API-Key": "shared-test-key"})).post(W, json=RULE),
         "own account",
     )
+
+
+async def test_one_broken_rule_does_not_stop_the_others(company, maker, monkeypatch):
+    finance, founder = await company("finance"), await company("founder")
+    await ok(founder.post(W, json=RULE | {"name": "Broken"}))
+    await ok(founder.post(W, json=RULE))
+    await bill(finance)
+    real = service._answer
+
+    async def answer(session, rule, *rest):
+        if rule.name == "Broken":
+            raise RuntimeError("no")
+        return await real(session, rule, *rest)
+
+    monkeypatch.setattr(service, "_answer", answer)
+    counts = await run(maker)
+    assert counts["failed"] == ["Broken"] and counts["tasks"] == 1
+    monkeypatch.setattr(service, "_answer", real)
+    # It is tried again, and the other does not answer twice.
+    assert (await run(maker))["tasks"] == 1

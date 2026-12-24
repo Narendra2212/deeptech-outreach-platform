@@ -39,7 +39,7 @@ NEW_SINCE = {
     "spending_budgets", "spending_budget_lines", "purchases", "purchase_lines", "recurring_costs",
     "spending_bills", "spending_bill_files", "spending_payments", "cash_balances",
     "company_documents", "company_document_versions", "company_document_readers",
-    "workflow_rules", "workflow_runs", "bank_accounts", "bank_imports", "bank_rules", "bank_lines", "tax_profile", "tax_rates",
+    "prepared_papers", "workflow_rules", "workflow_runs", "bank_accounts", "bank_imports", "bank_rules", "bank_lines", "tax_profile", "tax_rates",
     "tax_deposits", "tax_bill_details", "tax_invoices", "tax_invoice_receipts",
     "tax_portal_entries", "tax_papers",
     "content_plans", "content_runs", "content_outputs", "content_results",

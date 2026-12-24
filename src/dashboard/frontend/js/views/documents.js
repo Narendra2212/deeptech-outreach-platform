@@ -80,7 +80,7 @@ async function renderDocument(host, id) {
     ${panel('Versions', table([
       ['Version', (v) => html`${v.number} ${v.is_signed ? pill('signed') : ''}<div class="muted">${v.filename}</div>`], ['What changed', (v) => v.note],
       ['Added', (v) => html`${dateTime(v.added_at)}<div class="muted">${v.added_by}</div>`],
-      ['', (v) => (v.removed_reason ? html`<span class="muted">Removed: ${v.removed_reason}</span>` : html`<div class="inline-actions">${button('get', 'Download', { number: v.number, name: v.filename })}
+      ['', (v) => (v.removed_reason ? html`<span class="muted">Removed: ${v.removed_reason}</span>` : html`<div class="inline-actions">${button('get', 'Download', { number: v.number, name: v.filename })}${live && /\.pdf$/i.test(v.filename) ? button('read', 'Read its dates', { number: v.number }) : ''}
         ${founder && can('fundraising.write') ? button('room', 'Copy to data room', { number: v.number }) : ''}${founder ? button('remove', 'Remove file', { number: v.number }) : ''}</div>`)],
     ], d.versions, 'No file yet.'), live ? button('version', 'Add version', {}, 'primary') : '')}
     ${d.access === 'confidential' ? panel('Who may see it', html`${table([
@@ -90,6 +90,15 @@ async function renderDocument(host, id) {
       ['When', (e) => dateTime(e.occurred_at)], ['Who', (e) => e.actor], ['What', (e) => html`${words(e.action.split('.')[1])}${e.changes?.version ? `, number ${e.changes.version.to ?? e.changes.version.from}` : ''}`],
     ], history)) : ''}`, {
     edit: () => ask('Edit document', fields(d, owners, projects).filter((f) => d.can_manage || !['access', 'owner_id'].includes(f.name)), (v) => send('patch', '', v)),
+    read: async ({ number }) => {
+      const { found } = await api.get(`${url}/versions/${number}/dates`);
+      if (!Object.keys(found).length) throw new Error('No date with a clear meaning was found. Type them in.');
+      const read = Object.fromEntries(Object.entries(found).map(([k, f]) => [k, f.value]));
+      const known = ['signed_on', 'starts_on', 'expires_on', 'notice_by', 'renews_itself'];
+      const shown = fields({ ...d, ...read }, owners, projects).filter((f) => known.includes(f.name) && found[f.name]);
+      if (!shown.length) throw new Error(`Only when it was signed was found: ${read.signed_on}`);
+      ask('Dates read from the file', shown.map((f) => ({ ...f, hint: `Read from: “${found[f.name].from}”. Check it against the document.` })), (v) => send('patch', '', v), 'Take these over');
+    },
     approval: () => send('post', '/request-approval', undefined, 'A founder decides'),
     signed: () => ask('File the signed copy', [
       { name: 'signed_on', label: 'Signed on', type: 'date', required: true, value: today() }, { name: 'file', label: 'Signed file, up to 15 MB', type: 'file', required: true },

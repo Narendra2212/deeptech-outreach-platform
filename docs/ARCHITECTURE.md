@@ -23,9 +23,13 @@ flowchart LR
 | `src/marketing` | Content briefs, drafts, checks, slides, plans and results |
 | `src/projects` | Prototype projects, milestones, their order and proof |
 | `src/spending` | Budgets, purchases, bills, payments made, cash and runway |
+| `src/banking` | Bank lines from files or a read-only feed, matched to payments |
+| `src/tax` | GST and TDS details, comparison with the portal, monthly papers |
 | `src/documents` | Company papers: versions, readers, approval to sign, reminders |
 | `src/meetings`, `src/company` | Meetings and calendar; the company profile |
 | `src/automation` | Scheduled jobs, their runs and problems |
+| `src/workflows` | Rules that hand out tasks when something happens or a date comes up |
+| `src/prepared` | Papers written each month from the records |
 | `src/agents` | The 30 agents, their tools and runs |
 | `src/ai_engine` | Model provider, finance agents and skill packs |
 | `src/scheduler` | Background jobs |
@@ -44,6 +48,14 @@ flowchart LR
 compares the hash again, so a change after approval cancels it. Rules by amount
 and number of approvers are set under Admin › Approvals. By default one approver
 other than the requester is needed.
+
+## Workflow rules
+
+A rule listens to the audit log or to a date on a record, every five minutes. Each
+event is answered once, kept by a unique key. A rule runs with no permission at all:
+it can only create a task for someone who may see the record, or tell those who may.
+Confidential documents and private budgets never start one. Tasks do not start
+rules, so there are no loops.
 
 ## ERPNext
 

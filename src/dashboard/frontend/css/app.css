@@ -339,3 +339,8 @@ dialog textarea { min-height: 80px; font-family: inherit; font-size: 15px; }
 
 .slides { display: flex; gap: 12px; overflow-x: auto; padding: 4px 0 12px; }
 .slides img { width: 240px; flex: none; border: 1px solid var(--line); border-radius: var(--radius); }
+
+/* Prepared papers: plain text, readable on a phone, with room to edit. */
+table button { white-space: nowrap; }
+.paper { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; margin: 0; }
+dialog textarea[name="body"] { min-height: 45vh; }

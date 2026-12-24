@@ -70,6 +70,18 @@ job would do and keeps nothing. An administrator can switch a job off or change 
 schedule. A job that fails is tried again, and then waits under **Problems**.
 Jobs that search the web cost money and stay off until allowed in the settings below.
 
+**Recipes** and **Rules** hand out tasks when something happens. All are off at first. When
+switching one on, name someone who may see such records; they get the tasks nobody else
+looks after.
+
+## Banking and tax
+
+- Give the outside accountant the Accountant role: they read the finances, confirm rates and
+  approve the monthly tax papers, and change no figures.
+- **RazorpayX** (optional): add its key ID, secret and account number under Settings, then
+  tick the feed on the account. It has not been run against the live service yet, so
+  compare the first days with a statement.
+
 ## AI agents
 
 An agent has the permissions of the person who runs it, and only the tools shown
