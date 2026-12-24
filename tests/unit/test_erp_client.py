@@ -14,6 +14,7 @@ from src.outreach import campaigns, policy
 from src.projects import service as projects
 from src.sales.documents import ISSUE_ACTION
 from src.spending import service as spending
+from src.tax import service as tax
 
 
 def client_answering(*answers):
@@ -87,5 +88,6 @@ def test_every_approvable_action_can_have_a_policy():
         spending.BILL,
         spending.BUDGET,
         spending.PURCHASE,
+        tax.PAPER,
         *(action_for(d) for d in CONTROLLED),
     }

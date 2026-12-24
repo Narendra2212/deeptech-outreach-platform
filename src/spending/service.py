@@ -16,9 +16,10 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.banking.models import BankLine, LineState
 from src.compliance.service import today
 from src.config.constants import CommitmentStatus
 from src.config.settings import Settings
@@ -55,11 +56,14 @@ from src.spending.models import (
     RecurringCost,
 )
 from src.spending.outlook import Cost, Monthly, look_ahead, month_of, months_from
+from src.tax.models import BillTax, Deduct, InvoiceReceipt
 
 BUDGET = "spending.budget"
 PURCHASE = "spending.purchase"
 BILL = "spending.bill"
 APPROVE = "spending.approve"
+#: Who the TDS kept back from a vendor is paid to.
+TAX_OFFICE = "Income-tax Department"
 
 ZERO = Decimal(0)
 CENT = Decimal("0.01")
@@ -90,6 +94,24 @@ def paid(bill: Bill) -> Decimal:
 
 def _money(currency: str, amount: Decimal) -> str:
     return f"{currency} {amount:,.2f}"
+
+
+async def kept_back(session: AsyncSession, item: Bill) -> Decimal:
+    """TDS on this bill that the tax office has not been paid yet."""
+    tax = await session.get(BillTax, item.id)
+    if tax is None or not tax.is_confirmed or tax.tds != Deduct.DEDUCT or tax.deposit_id:
+        return ZERO
+    return tax.tds_amount if item.currency == "INR" else ZERO
+
+
+async def free_line(session: AsyncSession, kind: str, record_id: int) -> None:
+    """The record is gone, so the bank line it explained is open again."""
+    await session.execute(
+        update(BankLine)
+        .where(BankLine.record_kind == kind, BankLine.record_id == record_id)
+        .values(state=LineState.OPEN, record_kind=None, record_id=None, settled_by=None,
+                settled_at=None)
+    )  # fmt: skip
 
 
 # -- what was spent on what ------------------------------------------------------
@@ -669,6 +691,16 @@ class Spending:
         if changes := apply_changes(item, values):
             await self._withdraw(BILL, "bill", item)
             self._log("bill", item, "changed", changes)
+            tax = await self.session.get(BillTax, item.id)
+            if tax and changes.keys() & {
+                "amount",
+                "tax",
+                "vendor",
+                "number",
+                "billed_on",
+                "currency",
+            }:
+                tax.is_confirmed, tax.basis = False, "The bill was changed after this was confirmed"
         return await self._saved(item)
 
     async def attach(self, item: Bill, *, filename: str, content: bytes) -> Bill:
@@ -769,6 +801,12 @@ class Spending:
         left = item.amount - paid(item)
         if amount > left:
             raise SpendingError(f"Only {_money(item.currency, left)} is still owed")
+        kept = await kept_back(self.session, item)
+        if paid_to != TAX_OFFICE and amount > left - kept:
+            raise SpendingError(
+                f"{_money(item.currency, kept)} is TDS and goes to the tax office. The vendor "
+                f"is owed {_money(item.currency, left - kept)}."
+            )
         if any(
             p.undone_at is None and p.bank_reference.casefold() == bank_reference.casefold()
             for p in item.payments
@@ -823,7 +861,9 @@ class Spending:
             self._log("bill", item, "charged_to_grant", {"grant": {"to": line.application_id}})
         return await self._saved(item)
 
-    async def undo_payment(self, item: Bill, payment_id: int, reason: str) -> Bill:
+    async def undo_payment(
+        self, item: Bill, payment_id: int, reason: str, *, with_challan: bool = False
+    ) -> Bill:
         """A payment entered by mistake. It stays visible and counts for nothing."""
         self.by.require("finance.write")
         payment = next((p for p in item.payments if p.id == payment_id), None)
@@ -833,7 +873,10 @@ class Spending:
             raise SpendingError("It is undone already")
         if item.grant_expense_id:
             raise SpendingError("This bill is charged to a grant, so its payments stand")
+        if payment.paid_to == TAX_OFFICE and not with_challan:
+            raise SpendingError("This is TDS. Undo its challan under Tax.")
         payment.undone_at, payment.undone_reason = utcnow(), reason
+        await free_line(self.session, "bill_payment", payment.id)
         item.state, item.grant_problem = BillState.APPROVED, None
         self._log("bill", item, "payment_undone", {"amount": {"from": payment.amount}}, reason)
         return await self._saved(item)
@@ -947,7 +990,7 @@ async def _once(session: AsyncSession) -> dict[str, list[Cost]]:
 
 
 async def _arrived(session: AsyncSession, currency: str, after: date) -> Decimal:
-    """Money recorded as in the bank since a date: grant instalments and investments."""
+    """Money recorded as in the bank since a date: grants, investments and customers."""
     grants = await session.scalar(
         select(func.sum(GrantMilestone.received_amount))
         .join(GrantApplication, GrantApplication.id == GrantMilestone.application_id)
@@ -960,7 +1003,14 @@ async def _arrived(session: AsyncSession, currency: str, after: date) -> Decimal
             func.date(Commitment.wired_at) > after,
         )
     )
-    return (grants or ZERO) + (invested or ZERO)
+    customers = None
+    if currency == "INR":
+        customers = await session.scalar(
+            select(func.sum(InvoiceReceipt.amount)).where(
+                InvoiceReceipt.received_on > after, InvoiceReceipt.undone_at.is_(None)
+            )
+        )
+    return (grants or ZERO) + (invested or ZERO) + (customers or ZERO)
 
 
 async def _hoped_for(session: AsyncSession, currency: str) -> list[dict[str, str]]:

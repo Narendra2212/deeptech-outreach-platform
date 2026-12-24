@@ -16,6 +16,22 @@ erDiagram
 | automation_runs | `id`, `job`, `trigger`, `is_dry`, `state`, `attempt`, `retry_of`, `requested_by`, `queued_at`, `started_at`, `finished_at`, `retry_at`, `result`, `error`, `closed_by`, `closed_note` |
 | automation_settings | `job`, `is_enabled`, `schedule`, `checked_until`, `updated_by`, `created_at`, `updated_at` |
 
+## Banking
+
+```mermaid
+erDiagram
+  bank_accounts ||--o{ bank_imports : account_id
+  bank_accounts ||--o{ bank_lines : account_id
+  bank_imports ||--o{ bank_lines : import_id
+```
+
+| Table | Columns |
+|---|---|
+| bank_accounts | `id`, `name`, `bank`, `last_digits`, `currency`, `is_active`, `is_fed`, `records_payments`, `covered_to`, `fed_at`, `version`, `created_at`, `updated_at` |
+| bank_imports | `id`, `account_id`, `source`, `added`, `known`, `first_on`, `last_on`, `problem`, `imported_by`, `imported_at` |
+| bank_lines | `id`, `account_id`, `import_id`, `on`, `amount`, `balance`, `description`, `reference`, `fingerprint`, `state`, `record_kind`, `record_id`, `meaning`, `note`, `settled_by`, `settled_at` |
+| bank_rules | `id`, `contains`, `direction`, `meaning`, `note`, `is_active`, `created_by`, `created_at`, `updated_at` |
+
 ## Company documents
 
 ```mermaid
@@ -366,6 +382,31 @@ erDiagram
 | spending_budget_lines | `id`, `budget_id`, `category`, `amount` |
 | spending_budgets | `id`, `name`, `project_id`, `state`, `currency`, `starts_on`, `ends_on`, `note`, `confidential`, `proposal`, `proposal_reason`, `created_by`, `version`, `created_at`, `updated_at` |
 | spending_payments | `id`, `bill_id`, `amount`, `paid_on`, `paid_to`, `bank_reference`, `recorded_by`, `recorded_at`, `undone_at`, `undone_reason` |
+
+## Tax
+
+```mermaid
+erDiagram
+  spending_bills ||--o{ tax_bill_details : bill_id
+  tax_deposits |o--o{ tax_bill_details : deposit_id
+  tax_rates |o--o{ tax_bill_details : tds_rate_id
+  tax_invoices ||--o{ tax_invoice_receipts : invoice_id
+  customer_orders |o--o{ tax_invoices : order_id
+  spending_bills |o--o{ tax_portal_entries : bill_id
+  compliance_obligations |o--o{ tax_profile : gst_obligation_id
+  compliance_obligations |o--o{ tax_profile : tds_obligation_id
+```
+
+| Table | Columns |
+|---|---|
+| tax_bill_details | `bill_id`, `is_confirmed`, `basis`, `supply`, `vendor_gstin`, `place`, `hsn_sac`, `taxable`, `cgst`, `sgst`, `igst`, `cess`, `credit`, `credit_reason`, `tds`, `tds_reason`, `tds_rate_id`, `tds_percent`, `tds_base`, `tds_amount`, `tds_on`, `deposit_id`, `updated_by`, `version`, `created_at`, `updated_at` |
+| tax_deposits | `id`, `period`, `paid_on`, `tax`, `extra`, `challan`, `bsr_code`, `bank_reference`, `recorded_by`, `recorded_at`, `undone_at`, `undone_reason` |
+| tax_invoice_receipts | `id`, `invoice_id`, `amount`, `withheld`, `received_on`, `bank_reference`, `recorded_by`, `undone_at`, `undone_reason` |
+| tax_invoices | `id`, `number`, `issued_on`, `due_on`, `customer`, `customer_gstin`, `order_id`, `place`, `hsn_sac`, `taxable`, `cgst`, `sgst`, `igst`, `cess`, `state`, `cancel_reason`, `recorded_by`, `created_at`, `updated_at` |
+| tax_papers | `id`, `kind`, `period`, `state`, `content`, `prepared_by`, `prepared_at`, `closed_by`, `closed_at`, `version`, `created_at`, `updated_at` |
+| tax_portal_entries | `id`, `period`, `kind`, `gstin`, `vendor`, `number`, `number_key`, `dated`, `value`, `taxable`, `cgst`, `sgst`, `igst`, `cess`, `place`, `reverse_charge`, `credit_available`, `state`, `bill_id`, `note` |
+| tax_profile | `id`, `legal_name`, `gstin`, `gst_from`, `tan`, `gst_obligation_id`, `tds_obligation_id`, `updated_by`, `version`, `created_at`, `updated_at` |
+| tax_rates | `id`, `kind`, `code`, `description`, `percent`, `single_limit`, `yearly_limit`, `starts_on`, `ends_on`, `source_url`, `added_by`, `confirmed_by`, `confirmed_at`, `created_at`, `updated_at` |
 
 ## Weekly report
 

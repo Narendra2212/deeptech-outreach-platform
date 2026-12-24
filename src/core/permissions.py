@@ -20,6 +20,7 @@ MODULES = (
     "marketing",
     "finance",
     "spending",
+    "tax",
     "procurement",
     "inventory",
     "manufacturing",
@@ -56,6 +57,7 @@ ROLES: dict[str, frozenset[str]] = {
     "administrator": frozenset(_all("settings", "admin") | _r(*MODULES)),
     "finance": frozenset(
         _all("finance", "spending")
+        | {"tax.read", "tax.write"}
         | _rw("documents", "compliance", "reports")
         | _r("procurement", "inventory", "sales", "projects", "agents")
     ),
@@ -93,7 +95,11 @@ ROLES: dict[str, frozenset[str]] = {
         | _rw("reports")
     ),
     "advisor": frozenset(_r("fundraising", "sales", "finance", "projects")),
-    "accountant": frozenset(_r("finance", "spending", "documents", "procurement", "inventory")),
+    # Checks rates and closes the monthly tax papers. Changes no figures.
+    "accountant": frozenset(
+        _r("finance", "spending", "documents", "procurement", "inventory")
+        | {"tax.read", "tax.approve"}
+    ),
     "compliance": frozenset(_rw("compliance", "documents", "reports")),
     # An outside accountant, company secretary, lawyer or consultant. Sees only
     # the obligations they are named as reviewer of.
@@ -157,6 +163,11 @@ _RULES: list[tuple[str, str, str]] = [
     (r".*", r"/api/spending/bills/[^/]+/payments(/.*)?", "finance.write"),
     (r"GET", r"/api/spending(/.*)?", "spending.read"),
     (r".*", r"/api/spending(/.*)?", "spending.write"),
+    (r"GET", r"/api/banking(/.*)?", "finance.read"),
+    (r".*", r"/api/banking(/.*)?", "finance.write"),
+    (r"POST", r"/api/tax/(rates/[^/]+/confirm|papers/[^/]+/reopen)", "tax.approve"),
+    (r"GET", r"/api/tax(/.*)?", "tax.read"),
+    (r".*", r"/api/tax(/.*)?", "tax.write"),
     (r"PUT", r"/api/projects/milestones/[^/]+/investor-note", "projects.approve"),
     (r"GET", r"/api/projects(/.*)?", "projects.read"),
     (r".*", r"/api/projects(/.*)?", "projects.write"),

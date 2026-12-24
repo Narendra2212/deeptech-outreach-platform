@@ -20,6 +20,7 @@ from src.dashboard.backend.routers import (
     agent_registry as agent_registry_router,
     agents as agents_router,
     automations as automations_router,
+    banking as banking_router,
     campaigns as campaigns_router,
     company as company_router,
     compliance as compliance_router,
@@ -39,6 +40,7 @@ from src.dashboard.backend.routers import (
     settings as settings_router,
     skills as skills_router,
     spending as spending_router,
+    tax as tax_router,
 )
 from src.database.connection import AsyncSessionLocal, engine, get_db
 from src.database.migrate import upgrade_database
@@ -105,6 +107,8 @@ app.include_router(meetings_router.router)
 app.include_router(marketing_router.router)
 app.include_router(projects_router.router)
 app.include_router(spending_router.router)
+app.include_router(banking_router.router)
+app.include_router(tax_router.router)
 app.include_router(documents_router.router)
 app.include_router(automations_router.router)
 app.include_router(core_router.router)

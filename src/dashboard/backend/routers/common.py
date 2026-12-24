@@ -15,6 +15,9 @@ from sqlalchemy.orm.exc import StaleDataError
 from src.ai_engine.agents.base import AgentRefusalError
 from src.ai_engine.agents.providers import ModelCallError, ModelNotConfiguredError
 from src.automation.errors import AutomationError
+from src.banking.feeds import FeedError
+from src.banking.service import BankError
+from src.banking.statements import StatementError
 from src.company.profile import ProfileError
 from src.compliance.service import MAX_FILE, ComplianceError
 from src.core.approvals import ApprovalError
@@ -33,6 +36,7 @@ from src.reports.service import ReportError
 from src.sales.enums import Confidence
 from src.sales.errors import SalesError
 from src.spending.service import SpendingError
+from src.tax.rules import TaxError
 from src.utils.site import SiteError
 
 #: Rules that said no. Their own words are shown to the user.
@@ -46,6 +50,10 @@ REFUSALS = (
     DocumentError,
     ProjectError,
     SpendingError,
+    BankError,
+    FeedError,
+    StatementError,
+    TaxError,
     ApprovalError,
     OutreachGuardError,
     InvestorError,

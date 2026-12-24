@@ -3,6 +3,7 @@
 import { api, clearApiKey, setApiKey, setSignedInAs, setToken } from './api.js';
 import { ask, html, show } from './ui.js';
 import { renderAdmin } from './views/admin.js';
+import { renderBanking } from './views/banking.js';
 import { renderCampaigns } from './views/campaigns.js';
 import { renderCompany } from './views/company.js';
 import { renderCompliance } from './views/compliance.js';
@@ -23,6 +24,7 @@ import { renderProjects } from './views/projects.js';
 import { renderSkills } from './views/skills.js';
 import { renderSpending } from './views/spending.js';
 import { renderSettings } from './views/settings.js';
+import { renderTax } from './views/tax.js';
 import { renderWeekly } from './views/weekly.js';
 
 const views = {
@@ -41,6 +43,8 @@ const views = {
   marketing: renderMarketing,
   projects: renderProjects,
   spending: renderSpending,
+  banking: renderBanking,
+  tax: renderTax,
   documents: renderDocuments,
   meetings: renderMeetings,
   agents: renderAgents,

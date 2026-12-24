@@ -37,7 +37,7 @@ class Job:
     key: str
     title: str
     what: str
-    #: Which side it belongs to: fundraising, sales, or settings for both.
+    #: Which side it belongs to: fundraising, sales, marketing, finance, or settings for all.
     area: str
     schedule: str
     run: Work
@@ -311,6 +311,32 @@ async def follow_ups(ctx: Context) -> dict[str, Any]:
     return await raise_follow_ups(ctx.session, ctx.settings)
 
 
+async def bank_lines(ctx: Context) -> dict[str, Any]:
+    from src.banking.feeds import FeedNotConfiguredError, configured
+    from src.banking.service import run
+
+    try:
+        feed = configured(ctx.settings)
+    except FeedNotConfiguredError:
+        # Statements read in by hand are still matched.
+        feed = None
+    return await run(ctx.session, ctx.settings, feed)
+
+
+async def rehearse_bank(ctx: Context) -> dict[str, Any]:
+    """What waits, without asking the bank."""
+    from src.banking.service import waiting
+
+    count, amount = await waiting(ctx.session)
+    return {"open_lines": count, "amount": str(amount)}
+
+
+async def tax_papers(ctx: Context) -> dict[str, Any]:
+    from src.tax.service import daily
+
+    return await daily(ctx.session, ctx.settings)
+
+
 async def weekly_report(ctx: Context) -> dict[str, Any]:
     from src.outreach.people import SYSTEM
     from src.reports.service import ReportError, prepare_if_due
@@ -409,6 +435,21 @@ _ALL = (
         "Starts the next topic of each content plan that is due, and writes drafts still missing.",
         "marketing", "0 2 * * *", prepare_content, rehearse_content,
         "Makes drafts only. An approver decides on each text and a person publishes it.",
+    ),
+    Job(
+        "read-bank", "Read and match bank lines",
+        "Reads new transactions where a bank feed is connected, ties lines to payments and "
+        "receipts, applies the rules and keeps the cash balance current.",
+        "finance", "35 */2 * * *", bank_lines, rehearse_bank,
+        "Reads only. It pays nothing, and money received is recorded only by a person.",
+    ),
+    Job(
+        "tax-papers", "Prepare the tax papers",
+        "Fills in tax details from the portal's statement and earlier bills as suggestions, "
+        "works out last month's GST and TDS papers again, and closes the approved ones.",
+        "finance", "40 6 * * *", tax_papers,
+        approval="A person confirms each bill, and the accountant approves each paper. "
+        "Nothing is filed or paid.",
     ),
     Job(
         "weekly-report", "Prepare the weekly report",

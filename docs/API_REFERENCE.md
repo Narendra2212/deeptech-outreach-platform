@@ -61,6 +61,23 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | PATCH | `/api/automations/{key}` | signed in | Switch it on or off, or change when it runs. |
 | POST | `/api/automations/{key}/run` | signed in | Run it now, or rehearse it. The result appears in the history. |
 
+## banking
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/api/banking/accounts` | finance.read | List Accounts |
+| POST | `/api/banking/accounts` | finance.write | Add an account by its last four digits. No password or full number is kept. |
+| PATCH | `/api/banking/accounts/{account_id}` | finance.write | Change Account |
+| GET | `/api/banking/accounts/{account_id}/statements` | finance.read | List Statements |
+| POST | `/api/banking/accounts/{account_id}/statements` | finance.write | Read a CSV or Excel statement. Without ``keep`` it only shows what would be added. |
+| GET | `/api/banking/lines` | finance.read | Statement lines, newest first. Open ones come with what they could be. |
+| POST | `/api/banking/lines/{line_id}/explain` | finance.write | Explain Line |
+| POST | `/api/banking/lines/{line_id}/match` | finance.write | Say which record a line is. Money not recorded yet is recorded with it. |
+| POST | `/api/banking/lines/{line_id}/reopen` | finance.write | Reopen Line |
+| GET | `/api/banking/rules` | finance.read | List Rules |
+| POST | `/api/banking/rules` | finance.write | Explain every line with these words the same way, from now on. |
+| PATCH | `/api/banking/rules/{rule_id}` | finance.write | Switch Rule |
+
 ## campaigns
 
 | Method | Path | Permission | Purpose |
@@ -586,3 +603,38 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | POST | `/api/tasks` | signed in | Add Task |
 | GET | `/api/tasks/next` | signed in | Everything waiting for the caller: approvals, tasks, meetings, drafts, problems. |
 | PATCH | `/api/tasks/{task_id}` | signed in | Change Task |
+
+## tax
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/api/tax` | tax.read | Registrations, what waits for somebody, and the choices the forms offer. |
+| GET | `/api/tax/bills` | tax.read | List Bills |
+| GET | `/api/tax/bills/{bill_id}` | tax.read | Get Bill |
+| PUT | `/api/tax/bills/{bill_id}` | tax.write | Confirm what a bill says about GST, and what was decided about TDS. |
+| GET | `/api/tax/deposits` | tax.read | List Deposits |
+| POST | `/api/tax/deposits` | tax.write | Record a challan a person paid. It settles the TDS of the bills it covers. |
+| POST | `/api/tax/deposits/{deposit_id}/undo` | tax.write | Undo Deposit |
+| GET | `/api/tax/invoices` | tax.read | List Invoices |
+| POST | `/api/tax/invoices` | tax.write | Copy an invoice issued in the accounts. This does not issue one. |
+| POST | `/api/tax/invoices/{invoice_id}/cancel` | tax.write | Cancel Invoice |
+| POST | `/api/tax/invoices/{invoice_id}/receipts` | tax.write | Record money that reached the bank. |
+| POST | `/api/tax/invoices/{invoice_id}/receipts/{receipt_id}/undo` | tax.write | Undo Receipt |
+| GET | `/api/tax/papers` | tax.read | List Papers |
+| POST | `/api/tax/papers` | tax.write | Work out a month, or work it out again. A final paper stays as it is. |
+| GET | `/api/tax/papers/{paper_id}` | tax.read | Get Paper |
+| POST | `/api/tax/papers/{paper_id}/close` | tax.write | Close Paper |
+| GET | `/api/tax/papers/{paper_id}/export` | tax.read | Export Paper |
+| POST | `/api/tax/papers/{paper_id}/reopen` | tax.approve | Reopen Paper |
+| POST | `/api/tax/papers/{paper_id}/request-approval` | tax.write | Request Close |
+| GET | `/api/tax/portal` | tax.read | List Portal |
+| POST | `/api/tax/portal` | tax.write | Read the GSTR-2B JSON a person downloaded, and compare it with the bills. |
+| POST | `/api/tax/portal/{entry_id}/reopen` | tax.write | Unsettle Entry |
+| POST | `/api/tax/portal/{entry_id}/settle` | tax.write | Settle Entry |
+| PUT | `/api/tax/profile` | tax.write | Set Profile |
+| GET | `/api/tax/rates` | tax.read | List Rates |
+| POST | `/api/tax/rates` | tax.write | Add a rate with its official source. It is used once a second person confirms it. |
+| DELETE | `/api/tax/rates/{rate_id}` | tax.write | Delete Rate |
+| POST | `/api/tax/rates/{rate_id}/confirm` | tax.approve | Confirm Rate |
+| POST | `/api/tax/rates/{rate_id}/end` | tax.write | End Rate |
+| GET | `/api/tax/tds-export` | tax.read | The quarter's deductions, for the accountant's own return software. |

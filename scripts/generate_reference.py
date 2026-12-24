@@ -32,6 +32,8 @@ AREAS = {
     "Spending": (
         "spending_", "purchases", "purchase_lines", "recurring_costs", "cash_balances",
     ),
+    "Banking": ("bank_",),
+    "Tax": ("tax_",),
     "Company documents": ("company_document",),
     "Weekly report": ("weekly_report",),
     "Directory": ("crm_",),

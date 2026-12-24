@@ -257,7 +257,7 @@ async function renderBill(host, id) {
       ['Amount', cash(b.amount)], ['Of which tax', b.tax && cash(b.tax)], ['Still owed', cash(b.owed)], ['Date', b.billed_on], ['Pay by', b.due_on],
       ['Purchase', b.purchase && html`<a href="#/spending/purchases/${String(b.purchase.id)}">${b.purchase.name}</a>`], ['Monthly cost', b.monthly_cost?.name], ...chargedTo(b.charged_to),
       ['On the grant', b.grant_expense_id && 'Charged to it'], ['Note', b.note], ['Recorded by', b.recorded_by], ['Void because', b.void_reason],
-    ])}${said(b.approval)}${asked ? html`<p class="muted">Waiting for someone who may approve spending.</p>` : ''}
+    ])}${can('tax.read') && b.state !== 'void' ? html`<p><a href="#/tax/bills/${String(b.id)}">GST and TDS of this bill</a></p>` : ''}${said(b.approval)}${asked ? html`<p class="muted">Waiting for someone who may approve spending.</p>` : ''}
     ${b.grant_problem ? html`<div class="banner warn"><strong>Paid, but not on the grant.</strong> ${b.grant_problem}</div>` : ''}`, html`<div class="inline-actions">
       ${writer && b.state === 'recorded' ? html`${button('edit', 'Edit')}${approved || asked ? '' : button('approval', 'Make it payable', {}, 'small primary')}` : ''}
       ${payer && approved ? button('pay', 'I paid it', {}, 'small primary') : ''}${writer && b.grant_problem ? button('charge', 'Try the grant again') : ''}
@@ -278,7 +278,7 @@ async function renderBill(host, id) {
     },
     pay: () => ask('Record a payment', [
       { name: 'amount', label: 'Amount paid', required: true, value: b.owed }, { name: 'paid_on', label: 'Paid on', type: 'date', required: true, value: today() },
-      { name: 'bank_reference', label: 'Bank reference', required: true }, { name: 'paid_to', label: 'Paid to, if not the vendor', hint: 'Such as the tax office for tax held back, or a colleague who paid it.' },
+      { name: 'bank_reference', label: 'Bank reference', required: true }, { name: 'paid_to', label: 'Paid to, if not the vendor', hint: 'Such as a colleague who paid it. TDS is recorded with its challan, under GST and TDS.' },
     ], (v) => send('post', '/payments', v)),
     charge: () => send('post', '/charge-to-grant'),
     void: () => ask('Void this bill', reasonField, (v) => send('post', '/void', v), 'Void it'),
