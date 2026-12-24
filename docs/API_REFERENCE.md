@@ -6,16 +6,38 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 
 `signed in` means any account; those routes filter or check inside. The ERP routes also check a permission for each document type and report.
 
+## access
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/api/access/grants` | signed in | List Grants |
+| POST | `/api/access/grants` | signed in | Give Access |
+| POST | `/api/access/grants/{grant_id}/answer` | signed in | Answer Request |
+| POST | `/api/access/grants/{grant_id}/end` | signed in | End Access |
+| GET | `/api/access/matrix` | signed in | Show Matrix |
+| GET | `/api/access/mine` | signed in | What the caller can open, and what they could ask for. |
+| POST | `/api/access/people/{user_id}/hand-over` | signed in | Move somebody's open tasks, before or after they leave. |
+| POST | `/api/access/requests` | signed in | Ask For Access |
+
 ## admin
 
 | Method | Path | Permission | Purpose |
 |---|---|---|---|
 | GET | `/api/admin/audit` | admin.read | Audit Log |
+| POST | `/api/admin/invitations` | admin.write | Invite |
+| DELETE | `/api/admin/invitations/{invitation_id}` | admin.write | Take Back |
+| GET | `/api/admin/joining` | admin.read | Open invitations and people asking for an account. |
 | GET | `/api/admin/policies` | admin.read | List Policies |
 | PUT | `/api/admin/policies` | admin.write | Set the policy for an action at a threshold. |
+| GET | `/api/admin/security` | admin.read | The sign-in rules, how well accounts are protected, and recent sign-ins. |
+| PUT | `/api/admin/security` | admin.write | Set Security |
+| POST | `/api/admin/sign-ups/{sign_up_id}/answer` | admin.write | Answer Sign Up |
 | GET | `/api/admin/users` | admin.read | List Users |
 | POST | `/api/admin/users` | admin.write | Create User |
 | PATCH | `/api/admin/users/{user_id}` | admin.write | Change User |
+| POST | `/api/admin/users/{user_id}/clear-second-step` | admin.write | Clear Second Step |
+| POST | `/api/admin/users/{user_id}/reset-link` | admin.write | For somebody who cannot receive the mail. Works once, for one hour. |
+| POST | `/api/admin/users/{user_id}/sign-out` | admin.write | Sign Out User |
 
 ## agents
 
@@ -45,10 +67,26 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 
 | Method | Path | Permission | Purpose |
 |---|---|---|---|
-| POST | `/api/auth/login` | public | Login |
+| GET | `/api/auth/account` | signed in | Sign-in settings, where the caller is signed in, and what they were given. |
+| PATCH | `/api/auth/account` | signed in | Change Account |
+| POST | `/api/auth/confirm` | signed in | Confirm Address |
+| POST | `/api/auth/forgot` | signed in | Forgot |
+| POST | `/api/auth/invitation` | signed in | Show Invitation |
+| POST | `/api/auth/join` | signed in | Join |
+| POST | `/api/auth/login` | signed in | Login |
+| POST | `/api/auth/login/code` | signed in | The second step: a code from the app, or one recovery code. |
 | POST | `/api/auth/logout` | signed in | Logout |
 | GET | `/api/auth/me` | signed in | Me |
+| GET | `/api/auth/options` | signed in | What the sign-in page can offer. |
 | POST | `/api/auth/password` | signed in | Change Password |
+| POST | `/api/auth/reset` | signed in | Reset |
+| POST | `/api/auth/second-step` | signed in | Begin Second Step |
+| POST | `/api/auth/second-step/codes` | signed in | New Codes |
+| POST | `/api/auth/second-step/confirm` | signed in | Switches it on. The recovery codes are shown this once. |
+| POST | `/api/auth/second-step/remove` | signed in | Drop Second Step |
+| DELETE | `/api/auth/sessions` | signed in | End Other Sessions |
+| DELETE | `/api/auth/sessions/{session_id}` | signed in | End Session |
+| POST | `/api/auth/sign-up` | signed in | Sign Up |
 
 ## automations
 
@@ -422,9 +460,13 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | PATCH | `/api/projects/{project_id}` | projects.write | Change Project |
 | GET | `/api/projects/{project_id}/forecast` | projects.read | When the plan can still be ready, from its own dates. Changes nothing. |
 | POST | `/api/projects/{project_id}/forecast` | projects.write | Take the forecast's dates over into the plan. |
+| PUT | `/api/projects/{project_id}/members` | projects.write | Set Members |
 | POST | `/api/projects/{project_id}/milestones` | projects.write | Add Milestone |
 | POST | `/api/projects/{project_id}/plan` | projects.write | Fill an empty project with a ready-made plan. |
 | POST | `/api/projects/{project_id}/state` | projects.write | Move Project |
+| GET | `/api/projects/{project_id}/timeline` | projects.read | Milestones and their tasks on one time line, with what decides the end. |
+| GET | `/api/projects/{project_id}/work-plan` | projects.read | When each open task can be done, from hours, order and days away. Changes nothing. |
+| POST | `/api/projects/{project_id}/work-plan` | projects.write | Write the proposed dates to the tasks. |
 
 ## public
 
@@ -616,8 +658,33 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 |---|---|---|---|
 | GET | `/api/tasks` | signed in | List Tasks |
 | POST | `/api/tasks` | signed in | Add Task |
+| POST | `/api/tasks/assign` | signed in | Give several tasks to a person, a team, or whoever fits best. |
+| GET | `/api/tasks/away` | signed in | Who is not there and when. Colleagues need to know it to plan. |
+| POST | `/api/tasks/away` | signed in | Add Away |
+| DELETE | `/api/tasks/away/{away_id}` | signed in | Drop Away |
+| GET | `/api/tasks/choices` | signed in | What a task can be given to and belong to, for the forms. |
 | GET | `/api/tasks/next` | signed in | Everything waiting for the caller: approvals, tasks, meetings, drafts, problems. |
+| GET | `/api/tasks/repeats` | signed in | List Repeats |
+| POST | `/api/tasks/repeats` | signed in | Add Repeat |
+| DELETE | `/api/tasks/repeats/{repeat_id}` | signed in | Drop Repeat |
+| PATCH | `/api/tasks/repeats/{repeat_id}` | signed in | Switch Repeat |
+| GET | `/api/tasks/workload` | signed in | How full people are. A lead sees the team, who runs projects or the company sees all. |
+| GET | `/api/tasks/{task_id}` | signed in | Get Task |
 | PATCH | `/api/tasks/{task_id}` | signed in | Change Task |
+| POST | `/api/tasks/{task_id}/checks` | signed in | Add Check |
+| DELETE | `/api/tasks/{task_id}/checks/{check_id}` | signed in | Drop Check |
+| PUT | `/api/tasks/{task_id}/checks/{check_id}` | signed in | Tick |
+| POST | `/api/tasks/{task_id}/comments` | signed in | Add Comment |
+| POST | `/api/tasks/{task_id}/files` | signed in | The request body is the file itself. |
+| DELETE | `/api/tasks/{task_id}/files/{file_id}` | signed in | Drop File |
+| GET | `/api/tasks/{task_id}/files/{file_id}` | signed in | Get File |
+| DELETE | `/api/tasks/{task_id}/follow` | signed in | Unfollow Task |
+| PUT | `/api/tasks/{task_id}/follow` | signed in | Follow Task |
+| PUT | `/api/tasks/{task_id}/people` | signed in | Set People |
+| GET | `/api/tasks/{task_id}/suggestions` | signed in | Who could take it, best first, with the reason. Changes nothing. |
+| POST | `/api/tasks/{task_id}/time` | signed in | Log Time |
+| DELETE | `/api/tasks/{task_id}/time/{time_id}` | signed in | Drop Time |
+| PUT | `/api/tasks/{task_id}/waits-for` | signed in | Set Waits |
 
 ## tax
 
@@ -653,6 +720,16 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | POST | `/api/tax/rates/{rate_id}/confirm` | tax.approve | Confirm Rate |
 | POST | `/api/tax/rates/{rate_id}/end` | tax.write | End Rate |
 | GET | `/api/tax/tds-export` | tax.read | The quarter's deductions, for the accountant's own return software. |
+
+## teams
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/api/teams` | signed in | Everyone signed in may see who works with whom. |
+| POST | `/api/teams` | signed in | Add Team |
+| PATCH | `/api/teams/{team_id}` | signed in | Change Team |
+| DELETE | `/api/teams/{team_id}/members/{user_id}` | signed in | Drop Member |
+| PUT | `/api/teams/{team_id}/members/{user_id}` | signed in | Add Member |
 
 ## workflows
 

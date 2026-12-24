@@ -122,10 +122,10 @@ SIGNED_IN = "*"
 #: First match wins, so specific rules come before general ones.
 _RULES: list[tuple[str, str, str]] = [
     # (method pattern, path pattern, permission)
-    (r".*", r"/api/auth/(me|logout|password)", SIGNED_IN),
+    (r".*", r"/api/auth/.*", SIGNED_IN),
     (
         r".*",
-        r"/api/(tasks|notifications|meetings|approvals|search|overview|people)(/.*)?",
+        r"/api/(tasks|notifications|meetings|approvals|search|overview|people|teams|access)(/.*)?",
         SIGNED_IN,
     ),
     (r"GET", r"/api/settings/readiness", SIGNED_IN),

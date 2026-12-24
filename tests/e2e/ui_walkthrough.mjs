@@ -5,6 +5,7 @@
  * SHOTS=<folder> also saves screenshots. WITH_ERP=1 needs ERPNext configured.
  */
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { createRequire } from 'node:module';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -81,12 +82,21 @@ function pdf(text) {
   out += `xref\n0 6\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}`;
   return Buffer.from(`${out}trailer << /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
 }
+/** What an authenticator app shows. */
+function code(secret, later = 0) {
+  const bits = [...secret].map((c) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('');
+  const key = Buffer.from(bits.match(/.{8}/g).map((b) => Number.parseInt(b, 2)));
+  const step = Buffer.alloc(8);
+  step.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + later));
+  const mac = createHmac('sha1', key).update(step).digest();
+  return String((mac.readUInt32BE(mac[19] & 15) & 0x7fffffff) % 1_000_000).padStart(6, '0');
+}
 const person = (name, role) => ({ full_name: name, email: `${name.toLowerCase()}@example.com`, role, password: PASSWORD });
 
 try {
   // The shared key makes the first founder; everyone else signs in.
   const founder = await open();
-  await founder.click('#gate summary');
+  await founder.waitForSelector('#gate details[open]');
   await founder.fill('#gate-key', UI_KEY);
   await press(founder, 'Sign in');
   await founder.waitForSelector('#shell:not([hidden])');
@@ -452,7 +462,7 @@ try {
   await press(founder, 'Add milestone');
   await founder.locator('dialog[open] input[name=waits_for]').check();
   await fill(founder, { title: 'First painted wall', done_when: 'Paints ten square metres', due_on: day(45) });
-  await founder.getByRole('link', { name: `First flight ${tag}` }).click();
+  await founder.getByRole('link', { name: `First flight ${tag}` }).first().click();
   await settled(founder);
   const flight = founder.url().split('#/')[1];
 
@@ -718,10 +728,121 @@ try {
   await press(founder, 'Move the dates');
   await founder.getByText('Where the plan is heading').waitFor({ state: 'detached' });
 
+  // Somebody is invited, joins with a password of their own, and protects the account.
+  await go(founder, 'admin/teams');
+  await press(founder, 'New team');
+  await fill(founder, { name: `Workshop ${tag}`, purpose: 'Builds and paints' });
+  await go(founder, 'admin/people');
+  await press(founder, 'Invite someone');
+  await founder.locator('dialog[open] input[value=engineering]').check();
+  await founder.locator('dialog[open] input[name=teams]').first().check();
+  await founder.locator('dialog[open] [name=full_name]').fill('Maker');
+  await founder.locator('dialog[open] [name=email]').fill('maker@example.com');
+  await founder.locator('dialog[open] [type=submit]').click();
+  const invitation = await founder.locator('dialog[open] [name=link]').inputValue();
+  await founder.locator('dialog[open] [name=link]').locator('xpath=ancestor::form').locator('[type=submit]').click();
+  const maker = await open();
+  await maker.goto(invitation);
+  await maker.reload();
+  await maker.waitForSelector('#gate-form:not([hidden])');
+  assert.ok(!maker.url().includes('join'), 'the secret must leave the address');
+  await maker.goto(invitation);
+  await maker.locator('#step-password').fill(PASSWORD);
+  await maker.locator('#step-again').fill('something else');
+  await press(maker, 'Open my account');
+  await maker.getByText('The two passwords differ').waitFor();
+  await maker.locator('#step-again').fill(PASSWORD);
+  await shot(maker, 'join');
+  await press(maker, 'Open my account');
+  await maker.getByText('Your account is ready').waitFor();
+  await press(maker, 'Back to sign in');
+  await signIn(maker, 'maker@example.com');
+  await go(maker, 'account');
+  await press(maker, 'Set up the second step');
+  await maker.locator('dialog[open] [name=password]').fill(PASSWORD);
+  await press(maker, 'Next');
+  await maker.locator('.qr').waitFor();
+  const secret = (await maker.locator('dialog[open] code').textContent()).replaceAll(' ', '');
+  await shot(maker, 'second_step');
+  await maker.locator('dialog[open] [name=code]').fill(code(secret));
+  await press(maker, 'Switch on');
+  await Promise.all([maker.waitForEvent('load'), press(maker, 'I have kept them')]);
+  await maker.waitForSelector('#shell:not([hidden])');
+  await settled(maker);
+  await shot(maker, 'account');
+  await press(maker, 'Sign out');
+  await maker.fill('#gate-email', 'maker@example.com');
+  await maker.fill('#gate-password', PASSWORD);
+  await press(maker, 'Sign in');
+  await maker.locator('#step-code').fill(code(secret, 1));
+  await press(maker, 'Continue');
+  await maker.waitForSelector('#shell:not([hidden])');
+  await settled(maker);
+
+  // They ask for more, and the founder gives it for a while.
+  await go(maker, 'account');
+  await press(maker, 'Ask for more access');
+  await fill(maker, { permission: 'tax.read', reason: 'I check part numbers on bills' });
+  await go(founder, 'admin/access');
+  await press(founder, 'Give it');
+  await fill(founder, { ends_on: day(30) });
+  await shot(founder, 'access');
+  await maker.reload();
+  await settled(maker);
+  assert.equal(await maker.locator('#tabs a[data-view=tax]:visible').count(), 1);
+
+  // Work is given out by skill and room, done in order, and planned.
+  await press(maker, 'Edit');
+  await fill(maker, { skills: 'painting' });
+  await go(founder, prototype);
+  await press(founder, 'Choose people');
+  await founder.locator('dialog[open] label', { hasText: 'Maker' }).locator('input').check();
+  await fill(founder, {});
+  for (const [title, extra] of [[`Buy nozzles ${tag}`, {}], [`Paint the wall ${tag}`, { labels: 'painting', checks: 'Mask the edges' }]]) {
+    await press(founder, 'New task');
+    await founder.locator('dialog[open] [name=choose_for_me]').check();
+    await fill(founder, { title, estimate_hours: '12', ...extra });
+  }
+  await founder.locator('.timeline').scrollIntoViewIfNeeded();
+  await shot(founder, 'timeline');
+  await go(maker, 'tasks');
+  await maker.getByRole('link', { name: `Paint the wall ${tag}` }).click();
+  await settled(maker);
+  const wall = maker.url().split('#/')[1];
+  await press(maker, 'Set what comes first');
+  await maker.locator('dialog[open] label', { hasText: 'Buy nozzles' }).locator('input').check();
+  await fill(maker, {});
+  await press(maker, 'Start');
+  await maker.locator('#toast', { hasText: 'It waits for: Buy nozzles' }).waitFor();
+  await press(maker, 'Write');
+  await fill(maker, { text: `The nozzles are late ${hostile}` });
+  assert.equal(await maker.locator('#view img').count(), 0, 'text must never become markup');
+  await maker.locator('#view [data-check]').check();
+  await maker.locator('#view .done-line').waitFor();
+  await shot(maker, 'task');
+  await go(maker, `tasks/${wall.split('/')[1]}`);
+  await go(founder, `${prototype}/work`);
+  await shot(founder, 'work_plan');
+  await press(founder, 'Take these dates over');
+  await founder.locator('#toast', { hasText: 'new dates' }).waitFor();
+  await go(founder, `tasks/project/${prototype.split('/')[1]}`);
+  await shot(founder, 'board');
+  await founder.locator('.card', { hasText: 'Buy nozzles' }).dragTo(founder.locator('[data-column=in_progress]'));
+  await founder.locator('[data-column=in_progress] .card', { hasText: 'Buy nozzles' }).waitFor();
+  await go(founder, 'tasks/calendar');
+  await shot(founder, 'calendar');
+  await go(founder, 'tasks/repeats');
+  await press(founder, 'New repeating task');
+  await fill(founder, { title: `Tidy the workshop ${tag}`, checks: 'Bins\nFloor' });
+  await go(founder, 'tasks/workload');
+  await press(founder, 'Enter days');
+  await fill(founder, { starts_on: day(3), ends_on: day(4) });
+  await shot(founder, 'workload');
+
   // Everything else opens without an error.
   for (const view of ['overview', 'inbox', 'weekly', 'compliance/calendar', 'erp', 'finance', 'fundraising', 'fundraising/investors', 'fundraising/messages',
     'fundraising/data_room', 'campaigns', 'grants', 'grants/applications', 'agents', 'skills', 'settings',
-    'admin/approvals', 'admin/audit', 'sales/leads', 'sales/accounts', 'sales/opportunities', 'sales/orders',
+    'account', 'team', 'tasks', 'tasks/board', 'admin/people', 'admin/joining', 'admin/teams', 'admin/access', 'admin/security', 'admin/approvals', 'admin/audit', 'sales/leads', 'sales/accounts', 'sales/opportunities', 'sales/orders',
     'agents/runs', 'agents/to_review', 'agents/finance_skills', 'directory', 'directory/investors', 'directory/investor_people',
     'directory/contacts', 'directory/companies/duplicates', 'automations/history', 'automations/recipes', 'automations/rules', 'automations/answered', 'papers',
     'banking', 'banking/accounts', 'banking/rules', 'tax', 'tax/bills', 'tax/portal', 'tax/invoices', 'tax/tds', 'tax/rates', 'tax/setup', 'automations/problems', 'company', 'meetings', 'marketing', 'marketing/calendar',
@@ -738,7 +859,7 @@ try {
   assert.match(founder.url(), /sales\//);
 
   await founder.setViewportSize({ width: 390, height: 800 });
-  for (const view of [weekly, prototype, money, purchase, 'spending/cash', paper, 'banking', 'tax', 'automations/recipes', 'papers', 'campaigns', 'fundraising/investors', 'sales/leads']) await go(founder, view);
+  for (const view of [weekly, prototype, money, purchase, 'spending/cash', paper, 'banking', 'tax', 'automations/recipes', 'papers', 'campaigns', 'fundraising/investors', 'sales/leads', wall, `${prototype}/work`, 'tasks', 'tasks/board', 'tasks/calendar', 'tasks/workload', 'team', 'account', 'admin/people', 'admin/access']) await go(founder, view);
   await shot(founder, 'phone');
   const overflow = await founder.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert.ok(overflow <= 0, `the page is ${overflow}px wider than a phone`);

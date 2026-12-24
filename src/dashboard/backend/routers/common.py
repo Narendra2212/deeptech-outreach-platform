@@ -22,7 +22,9 @@ from src.company.profile import ProfileError
 from src.compliance.service import MAX_FILE, ComplianceError
 from src.core.approvals import ApprovalError
 from src.core.audit import json_safe
+from src.core.identity import IdentityError
 from src.core.models import ApprovalRequest, User
+from src.core.work import WorkError
 from src.crm.directory import DirectoryError
 from src.database.models import SendLedger
 from src.documents.service import DocumentError
@@ -60,6 +62,8 @@ REFUSALS = (
     TaxError,
     WorkflowError,
     ApprovalError,
+    IdentityError,
+    WorkError,
     OutreachGuardError,
     InvestorError,
     InvalidTransitionError,

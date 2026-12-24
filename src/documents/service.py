@@ -22,7 +22,6 @@ from src.core.audit import apply_changes, record
 from src.core.enums import WorkState
 from src.core.identity import Principal
 from src.core.models import ApprovalRequest, AuditEvent, User
-from src.core.permissions import permissions_for
 from src.core.work import follow, notify_permission
 from src.database.types import utcnow
 from src.documents.models import (
@@ -129,7 +128,7 @@ class Documents:
         user = await self.session.get(User, user_id)
         if user is None or not user.is_active:
             raise DocumentError("Choose someone with an active account")
-        if "documents.read" not in permissions_for(user.role_names):
+        if "documents.read" not in user.permissions:
             raise DocumentError(f"{user.full_name}'s role does not include company documents")
         return user
 

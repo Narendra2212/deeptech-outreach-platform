@@ -5,12 +5,12 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import or_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.automation.models import AutomationRun, RunState
 from src.config.constants import DispatchStatus, MeetingStatus, MessageState
-from src.core.enums import ApprovalState
+from src.core.enums import ApprovalState, WorkState
 from src.core.identity import Principal
 from src.core.models import ApprovalRequest, WorkItem
 from src.core.work import CLOSED, visible_tasks
@@ -30,6 +30,8 @@ PAGES = {
     "investor_meeting": "meetings",
     "content_output": "marketing/outputs",
     "milestone": "projects/milestones",
+    "project": "projects",
+    "task": "tasks",
     "budget": "spending/budgets",
     "purchase": "spending/purchases",
     "bill": "spending/bills",
@@ -111,14 +113,22 @@ async def next_actions(
         visible_tasks(by)
         .where(
             WorkItem.state.not_in(CLOSED),
-            or_(WorkItem.assignee_id == by.user_id, WorkItem.assignee_id.is_(None)),
+            or_(
+                WorkItem.assignee_id == by.user_id,
+                WorkItem.assignee_id.is_(None),
+                and_(WorkItem.reviewer_id == by.user_id, WorkItem.state == WorkState.REVIEW),
+            ),
             or_(WorkItem.due_at.is_(None), WorkItem.due_at <= until),
         )
         .order_by(WorkItem.due_at.asc().nulls_last(), WorkItem.id)
         .limit(200)
     ):
-        add("task", task.title, "Yours" if task.assignee_id else "Nobody has taken this",
-            page_of(task.subject_type, task.subject_id), task.due_at)  # fmt: skip
+        why = "Yours" if task.assignee_id else "Nobody has taken this"
+        if task.reviewer_id == by.user_id and task.state == WorkState.REVIEW:
+            why = "Please check this"
+        link = page_of(task.subject_type, task.subject_id)
+        add("task", task.title, why,
+            f"#/tasks/{task.id}" if link == "#/inbox" else link, task.due_at)  # fmt: skip
 
     if areas:
         meetings = select(InvestorMeeting).where(

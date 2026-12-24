@@ -25,7 +25,6 @@ from src.core.audit import apply_changes, record
 from src.core.enums import WorkPriority, WorkState
 from src.core.identity import Principal
 from src.core.models import User, WorkItem
-from src.core.permissions import permissions_for
 from src.core.work import CLOSED, create_task, notify, notify_permission, update_task
 from src.database.types import utcnow
 
@@ -177,7 +176,7 @@ class Register:
             user = await self.session.get(User, values[field])
             if user is None or not user.is_active:
                 raise ComplianceError("That person has no active account")
-            if permission not in permissions_for(user.role_names):
+            if permission not in user.permissions:
                 raise ComplianceError(f"{user.full_name}'s role cannot {words} compliance items")
         if values.get("needs_review") is False and not self.by.can("compliance.approve"):
             raise ComplianceError("Only someone who can review may switch off the review")

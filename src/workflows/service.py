@@ -13,8 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.compliance.service import end_of, today
 from src.core.audit import apply_changes, json_safe, record
 from src.core.identity import Principal
-from src.core.models import AuditEvent, User
-from src.core.permissions import permissions_for
+from src.core.models import AuditEvent, Team, User
 from src.core.work import create_task, notify_permission
 from src.database.types import utcnow
 from src.workflows.catalogue import RECIPES, TRIGGERS, Fact, Trigger
@@ -116,6 +115,8 @@ class Workflows:
         if taken and (item is None or taken != item.id):
             raise WorkflowError("There is already a rule with this name")
         needs = TRIGGERS[values["trigger"]].needs
+        if values.get("team_id") and await self.session.get(Team, values["team_id"]) is None:
+            raise WorkflowError("Choose a team that exists")
         if values["person_id"] and not await allowed(self.session, values["person_id"], needs):
             raise WorkflowError(f"That person may not see such records ({needs})")
 
@@ -146,7 +147,7 @@ class Workflows:
 
     async def change(self, item: WorkflowRule, values: dict[str, Any]) -> WorkflowRule:
         self._in_charge()
-        names = ("name", "trigger", "days", "conditions", "steps", "person_id", "tell")
+        names = ("name", "trigger", "days", "conditions", "steps", "person_id", "team_id", "tell")
         await self._check({n: getattr(item, n) for n in names} | values, item)
         changes = apply_changes(item, values)
         if changes:
@@ -181,7 +182,7 @@ class Workflows:
 
 async def allowed(session: AsyncSession, user_id: int, needs: str) -> bool:
     user = await session.get(User, user_id)
-    return bool(user and user.is_active and needs in permissions_for(user.role_names))
+    return bool(user and user.is_active and needs in user.permissions)
 
 
 # -- carrying them out -----------------------------------------------------------
@@ -213,7 +214,8 @@ async def _answer(
     person = await _receiver(session, rule, trigger, item)
     kinds = {t.model: t.event[1] for t in TRIGGERS.values() if t.event}
     made = 0
-    if person:
+    takes = person or rule.team_id
+    if takes:
         for n, step in enumerate(rule.steps, start=1):
             await create_task(
                 session,
@@ -222,6 +224,7 @@ async def _answer(
                 description=f"From the rule “{rule.name}”. See {link}",
                 kind="workflow",
                 assignee_id=person,
+                team_id=None if person else rule.team_id,
                 due_at=end_of(today() + timedelta(days=step["after_days"])),
                 acceptance_criteria=step["done_when"],
                 subject_type=kinds.get(trigger.model),
@@ -230,9 +233,9 @@ async def _answer(
             )
             made += 1
     told = 0
-    if rule.tell or (rule.steps and not person):
+    if rule.tell or (rule.steps and not takes):
         # With nobody to give the work to, those who may do it hear about it.
-        says = "" if person or not rule.steps else ". Nobody looks after it, so no task was made"
+        says = "" if takes or not rule.steps else ". Nobody looks after it, so no task was made"
         told = await notify_permission(
             session, trigger.needs, kind="workflow", message=f"{rule.name}: {title}{says}"[:1000],
             link=link, dedupe_key=f"rule:{rule.id}:{key}"[:200],

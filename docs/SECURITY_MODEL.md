@@ -17,6 +17,11 @@ in [API_REFERENCE.md](API_REFERENCE.md). `approve` never follows from `write`.
 | professional | Reviews the compliance items that name them, and sees no others |
 | advisor | Reads fundraising, sales, finance and projects |
 
+Teams and grants add permissions to these, for a person or a team, with a reason and
+an end date (`src/core/access.py`). They end by themselves, and count only while the
+team is open. Tasks have their own rule per record: the people on it, their team and
+its lead, the project's people; a private task only the people on it.
+
 There is no customer or vendor role. They need isolation per record, which does
 not exist yet.
 
@@ -25,7 +30,14 @@ not exist yet.
 | Risk | Control |
 |---|---|
 | Stolen password table | Salted `scrypt`; session tokens stored only as hashes |
-| Password guessing | Accounts lock for a time after repeated failures |
+| Password guessing | An account locks for 15 minutes after 5 failures; an address is held back after 30 in 15 minutes. Common and personal passwords are refused |
+| Stolen password | Optional second step with an authenticator app, which can be made a duty. A code works once; five wrong ones end the attempt. The secret is encrypted, recovery codes are hashed |
+| Stolen session | It ends after a set time and when unused. People see and end their own. A new password ends all of them |
+| Links in mail | One use, stored as a hash, removed from the address bar, and built only from `PUBLIC_BASE_URL`. A new password takes one hour at most |
+| Finding out who has an account | Sign-in, sign-up and reset give the same answer either way |
+| Strangers signing up | An account needs a confirmed address and an administrator's yes |
+| Flooding | Sign-up, reset and links are limited by address and by email, and account mail by day |
+| Old access | Grants and accounts can have an end date; unused access is pointed out each month |
 | Someone leaves | Suspending an account ends its sessions |
 | Giving oneself power | A person can only grant permissions they hold |
 | Approving one's own request | Refused unless a founder's rule allows it for that action |
@@ -52,6 +64,8 @@ approved records, and a missing model key raises an error rather than producing 
 
 ## Gaps
 
-Uploaded files are not scanned for viruses. No second factor, single sign-on, request rate limit across the API, or outside
-penetration test. The master encryption key has no rotation path. ERPNext logins
+Uploaded files are not scanned for viruses. No single sign-on, no request limit beyond the sign-in pages, or outside
+penetration test. The master encryption key has no rotation path.
+The second step works by code, which a convincing fake page could still ask for; passkeys are not built. Until HTTPS is on, passwords and
+codes travel unprotected. ERPNext logins
 bypass platform approvals (see the status file).

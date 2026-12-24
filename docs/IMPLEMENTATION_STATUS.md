@@ -75,8 +75,10 @@ to 5 were not in the text received, so nothing here was checked against them.
 | 8 | Purchase order, receipt, bill, payment, each approved | External | Operations | `test_erpnext_live` | RFQ and quote comparison exist in ERPNext but are not connected or tested |
 | 9 | Items, stock, projected quantity, shortages | External | `src/erp/handoff.py` | `test_erpnext_live` | Serial numbers, calibration and assets not configured |
 | 10 | Customer project created from an order | External | `src/erp/handoff.py` | `test_erpnext_live` | |
-| 10 | Tasks with evidence, deadlines, reminders | New | `src/core/work.py`, Inbox | `test_platform_core` | No Gantt or Kanban in the platform |
-| 10 | Prototype projects: milestones, order, cost, accepted proof, links to grants and investor updates | New | `src/projects`, Prototype projects | `test_projects`, `test_schedule`, UI walkthrough | A list with dates, no Gantt chart. Ready plans, and a forecast of the finish and what decides it. Dates move only when a person agrees |
+| 10 | Tasks with evidence, deadlines, reminders | New | `src/core/work.py`, Inbox | `test_platform_core` | |
+| 10 | Task planner: assignment to people and teams, by skill and room, list, board, calendar, workload, repeats, parts, order, checklist, files, hours, comments, checking | New | `src/tasks`, Task planner | `test_tasks`, UI walkthrough | Assignment is by rules, not a language model. Hours are estimates people type in. No phone app |
+| 10 | Time line and work plan from hours, order and days away | New | `src/tasks/timeline.py`, `planner.py` | `test_tasks`, `test_task_dates`, UI walkthrough | It proposes; a person takes the dates over. Weekends are free; public holidays must be entered as days away |
+| 10 | Projects of any kind: people, milestones, order, cost, accepted proof, links to grants and investor updates | New | `src/projects`, Projects | `test_projects`, `test_schedule`, UI walkthrough | Ready plans, and a forecast of the finish and what decides it. Dates move only when a person agrees |
 | 11 | Engineering change requests, revisions, test records | Not started | | | ERPNext refuses edits to a submitted BOM |
 | 12 | BOM, work order, material consumption | External | Operations | `test_erpnext_live` | Quality inspection is approvable but was not tested |
 | 13 | Customer support, warranty, service | Not started | | | |
@@ -97,7 +99,9 @@ to 5 were not in the text received, so nothing here was checked against them.
 | 20 | Notices: budget nearly used, short runway, missing monthly bill, grant that may suit, waiting decisions, meetings without outcome, morning brief | New | `src/crm/watch.py` | `test_ahead_of_time` | Inside the application only |
 | 20 | Reading bills, document dates and meeting notes to fill in forms | New | `src/utils/reading.py` | `test_reading`, `test_ahead_of_time`, UI walkthrough | Plain patterns on text PDFs. Scans are not read. Never tried on the company's own bills |
 | 21 | Overview, next actions, approvals, search, role-based menus | New | `src/dashboard/frontend` | UI walkthrough, `test_ui_serving` | The calendar covers compliance dates only |
-| 22–24 | Accounts, roles, sessions, audit, startup migrations | New | `src/core` | `test_platform_core` | No second factor or single sign-on |
+| 22–24 | Accounts, roles, sessions, audit, startup migrations | New | `src/core` | `test_platform_core` | No single sign-on |
+| 22 | Invitations, sign-up with confirmed email and an administrator's yes, password reset, second step, own sessions, sign-in rules and notes | New | `src/core/accounts.py`, My account, Admin | `test_accounts`, UI walkthrough | Mail needs Gmail and `PUBLIC_BASE_URL`; without them an administrator hands over links. **No real mail was sent.** No passkeys |
+| 22 | Teams, access by person or team with end date, requests, matrix, hand-over, reminders | New | `src/core/access.py`, Teams, Admin | `test_access`, UI walkthrough | No custom roles; reviews remind and never remove |
 | 24 | Customer and vendor portals | Not started | | | No portal role exists, so nobody outside has access |
 | 27 | Reports from the ledger | External | Operations | `test_erpnext_live` | |
 | 28 | Account import: preview, duplicates, undo | New | `/api/sales/imports` | `test_sales` | Accounts only. Financial CSV import exists on the command line |
@@ -106,8 +110,8 @@ to 5 were not in the text received, so nothing here was checked against them.
 
 | Check | Result |
 |---|---|
-| Unit tests | 803 passed |
-| Integration tests, PostgreSQL, acceptance A to E included | 329 passed |
+| Unit tests | 817 passed |
+| Integration tests, PostgreSQL, acceptance A to E included | 367 passed |
 | ERPNext 16.64.0, running instance | 8 passed; not repeated since Marketing and later modules were added |
 | Interface walkthrough in Chromium | passed |
 | Migrations: empty, adopted, concurrent, reversed | passed |
@@ -146,7 +150,7 @@ of this version, load, and use by actual staff.
    engineering software and are not planned here.
 4. RFQ and quotation comparison, quality inspection, serial numbers (§8, 9, 12).
 5. After-sales, HR (§13, 15).
-6. Second factor, then customer and vendor portals (§24).
+6. Customer and vendor portals (§24).
 
 ## Decisions only the company can make
 

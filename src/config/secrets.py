@@ -232,6 +232,19 @@ def _derive_fernet(raw_key: str):
         return Fernet(base64.urlsafe_b64encode(digest))
 
 
+def can_seal() -> bool:
+    return bool(os.environ.get("SECRET_ENCRYPTION_KEY"))
+
+
+def seal(value: str) -> str:
+    """Encrypt something that is kept outside the credential store."""
+    return _derive_fernet(os.environ["SECRET_ENCRYPTION_KEY"]).encrypt(value.encode()).decode()
+
+
+def unseal(value: str) -> str:
+    return _derive_fernet(os.environ["SECRET_ENCRYPTION_KEY"]).decrypt(value.encode()).decode()
+
+
 def _utcnow() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 

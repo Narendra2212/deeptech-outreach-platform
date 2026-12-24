@@ -355,6 +355,42 @@ async def brief(ctx: Context) -> dict[str, Any]:
     return await morning_brief(ctx.session, ctx.settings)
 
 
+async def share_out(ctx: Context) -> dict[str, Any]:
+    from src.tasks.assign import share_out as run
+    from src.tasks.service import run_repeats
+
+    repeats = await run_repeats(ctx.session)
+    return repeats | await run(ctx.session)
+
+
+async def stuck_work(ctx: Context) -> dict[str, Any]:
+    from src.tasks.assign import escalate
+
+    return await escalate(ctx.session)
+
+
+async def look_over_access(ctx: Context) -> dict[str, Any]:
+    from src.core.access import protect, review
+    from src.core.accounts import tidy
+
+    told = (await review(ctx.session))["told"] + (await protect(ctx.session))["told"]
+    return {"told": told, "forgotten": await tidy(ctx.session)}
+
+
+async def brief_mail(ctx: Context) -> dict[str, Any]:
+    from src.crm.watch import mail_briefs
+
+    return await mail_briefs(ctx.session, ctx.settings)
+
+
+async def rehearse_brief_mail(ctx: Context) -> dict[str, Any]:
+    """Who asked for it. Sends nothing."""
+    from src.core.models import User
+
+    query = select(func.count()).select_from(User).where(User.is_active, User.wants_mail)
+    return {"asked_for_it": await ctx.session.scalar(query)}
+
+
 async def prepare_papers(ctx: Context) -> dict[str, Any]:
     from src.prepared.service import prepare
 
@@ -478,6 +514,34 @@ _ALL = (
         "morning-brief", "Morning brief",
         "One line for each person: tasks due and late, decisions waiting and today's meetings.",
         "settings", "35 7 * * *", brief,
+    ),
+    Job(
+        "share-out-tasks", "Share out tasks",
+        "Makes repeating tasks when their day comes, brings work nobody has to the team that "
+        "takes it, and gives it to the member who fits and has room where the team allows that.",
+        "settings", "2-59/5 * * * *", share_out,
+        approval="It gives out only what nobody has. A person's own choice is never changed.",
+    ),
+    Job(
+        "stuck-work", "Notice stuck work",
+        "Tells team leads and the people who asked about tasks that are blocked, late, wait "
+        "for review or were taken by nobody.",
+        "settings", "50 8 * * 1-6", stuck_work,
+    ),
+    Job(
+        "look-over-access", "Look over access",
+        "Reminds people of access that ends or is no longer used, and of the second sign-in "
+        "step. Forgets old sign-in notes and spent links.",
+        "settings", "25 5 * * *", look_over_access,
+        approval="It takes nothing away. An administrator decides.",
+    ),
+    Job(
+        "brief-mail", "Mail the morning brief",
+        "Sends the morning brief to colleagues who asked for it by email.",
+        "settings", "45 7 * * *", brief_mail, rehearse_brief_mail,
+        "Goes only to colleagues with a confirmed address who switched it on themselves.",
+        # An unclear outcome is not tried again: better one brief missing than two.
+        retries=0,
     ),
     Job(
         "prepare-papers", "Write the monthly papers",

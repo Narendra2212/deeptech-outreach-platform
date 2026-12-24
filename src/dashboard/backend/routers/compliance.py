@@ -30,7 +30,6 @@ from src.compliance.service import (
 )
 from src.core.audit import record
 from src.core.models import User
-from src.core.permissions import permissions_for
 from src.dashboard.backend.deps import Caller, Session
 from src.dashboard.backend.routers.common import (
     In,
@@ -195,7 +194,7 @@ async def list_responsible(session: Session, caller: Caller):
     result: dict[str, list] = {"owners": [], "reviewers": []}
     if caller.can("compliance.write"):
         for user in users:
-            granted = permissions_for(user.role_names)
+            granted = user.permissions
             entry = {"id": user.id, "full_name": user.full_name}
             if "compliance.write" in granted:
                 result["owners"].append(entry)

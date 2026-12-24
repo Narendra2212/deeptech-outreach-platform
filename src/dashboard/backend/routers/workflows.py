@@ -47,6 +47,7 @@ class RuleIn(In):
     steps: Annotated[list[StepIn], Field(max_length=20)] = []
     to_owner: bool = True
     person_id: int | None = None
+    team_id: int | None = None
     tell: bool = False
 
 
@@ -139,7 +140,9 @@ async def use_recipe(key: str, payload: UseIn, session: Session, caller: Caller)
 async def change_rule(rule_id: int, payload: RulePatch, session: Session, caller: Caller):
     async with refusals():
         service = Workflows(session, caller)
-        values = sent(payload, *(n for n in RulePatch.model_fields if n != "person_id"))
+        values = sent(
+            payload, *(n for n in RulePatch.model_fields if n not in ("person_id", "team_id"))
+        )
         item = await service.change(await service.rule(rule_id), values)
         await session.commit()
     return rule_out(item)

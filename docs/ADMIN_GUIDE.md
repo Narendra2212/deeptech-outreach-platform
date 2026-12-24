@@ -10,6 +10,38 @@
    approves their own request.
 4. Set `ALLOW_SHARED_API_KEY=false` and restart.
 
+## Letting people in
+
+- **Invite someone** (Admin › People) sends a link for choosing a password. If Gmail or
+  `PUBLIC_BASE_URL` is not set up, the link is shown to you once, to hand over yourself.
+  Prefer this to *Add person*, where you would know their first password.
+- **People may ask for an account** themselves only when mail is connected. They confirm
+  their address, then wait under Admin › Joining until you choose their roles. You can
+  switch this off, or allow only addresses at your own domain, under Admin › Security.
+- Set a **last day of access** for interns, contractors and advisers. It ends by itself.
+- **Help sign in** makes a link for a new password, takes off a lost second step, or signs
+  someone out everywhere. Check first that it is really them who asks.
+
+An account's email address cannot be changed. Make a new account instead.
+
+## Teams and access
+
+Roles give the basis. Teams and single grants add to it; nothing takes away from a role.
+
+- Admin › **Teams**: members, a lead, what kind of work the team takes, and whether the
+  platform gives that work to the member who fits and has room.
+- Admin › **Access**: who can view, work on and approve what, requests waiting, and extra
+  access in force. Give it to a person or a whole team, with a reason and an end date.
+- You can only give what you hold yourself. There are no custom roles: use a team.
+- Each month, access that is no longer used is pointed out. Nothing is removed for you.
+
+## Sign-in rules
+
+Admin › Security: who must use a second step (nobody, everyone who approves, or everyone),
+how long a sign-in lasts, and recent attempts. It starts with *nobody*, so that no one is
+locked out. **Set it to everyone who approves** once those people have an authenticator app.
+Keep two founders, so that one can help the other after a lost phone.
+
 ## Approval rules
 
 Admin › Approvals. A rule names an action, an amount it applies from, and how
@@ -148,8 +180,9 @@ under Finance, or the report leaves runway out. It is in the currency of those m
 
 ## Someone leaves
 
-Admin › People › **Suspend**. Their sessions end at once. Reassign their tasks
-under Tasks and follow-ups. Their compliance items show *no owner* until you reassign them. Suspend their ERPNext login separately.
+Admin › People › **Suspend**. Their sessions end at once. **Hand over
+tasks** gives their open work to someone else or back to everyone. Private tasks are not
+moved, only counted. Their compliance items show *no owner* until you reassign them. Suspend their ERPNext login separately.
 
 ## Settings
 

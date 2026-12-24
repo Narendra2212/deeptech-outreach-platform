@@ -31,6 +31,18 @@ MONEY = Numeric(20, 2)
 MOST_MILESTONES = 100
 
 
+class ProjectKind(StrEnum):
+    PROTOTYPE = "prototype"
+    GRANT = "grant"
+    PILOT = "pilot"
+    FUNDRAISING = "fundraising"
+    SALES = "sales"
+    MARKETING = "marketing"
+    EVENT = "event"
+    COMPANY = "company"
+    OTHER = "other"
+
+
 class ProjectState(StrEnum):
     ACTIVE = "active"
     PAUSED = "paused"
@@ -53,6 +65,16 @@ class Project(Base, Stamped):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(300), nullable=False, unique=True)
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    kind: Mapped[ProjectKind] = mapped_column(
+        str_enum(ProjectKind),
+        nullable=False,
+        default=ProjectKind.PROTOTYPE,
+        server_default=ProjectKind.PROTOTYPE.value,
+    )
+    #: Its tasks go to this team when nobody is named.
+    team_id: Mapped[int | None] = mapped_column(
+        ForeignKey("teams.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     state: Mapped[ProjectState] = mapped_column(
         str_enum(ProjectState), nullable=False, default=ProjectState.ACTIVE, index=True
     )
@@ -74,6 +96,19 @@ class Project(Base, Stamped):
     )
 
     __mapper_args__ = {"version_id_col": version}
+
+
+class ProjectMember(Base):
+    """Sees the project's tasks and can be given some, whatever their role."""
+
+    __tablename__ = "project_members"
+
+    project_id: Mapped[int] = mapped_column(
+        ForeignKey("prototype_projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
 
 
 class Milestone(Base, Stamped):

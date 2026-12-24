@@ -344,3 +344,60 @@ dialog textarea { min-height: 80px; font-family: inherit; font-size: 15px; }
 table button { white-space: nowrap; }
 .paper { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; margin: 0; }
 dialog textarea[name="body"] { min-height: 45vh; }
+
+/* -- accounts, teams and tasks -------------------------------------------- */
+
+.gate-links { display: flex; justify-content: space-between; flex-wrap: wrap; margin: 14px 0 0; }
+.gate-links .link { padding: 0; }
+.gate-card button.primary { margin-top: 14px; }
+#who { color: var(--muted); text-decoration: none; }
+#who:hover { color: var(--accent); }
+.qr { display: block; width: 210px; margin: 0 auto 8px; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.filters select, .filters input { width: auto; max-width: 210px; padding: 5px 8px; font-size: 14px; }
+
+.board { display: grid; grid-template-columns: repeat(5, minmax(200px, 1fr)); gap: 10px; overflow-x: auto; padding-bottom: 8px; }
+.board section { background: #eef0f3; border-radius: var(--radius); padding: 10px; min-height: 160px; }
+.board section.over { outline: 2px dashed var(--accent); }
+.board h2 { font-size: 14px; margin: 0 0 8px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 9px; margin-bottom: 8px; font-size: 14px; overflow-wrap: anywhere; }
+.card[draggable="true"] { cursor: grab; }
+.card select { padding: 2px 4px; font-size: 12px; width: auto; max-width: 100%; margin-top: 6px; }
+.card .muted { font-size: 12px; }
+
+.month { display: grid; grid-template-columns: repeat(7, minmax(96px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); overflow-x: auto; }
+.month > div { background: var(--panel); min-height: 84px; padding: 5px; font-size: 12px; overflow-wrap: anywhere; }
+.month > .name { min-height: 0; color: var(--muted); font-weight: 600; }
+.month > .other { background: var(--bg); }
+.month > .now { box-shadow: inset 0 0 0 2px var(--accent); }
+.month a { display: block; color: inherit; margin-top: 3px; }
+.month a.late { color: var(--bad); }
+
+.load { height: 8px; width: 160px; max-width: 100%; background: var(--line); border-radius: 4px; overflow: hidden; }
+.load i { display: block; height: 100%; background: var(--accent); }
+.load.over i { background: var(--bad); }
+
+.timeline { overflow-x: auto; }
+.timeline .rows { min-width: 720px; position: relative; }
+.timeline .line { display: grid; grid-template-columns: 240px 1fr; align-items: center; min-height: 28px; font-size: 13px; }
+.timeline .line > :first-child { padding-right: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.timeline .line.step > :first-child { font-weight: 600; }
+.timeline .line.task > :first-child { padding-left: 16px; }
+.timeline .track { position: relative; height: 20px; border-left: 1px solid var(--line); }
+.timeline .bar { position: absolute; top: 5px; height: 10px; min-width: 6px; border-radius: 4px; background: var(--accent); }
+.timeline .task .bar { top: 7px; height: 6px; }
+.timeline .bar.done { background: var(--ok); }
+.timeline .bar.late { background: var(--bad); }
+.timeline .ghost { position: absolute; top: 3px; height: 14px; width: 0; border-left: 2px dashed var(--warn); }
+.timeline .now { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--muted); }
+.timeline .mark { position: absolute; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+.legend i { display: inline-block; width: 14px; height: 8px; border-radius: 3px; margin-right: 5px; }
+.legend .plan { background: var(--accent); } .legend .done { background: var(--ok); } .legend .late { background: var(--bad); }
+.legend .may { height: 12px; width: 0; border-left: 2px dashed var(--warn); border-radius: 0; }
+
+.done-line { text-decoration: line-through; color: var(--muted); }
+.crowd { font-size: 13px; }
+.crowd td, .crowd th { padding: 6px; }
+.board h2::first-letter { text-transform: uppercase; }
+.legend i.today { width: 0; height: 12px; border-radius: 0; background: none; border-left: 1px solid var(--muted); }

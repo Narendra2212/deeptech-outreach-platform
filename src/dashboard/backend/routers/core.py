@@ -1,98 +1,29 @@
 """Sign-in, user administration, approvals, tasks and notifications."""
 
-from datetime import UTC, datetime
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, Request
-from pydantic import BaseModel, Field, field_validator
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select, update
 
 from src.core.approvals import KNOWN_ACTIONS, ApprovalError, ApprovalService
 from src.core.audit import apply_changes, record
-from src.core.enums import ApprovalState, WorkPriority, WorkState
-from src.core.identity import IdentityError, IdentityService, Principal, principal_for
+from src.core.enums import ApprovalState
+from src.core.identity import IdentityError, IdentityService, Principal
 from src.core.models import (
     ApprovalPolicy,
     ApprovalRequest,
     AuditEvent,
     Notification,
     User,
-    WorkItem,
 )
 from src.core.permissions import ALL_PERMISSIONS, ROLES
-from src.core.work import CLOSED, WorkError, create_task, update_task, visible_tasks
-from src.crm.actions import next_actions
 from src.dashboard.backend.deps import Caller, Session
 from src.database.types import utcnow
 
 router = APIRouter(prefix="/api", tags=["platform"])
-
-
-# -- sign-in -----------------------------------------------------------------
-
-
-class LoginIn(BaseModel):
-    email: str = Field(max_length=320)
-    password: str = Field(max_length=1000)
-
-
-class PasswordIn(BaseModel):
-    current: str = Field(max_length=1000)
-    new: str = Field(max_length=1000)
-
-
-def _me(principal: Principal, user: User | None) -> dict[str, Any]:
-    return {
-        "name": principal.name,
-        "full_name": user.full_name if user else None,
-        "user_id": principal.user_id,
-        "verified": principal.verified,
-        "roles": user.role_names if user else [],
-        "permissions": sorted(principal.permissions),
-    }
-
-
-@router.post("/auth/login")
-async def login(payload: LoginIn, session: Session):
-    result = await IdentityService(session).sign_in(payload.email, payload.password)
-    # Committed either way: a failed attempt has to be counted.
-    await session.commit()
-    if result is None:
-        raise HTTPException(
-            status_code=401,
-            detail="Sign-in failed. After five wrong passwords an account locks for 15 minutes.",
-        )
-    token, user = result
-    return {"token": token, "user": _me(principal_for(user), user)}
-
-
-@router.post("/auth/logout", status_code=204)
-async def logout(request: Request, session: Session, caller: Caller) -> None:
-    _, _, token = request.headers.get("Authorization", "").partition(" ")
-    if token:
-        await IdentityService(session).sign_out(token)
-        await session.commit()
-
-
-@router.get("/auth/me")
-async def me(session: Session, caller: Caller):
-    user = await session.get(User, caller.user_id) if caller.user_id else None
-    return _me(caller, user)
-
-
-@router.post("/auth/password", status_code=204)
-async def change_password(payload: PasswordIn, session: Session, caller: Caller) -> None:
-    if caller.user_id is None:
-        raise HTTPException(status_code=409, detail="The shared key has no password")
-    user = await session.get(User, caller.user_id)
-    try:
-        await IdentityService(session).change_password(
-            user, current=payload.current, new=payload.new, by=caller
-        )
-    except IdentityError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    await session.commit()
 
 
 # -- administration ----------------------------------------------------------
@@ -108,6 +39,11 @@ class UserIn(BaseModel):
 class UserPatch(BaseModel):
     roles: list[str] | None = Field(default=None, min_length=1)
     is_active: bool | None = None
+    full_name: str | None = Field(default=None, min_length=1, max_length=200)
+    job_title: str | None = Field(default=None, max_length=200)
+    weekly_hours: int | None = Field(default=None, ge=0, le=80)
+    skills: list[str] | None = Field(default=None, max_length=30)
+    access_ends_on: date | None = None
 
 
 class PolicyIn(BaseModel):
@@ -125,6 +61,13 @@ def _user(user: User) -> dict[str, Any]:
         "is_active": user.is_active,
         "roles": user.role_names,
         "last_login_at": user.last_login_at,
+        "email_verified": user.email_verified_at is not None,
+        "second_step": user.totp_confirmed_at is not None,
+        "access_ends_on": user.access_ends_on,
+        "job_title": user.job_title,
+        "weekly_hours": user.weekly_hours,
+        "skills": user.skills,
+        "teams": sorted(m.team.name for m in user.memberships),
     }
 
 
@@ -164,6 +107,11 @@ async def change_user(user_id: int, payload: UserPatch, session: Session, caller
             await service.set_roles(user, payload.roles, by=caller)
         if payload.is_active is not None:
             await service.set_active(user, payload.is_active, by=caller)
+        await service.describe(
+            user,
+            payload.model_dump(exclude_unset=True, exclude={"roles", "is_active"}),
+            by=caller,
+        )
     except IdentityError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     await session.commit()
@@ -339,112 +287,6 @@ async def decide(request_id: int, payload: DecisionIn, session: Session, caller:
     return approval_out(request, caller)
 
 
-# -- tasks -------------------------------------------------------------------
-
-
-class TaskIn(BaseModel):
-    title: str = Field(min_length=1, max_length=500)
-    description: str | None = None
-    priority: WorkPriority = WorkPriority.MEDIUM
-    assignee_id: int | None = None
-    due_at: datetime | None = None
-    acceptance_criteria: str | None = None
-    subject_type: str | None = Field(default=None, max_length=80)
-    subject_id: str | None = Field(default=None, max_length=140)
-
-    @field_validator("due_at")
-    @classmethod
-    def _naive_utc(cls, value: datetime | None) -> datetime | None:
-        """Columns hold naive UTC; convert anything that arrives with an offset."""
-        if value is not None and value.tzinfo is not None:
-            return value.astimezone(UTC).replace(tzinfo=None)
-        return value
-
-
-class TaskPatch(TaskIn):
-    title: str | None = Field(default=None, min_length=1, max_length=500)
-    priority: WorkPriority | None = None
-    state: WorkState | None = None
-    completion_evidence: str | None = None
-
-
-def task_out(item: WorkItem) -> dict[str, Any]:
-    return {
-        "id": item.id,
-        "title": item.title,
-        "description": item.description,
-        "kind": item.kind,
-        "state": item.state,
-        "priority": item.priority,
-        "assignee_id": item.assignee_id,
-        "due_at": item.due_at,
-        "is_overdue": bool(item.due_at and item.due_at < utcnow() and item.state not in CLOSED),
-        "subject_type": item.subject_type,
-        "subject_id": item.subject_id,
-        "acceptance_criteria": item.acceptance_criteria,
-        "completion_evidence": item.completion_evidence,
-        "created_by": item.created_by,
-    }
-
-
-@router.get("/tasks/next")
-async def my_next_actions(session: Session, caller: Caller, days: int = Query(14, ge=1, le=90)):
-    """Everything waiting for the caller: approvals, tasks, meetings, drafts, problems."""
-    items = await next_actions(session, caller, days=days)
-    return {"total": len(items), "late": sum(a["late"] for a in items), "items": items}
-
-
-@router.get("/tasks")
-async def list_tasks(
-    session: Session,
-    caller: Caller,
-    mine: bool = False,
-    include_closed: bool = False,
-    limit: int = Query(100, ge=1, le=500),
-    offset: int = Query(0, ge=0),
-):
-    query = visible_tasks(caller)
-    if mine:
-        query = query.where(WorkItem.assignee_id == caller.user_id)
-    if not include_closed:
-        query = query.where(WorkItem.state.not_in(CLOSED))
-    total = await session.scalar(select(func.count()).select_from(query.subquery()))
-    items = await session.scalars(
-        query.order_by(WorkItem.due_at.asc().nulls_last(), WorkItem.id).limit(limit).offset(offset)
-    )
-    return {"total": total, "items": [task_out(i) for i in items]}
-
-
-async def _check_assignee(session, values: dict[str, Any]) -> None:
-    assignee = values.get("assignee_id")
-    if assignee is not None and await session.get(User, assignee) is None:
-        raise HTTPException(status_code=422, detail=f"No user {assignee}")
-
-
-@router.post("/tasks", status_code=201)
-async def add_task(payload: TaskIn, session: Session, caller: Caller):
-    values = payload.model_dump()
-    await _check_assignee(session, values)
-    item = await create_task(session, by=caller, **values)
-    await session.commit()
-    return task_out(item)
-
-
-@router.patch("/tasks/{task_id}")
-async def change_task(task_id: int, payload: TaskPatch, session: Session, caller: Caller):
-    item = await session.scalar(visible_tasks(caller).where(WorkItem.id == task_id))
-    if item is None:
-        raise HTTPException(status_code=404, detail=f"No task {task_id}")
-    values = payload.model_dump(exclude_unset=True)
-    await _check_assignee(session, values)
-    try:
-        await update_task(session, item, values, by=caller)
-    except WorkError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    await session.commit()
-    return task_out(item)
-
-
 # -- notifications -----------------------------------------------------------
 
 
@@ -479,4 +321,4 @@ async def mark_read(session: Session, caller: Caller) -> None:
     await session.commit()
 
 
-__all__ = ["approval_out", "router", "task_out"]
+__all__ = ["approval_out", "router"]

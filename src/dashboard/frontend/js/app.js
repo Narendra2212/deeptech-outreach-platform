@@ -1,7 +1,9 @@
 /* Application shell: gate, routing and shared chrome. */
 
-import { api, clearApiKey, setApiKey, setSignedInAs, setToken } from './api.js';
-import { ask, html, show } from './ui.js';
+import { api, clearApiKey, setSignedInAs } from './api.js';
+import { openLink, openSignIn, startGate } from './gate.js';
+import { html, show } from './ui.js';
+import { renderAccount } from './views/account.js';
 import { renderAdmin } from './views/admin.js';
 import { renderBanking } from './views/banking.js';
 import { renderCampaigns } from './views/campaigns.js';
@@ -25,10 +27,15 @@ import { renderProjects } from './views/projects.js';
 import { renderSkills } from './views/skills.js';
 import { renderSpending } from './views/spending.js';
 import { renderSettings } from './views/settings.js';
+import { renderTasks } from './views/tasks.js';
+import { renderTeam } from './views/team.js';
 import { renderTax } from './views/tax.js';
 import { renderWeekly } from './views/weekly.js';
 
 const views = {
+  account: renderAccount,
+  tasks: renderTasks,
+  team: renderTeam,
   overview: renderOverview,
   inbox: renderInbox,
   weekly: renderWeekly,
@@ -113,6 +120,8 @@ export function featureNote(key) {
 /** `#/sales/accounts/12` is the view "sales" with the arguments "accounts", "12". */
 function currentView() {
   const [name, ...args] = window.location.hash.replace(/^#\//, '').split('/').map(decodeURIComponent);
+  // Until the second sign-in step is set up, nothing else opens.
+  if (state.me?.must_add_second_step) return ['account', []];
   return Object.hasOwn(views, name) ? [name, args] : ['overview', []];
 }
 
@@ -167,7 +176,6 @@ async function enterApp() {
   gate.hidden = true;
   shell.hidden = false;
   document.getElementById('who').textContent = state.me.full_name ?? state.me.name;
-  document.getElementById('change-password').hidden = !state.me.verified;
   document.getElementById('sign-out').textContent = state.me.verified ? 'Sign out' : 'Sign in';
   for (const link of document.querySelectorAll('#tabs a[data-needs]')) {
     link.hidden = !link.dataset.needs.split(' ').some((p) => state.me.permissions.includes(p));
@@ -179,55 +187,25 @@ async function enterApp() {
 }
 
 function showGate() {
+  state.me = null;
   shell.hidden = true;
-  gate.hidden = false;
-  document.getElementById('gate-email').focus();
+  openSignIn();
 }
 
-document.getElementById('gate-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const error = document.getElementById('gate-error');
-  error.hidden = true;
-  const value = (id) => document.getElementById(id).value;
+/** Forget the session and show the sign-in page. */
+export function leave() {
   clearApiKey();
+  showGate();
+}
 
-  try {
-    if (value('gate-email')) {
-      const reply = await api.post('/api/auth/login', {
-        email: value('gate-email').trim(),
-        password: value('gate-password'),
-      });
-      setToken(reply.token);
-    } else {
-      setApiKey(value('gate-key').trim());
-    }
-    await identify();
-  } catch (err) {
-    clearApiKey();
-    error.textContent = err.message;
-    error.hidden = false;
-    return;
-  }
-  document.getElementById('gate-password').value = '';
-  document.getElementById('gate-key').value = '';
-  await enterApp();
+startGate(async () => {
+  await identify();
+  return enterApp;
 });
 
 document.getElementById('sign-out').addEventListener('click', async () => {
   if (state.me?.verified) await api.post('/api/auth/logout').catch(() => null);
-  clearApiKey();
-  showGate();
-});
-
-document.getElementById('change-password').addEventListener('click', () => {
-  ask('Change password', [
-    { name: 'current', label: 'Current password', type: 'password', required: true },
-    { name: 'new', label: 'New password', type: 'password', required: true, hint: 'At least 12 characters. You will be signed out everywhere.' },
-  ], async (values) => {
-    await api.post('/api/auth/password', values);
-    clearApiKey();
-    showGate();
-  });
+  leave();
 });
 
 /* -- search -------------------------------------------------------------- */
@@ -264,11 +242,16 @@ searchBox.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') searchList.hidden = true;
 });
 
-window.addEventListener('hashchange', route);
+window.addEventListener('hashchange', () => {
+  // A link from an email, opened in a tab that is already here.
+  if (openLink()) shell.hidden = true;
+  else if (!shell.hidden) route();
+});
 
 /* -- boot ---------------------------------------------------------------- */
 
 (async function boot() {
+  if (openLink()) return;
   // Also succeeds with nothing stored when the server runs in development
   // without an API_KEY.
   try {

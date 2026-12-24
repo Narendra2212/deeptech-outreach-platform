@@ -28,11 +28,13 @@ from src.dashboard.backend.routers.common import (
 )
 from src.dashboard.backend.routers.core import approval_out
 from src.projects import service
-from src.projects.models import Milestone, MilestoneProof, Project, ProjectState
+from src.projects.models import Milestone, MilestoneProof, Project, ProjectKind, ProjectState
 from src.projects.schedule import TEMPLATES, forecast
 from src.projects.service import Projects, problems, progress
 from src.spending.models import Budget
 from src.spending.service import NOTHING, usage
+from src.tasks import planner
+from src.tasks.timeline import timeline, work_done
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
@@ -43,6 +45,8 @@ Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 class ProjectIn(In):
     name: Name
     summary: Text | None = None
+    kind: ProjectKind = ProjectKind.PROTOTYPE
+    team_id: int | None = None
     owner_id: int | None = None
     currency: Currency = "INR"
     starts_on: date | None = None
@@ -352,6 +356,11 @@ async def get_project(project_id: int, session: Session, caller: Caller):
     return project_out(item, caller) | {
         "plan": await _milestones(session, caller, item.milestones),
         "budgets": budgets,
+        "members": [
+            {"id": u.id, "full_name": u.full_name}
+            for u in await _service(session, caller).members(item.id)
+        ],
+        "work": await work_done(session, item.id),
     }
 
 
@@ -406,7 +415,9 @@ async def change_project(
 ):
     async with refusals():
         desk = _service(session, caller)
-        item = await desk.change(await desk.get(project_id), sent(payload, "name", "currency"))
+        item = await desk.change(
+            await desk.get(project_id), sent(payload, "name", "currency", "kind")
+        )
         await session.commit()
         return project_out(item, caller)
 
@@ -428,3 +439,52 @@ async def add_milestone(project_id: int, payload: MilestoneIn, session: Session,
         item = await _service(session, caller).add_milestone(project_id, values, waits_for)
         await session.commit()
         return await _one(session, caller, item)
+
+
+class MembersIn(In):
+    members: Annotated[list[int], Field(max_length=200)]
+
+
+class WorkDateIn(In):
+    id: int
+    due_on: date
+
+
+class WorkPlanIn(In):
+    #: The dates that were shown, so nothing else is written than was agreed to.
+    dates: Annotated[list[WorkDateIn], Field(min_length=1, max_length=2000)]
+
+
+@router.put("/{project_id}/members", status_code=204)
+async def set_members(project_id: int, payload: MembersIn, session: Session, caller: Caller):
+    async with refusals():
+        await _service(session, caller).set_members(project_id, payload.members)
+        await session.commit()
+
+
+@router.get("/{project_id}/timeline")
+async def show_timeline(project_id: int, session: Session, caller: Caller):
+    """Milestones and their tasks on one time line, with what decides the end."""
+    async with refusals():
+        item = await _service(session, caller).get(project_id)
+    return json_safe(await timeline(session, item, caller))
+
+
+@router.get("/{project_id}/work-plan")
+async def show_work_plan(project_id: int, session: Session, caller: Caller):
+    """When each open task can be done, from hours, order and days away. Changes nothing."""
+    async with refusals():
+        await _service(session, caller).get(project_id)
+        return json_safe(await planner.propose(session, project_id))
+
+
+@router.post("/{project_id}/work-plan")
+async def take_work_plan(project_id: int, payload: WorkPlanIn, session: Session, caller: Caller):
+    """Write the proposed dates to the tasks."""
+    async with refusals():
+        await _service(session, caller).get(project_id)
+        moved = await planner.take_over(
+            session, project_id, {d.id: d.due_on for d in payload.dates}, caller
+        )
+        await session.commit()
+        return {"moved": moved}

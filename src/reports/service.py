@@ -14,7 +14,6 @@ from src.config.settings import Settings
 from src.core.audit import json_safe, record
 from src.core.identity import Principal
 from src.core.models import User
-from src.core.permissions import permissions_for
 from src.core.work import notify, notify_permission
 from src.database.types import utcnow
 from src.reports.models import ReportComment, WeeklyReport
@@ -175,7 +174,7 @@ async def comment(
     record(session, by, "weekly_report.commented", "weekly_report", report.id,
            {"section": {"to": section}, "text": {"to": remark.text}})  # fmt: skip
     for user in await session.scalars(select(User).where(User.is_active.is_(True))):
-        if user.email != by.name and {"reports.read", needs} <= permissions_for(user.role_names):
+        if user.email != by.name and {"reports.read", needs} <= user.permissions:
             await notify(
                 session,
                 user.id,
