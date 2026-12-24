@@ -32,6 +32,15 @@ ${deploy_script}
 DEPLOY_SCRIPT
 chmod +x deploy.sh
 
+cat > backup.sh <<'BACKUP_SCRIPT'
+${backup_script}
+BACKUP_SCRIPT
+chmod +x backup.sh
+
+cat > Caddyfile <<'CADDYFILE'
+${caddyfile}
+CADDYFILE
+
 cat > docker-compose.prod.yml <<'COMPOSE_FILE'
 ${compose_file}
 COMPOSE_FILE

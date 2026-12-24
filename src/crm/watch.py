@@ -6,9 +6,11 @@ and each matter is told once for each cause.
 
 from __future__ import annotations
 
+import json
 from collections import Counter
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -40,6 +42,8 @@ FRESH = timedelta(days=14)
 #: Days an approval has waited when its approvers hear of it again.
 REMIND = (2, 5, 10)
 TELL_ASKER = 5
+#: Backups run each night. A little over a day means that one is missing.
+BACKUP_AGE = timedelta(hours=26)
 
 
 async def watch(
@@ -55,6 +59,8 @@ async def watch(
     await _approvals(session, now, counts)
     await _meetings(session, now, counts)
     await _report(session, now, counts)
+    if settings.is_production:
+        await _backups(session, settings, now, on, counts)
     return dict(counts)
 
 
@@ -204,6 +210,31 @@ async def _report(session: AsyncSession, now: datetime, counts: Counter) -> None
             message=f"The weekly report up to {report.week_end:%d %b} is not reviewed yet",
             link=f"#/weekly/{report.id}", dedupe_key=f"weekly-report:{report.id}:again",
         )  # fmt: skip
+
+
+def last_backup(settings: Settings) -> datetime | None:
+    """When the server last made a backup that restored and was copied away."""
+    try:
+        said = json.loads(Path(settings.backup_status_file).read_text())["last_ok"]
+        return datetime.fromisoformat(said).astimezone(UTC).replace(tzinfo=None)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+async def _backups(
+    session: AsyncSession, settings: Settings, now: datetime, on: date, counts: Counter
+) -> None:
+    """A backup that stops is silent, so this says it again every day."""
+    last = last_backup(settings)
+    if last and now.replace(tzinfo=None) - last <= BACKUP_AGE:
+        return
+    says = f"The last good backup is from {last:%d %b %H:%M} UTC" if last else "There is no backup"
+    counts["backups"] += await notify_permission(
+        session, "settings.write", kind="system",
+        message=f"{says}. If the server is lost, everything since then is lost. "
+                "Ask whoever looks after the server.",
+        link="#/automations", dedupe_key=f"backup:{on}",
+    )  # fmt: skip
 
 
 async def morning_brief(

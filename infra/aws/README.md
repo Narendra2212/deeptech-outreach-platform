@@ -95,13 +95,13 @@ volume or `pg_dump` the database before destroying.
 ## Backups
 
 This tier has no managed database. The Postgres data lives on the
-instance's EBS root volume (in a Docker named volume). Options, none of
-which are set up automatically by this Terraform:
-- Manual/scheduled EBS snapshots (`aws ec2 create-snapshot`) of the root
-  volume -- coarse (whole-disk) but simple.
-- `pg_dump` on a cron inside the `db` container, shipped to S3.
-- Migrate to RDS (see the tier comparison above) once backups matter
-  enough to justify the cost increase.
+instance's EBS root volume (in a Docker named volume). `https-and-backups.yaml`
+and `install.sh` add nightly database backups to S3 and copies of the disk; follow
+[the guide](../../docs/HTTPS_AND_BACKUPS.md). They are a CloudFormation stack, not
+Terraform, so that adding them cannot restart the server.
+
+Or migrate to RDS (see the tier comparison above) once backups matter
+enough to justify the cost increase.
 
 ## Files
 
@@ -114,5 +114,8 @@ which are set up automatically by this Terraform:
 - `ec2.tf` -- the instance itself, wiring user-data from `templates/`
 - `templates/bootstrap.sh.tpl` -- first-boot script (installs Docker,
   writes `deploy.sh` + the compose file, runs the first deploy)
+- `https-and-backups.yaml` -- bucket, nightly disk copies, ports 80 and 443
+- `install.sh` -- puts the deploy files on the server; a deploy does not
+- `templates/backup.sh` -- nightly backup, and restore
 - `templates/deploy.sh` -- re-run on every CI/CD deploy via SSM; fetches
   secrets, pulls the new image, restarts the compose stack

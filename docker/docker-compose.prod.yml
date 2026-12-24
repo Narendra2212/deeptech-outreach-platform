@@ -26,7 +26,8 @@ services:
     image: ${ECR_IMAGE:-deeptech-outreach:latest}
     restart: unless-stopped
     ports:
-      - "8000:8000"
+      # deploy.sh sets this to 127.0.0.1 when HTTPS is on.
+      - "${API_BIND:-0.0.0.0}:8000:8000"
     environment:
       - APP_ENV=production
       - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
@@ -42,6 +43,8 @@ services:
       - SECRET_ENCRYPTION_KEY=${SECRET_ENCRYPTION_KEY}
       # Set to false once people have accounts, so the shared key stops working.
       - ALLOW_SHARED_API_KEY=${ALLOW_SHARED_API_KEY:-true}
+      # Whose word to take for "this came in over https". "*" only behind caddy.
+      - FORWARDED_ALLOW_IPS=${FORWARDED_ALLOW_IPS:-127.0.0.1}
       # Where recipients can reach this server, for unsubscribe links.
       - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
@@ -58,6 +61,33 @@ services:
       resources:
         limits:
           memory: 768M
+
+  # HTTPS. Runs only when site.conf on the server names a domain.
+  caddy:
+    image: caddy:2.10.2-alpine
+    profiles: ["https"]
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - APP_DOMAIN=${APP_DOMAIN:-}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # The certificate. Losing it means asking for a new one, which is limited.
+      - caddy_data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      start_period: 5s
+      retries: 3
+    depends_on:
+      - api
+    deploy:
+      resources:
+        limits:
+          memory: 128M
 
   worker:
     image: ${ECR_IMAGE:-deeptech-outreach:latest}
@@ -183,5 +213,6 @@ services:
           memory: 128M
 
 volumes:
+  caddy_data:
   postgres_data:
   app_data:

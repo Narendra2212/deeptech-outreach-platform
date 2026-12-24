@@ -229,8 +229,8 @@ aws ssm start-session --target <instance-id> \
 ```
 Set `api_public = true` in `terraform.tfvars` (and re-apply) if you want
 it reachable directly at `http://<elastic-ip>:8000` instead — note this
-has no TLS/HTTPS in this tier; put a domain + reverse proxy + cert in
-front of it yourself if you go this route, or use the `X-API-Key` header
+has no HTTPS. For HTTPS with your own domain, follow
+[docs/HTTPS_AND_BACKUPS.md](docs/HTTPS_AND_BACKUPS.md), or use the `X-API-Key` header
 (see `API_KEY` below) so it isn't wide open even without TLS.
 
 ## Architecture

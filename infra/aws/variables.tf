@@ -40,8 +40,14 @@ variable "api_public" {
   default     = false
 }
 
+variable "https_public" {
+  description = "Open ports 80 and 443 for the domain set in site.conf on the server. Set it to true once https-and-backups.yaml has opened them, so that Terraform does not close them again."
+  type        = bool
+  default     = false
+}
+
 variable "api_public_port" {
-  description = "Public-facing port for the API when api_public = true. Use 80 to serve the FastAPI app directly without a separate reverse proxy/TLS layer -- for real HTTPS, put a domain + ACM cert + ALB in front instead (not included in this cheap single-EC2 tier)."
+  description = "Public-facing port for the API when api_public = true. Use 80 to serve the FastAPI app directly without a separate reverse proxy/TLS layer. Not needed with HTTPS: see https_public."
   type        = number
   default     = 8000
 }

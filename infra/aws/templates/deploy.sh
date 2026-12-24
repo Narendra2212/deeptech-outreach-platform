@@ -6,6 +6,11 @@
 #
 # `./deploy.sh rollback` starts the last healthy version again. It needs no
 # variables and does not touch the database.
+# `./deploy.sh restart` applies site.conf to the running version. Also no variables.
+#
+# site.conf holds what is particular to this server and not secret:
+#   APP_DOMAIN     - serve https://APP_DOMAIN; port 8000 then answers only on this server
+#   BACKUP_BUCKET  - where backup.sh copies the nightly backup
 #
 # Required environment variables (passed in by the caller):
 #   AWS_REGION           - e.g. us-east-1
@@ -32,6 +37,35 @@ start() {
   echo "ERROR: the stack did not become healthy. Read the logs on the server." >&2
   return 1
 }
+
+site() { if [ -f site.conf ]; then sed -n "s/^$1=//p" site.conf | tail -1; fi; }
+site_env() { # rewrite the lines of .env that follow from site.conf
+  local domain url was
+  domain=$(site APP_DOMAIN)
+  url=$(sed -n 's/^PUBLIC_BASE_URL=//p' .env)
+  was=$(sed -n 's/^APP_DOMAIN=//p' .env)
+  # An address that came from here goes with its domain; one set in the secret stays.
+  if [ -n "$was" ] && [ "$url" = "https://$was" ]; then
+    url=
+    sed -i 's/^PUBLIC_BASE_URL=.*/PUBLIC_BASE_URL=/' .env
+  fi
+  sed -i -E '/^(COMPOSE_PROFILES|APP_DOMAIN|API_BIND|FORWARDED_ALLOW_IPS)=/d' .env
+  if [ -z "$domain" ]; then return 0; fi
+  printf 'COMPOSE_PROFILES=https\nAPP_DOMAIN=%s\nAPI_BIND=127.0.0.1\nFORWARDED_ALLOW_IPS=*\n' "$domain" >> .env
+  if [ -z "$url" ]; then
+    sed -i '/^PUBLIC_BASE_URL=/d' .env
+    echo "PUBLIC_BASE_URL=https://$domain" >> .env
+  fi
+}
+
+if [ "${1:-}" = "restart" ]; then
+  # Off means gone: compose leaves a service of an unused profile running.
+  if [ -z "$(site APP_DOMAIN)" ]; then $COMPOSE --profile https rm -sf caddy; fi
+  site_env
+  start
+  echo "=== Restarted ==="
+  exit 0
+fi
 
 if [ "${1:-}" = "rollback" ]; then
   docker image inspect "$PREVIOUS" >/dev/null || { echo "ERROR: no previous version is kept here." >&2; exit 1; }
@@ -98,6 +132,7 @@ ALLOW_SHARED_API_KEY=$ALLOW_SHARED_API_KEY
 PUBLIC_BASE_URL=$PUBLIC_BASE_URL
 ECR_IMAGE=$ECR_REPOSITORY_URL:$IMAGE_TAG
 EOF
+site_env
 
 echo "=== Logging in to ECR ==="
 aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "${ECR_REPOSITORY_URL%%/*}"
@@ -113,6 +148,12 @@ RUNNING=$($COMPOSE ps -q api || true)
 if [ -n "$RUNNING" ] && healthy; then
   RUNNING_ID=$(docker inspect -f '{{.Image}}' "$RUNNING")
   if [ "$RUNNING_ID" != "$NEW_ID" ]; then docker tag "$RUNNING_ID" "$PREVIOUS"; fi
+fi
+
+# A new version may change the database, so keep a copy from just before.
+if [ -x backup.sh ] && [ -n "$($COMPOSE ps -q --status running db)" ]; then
+  echo "=== Backing up before the change ==="
+  ./backup.sh local
 fi
 
 echo "=== Starting/updating stack ==="

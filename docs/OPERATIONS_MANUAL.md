@@ -8,6 +8,8 @@
 | Worker | `celery -A src.scheduler.celery_app inspect ping` |
 | Beat | Exactly one instance, or jobs run twice |
 | PostgreSQL, Redis | Container health |
+| HTTPS, once on | `docker ps` shows `caddy` healthy; it renews the certificate itself |
+| Backups, once on | `systemctl list-timers platform-backup.timer` |
 | ERPNext | `GET /api/erp/status`, or Operations in the interface |
 
 If ERPNext is down, sales, approvals and tasks keep working. Operations says it is

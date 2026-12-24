@@ -18,7 +18,8 @@ Branch: `feat/upstream-integration` · Reviewed: **2026-12-19**
 >    `allow_shared_api_key` to `false` in the app secret.
 > 4. If staff will reach it other than through the SSM tunnel, put HTTPS in
 >    front. Port 8000 is plain HTTP and people now send passwords.
-> 5. Schedule backups ([BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md)).
+>    Prepared, not applied: [HTTPS_AND_BACKUPS.md](HTTPS_AND_BACKUPS.md).
+> 5. Schedule backups. Prepared, not applied: the same guide.
 > 6. Decide where ERPNext runs. It does not fit beside the platform on a t3.medium.
 >
 > A deploy that fails on the server now fails in GitHub too, and the last healthy
