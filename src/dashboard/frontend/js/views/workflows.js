@@ -51,7 +51,7 @@ const read = (lines) => (lines ?? '').split('\n').map((l) => l.trim()).filter(Bo
 const written = (list) => list.map((s) => (s.after_days ? `${s.title} +${s.after_days}` : s.title)).join('\n');
 
 async function edit(rule, trigger) {
-  const team = await people();
+  const [team, teams] = await Promise.all([people(), api.get('/api/teams')]);
   const c = rule?.conditions[0];
   ask(rule ? 'Change the rule' : trigger.label, [
     { name: 'name', label: 'Name', required: true, value: rule?.name },
@@ -64,6 +64,7 @@ async function edit(rule, trigger) {
     { name: 'steps', label: 'Tasks, one on each line', type: 'textarea', value: rule && written(rule.steps), hint: 'End a line with +3 to make it due in three days.' },
     { name: 'to_owner', label: 'Give them to whoever looks after the record', type: 'checkbox', value: rule?.to_owner ?? true },
     { name: 'person_id', label: 'Otherwise to', whole: true, value: rule?.person_id, clear: true, options: team },
+    { name: 'team_id', label: 'Or to a team, whoever has room', whole: true, value: rule?.team_id, clear: true, options: teams.items.filter((t) => t.is_active).map((t) => [t.id, t.name]) },
     { name: 'tell', label: 'Also tell everyone who may see it', type: 'checkbox', value: rule?.tell },
   ], async ({ field, op, value, steps: list, ...v }) => {
     if ([field, op, value].filter(Boolean).length % 3) throw new Error('Fill in all three parts of “only if”, or none');

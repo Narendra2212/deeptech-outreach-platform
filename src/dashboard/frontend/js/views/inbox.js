@@ -3,6 +3,7 @@
 import { api, date, dateTime, money } from '../api.js';
 import { state, toast } from '../app.js';
 import { ask, button, html, people, pill, reload, show, table } from '../ui.js';
+import { newTask, taskBody, taskChoices, taskFields, taskLink } from './tasks.js';
 
 /** Where the records behind an approval or a task are shown. */
 const PAGES = {
@@ -23,18 +24,6 @@ export async function renderInbox(host) {
     people(),
   ]);
   const names = Object.fromEntries(colleagues);
-
-  const taskFields = (task = {}) => [
-    { name: 'title', label: 'Task', required: true, value: task.title },
-    { name: 'description', label: 'Details', type: 'textarea', value: task.description },
-    { name: 'assignee_id', label: 'Assigned to', options: colleagues, whole: true, value: task.assignee_id },
-    { name: 'priority', label: 'Priority', options: ['low', 'medium', 'high', 'critical'], value: task.priority ?? 'medium', required: true },
-    { name: 'due_at', label: 'Due', type: 'date', value: task.due_at?.slice(0, 10) },
-    {
-      name: 'acceptance_criteria', label: 'Done when', type: 'textarea', value: task.acceptance_criteria,
-      hint: 'If filled in, the task cannot be completed without evidence.',
-    },
-  ];
 
   show(
     host,
@@ -67,10 +56,10 @@ export async function renderInbox(host) {
           approvals.items,
           'No approvals are waiting.',
         )}</div>
-      <div class="panel"><div class="panel-head"><h2>Tasks</h2>${button('add', 'New task', {}, 'primary')}</div>
+      <div class="panel"><div class="panel-head"><h2><a href="#/tasks">Tasks</a></h2>${button('add', 'New task', {}, 'primary')}</div>
         ${table(
           [
-            ['Task', (t) => html`${about(t, t.title)}<div class="muted pre">${t.description}</div>`],
+            ['Task', (t) => html`${taskLink(t)}<div class="muted pre">${t.description}</div>${PAGES[t.subject_type] ? html`<a href="#/${PAGES[t.subject_type]}/${t.subject_id}">What it is about</a>` : ''}`],
             ['State', (t) => html`${pill(t.state)} ${t.is_overdue ? pill('overdue') : ''}`],
             ['Priority', (t) => t.priority],
             ['Assigned to', (t) => names[t.assignee_id]],
@@ -101,18 +90,11 @@ export async function renderInbox(host) {
           await api.post(`/api/approvals/${id}/decision`, { approve: false, ...v });
           reload();
         }, 'Reject'),
-      add: () => ask('New task', taskFields(), async (v) => {
-        await api.post('/api/tasks', v);
-        reload();
-      }),
-      edit: ({ id }) => {
+      add: () => newTask(),
+      edit: async ({ id }) => {
         const task = tasks.items.find((t) => t.id === id);
-        ask('Edit task', [
-          ...taskFields(task).map((f) => ({ ...f, clear: !f.required })),
-          { name: 'state', label: 'State', required: true, value: task.state,
-            options: ['open', 'in_progress', 'blocked', 'review', 'cancelled'] },
-        ], async (v) => {
-          await api.patch(`/api/tasks/${id}`, v);
+        ask('Edit task', taskFields(await taskChoices(), task), async (v) => {
+          await api.patch(`/api/tasks/${id}`, taskBody(v));
           reload();
         });
       },

@@ -61,8 +61,10 @@ def test_every_tab_in_the_markup_has_a_view_registered():
     tabs = set(re.findall(r'data-view="([a-z]+)"', markup))
     registered = set(re.findall(r"^\s{2}([a-z]+): render", shell, flags=re.MULTILINE))
 
+    # The account page is opened from the person's own name, not from a tab.
+    assert 'id="who" href="#/account"' in markup
     assert tabs
-    assert tabs == registered
+    assert tabs | {"account"} == registered
 
 
 def test_index_is_served_at_the_ui_root(client):

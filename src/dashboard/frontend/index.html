@@ -25,8 +25,14 @@
         <p>For creating the first founder account. It cannot approve anything.</p>
       </details>
       <button type="submit" class="primary">Sign in</button>
-      <p id="gate-error" class="error" hidden></p>
+      <p id="gate-error" class="error" role="alert" hidden></p>
+      <p class="gate-links">
+        <button type="button" class="link" id="gate-forgot">Forgot your password?</button>
+        <button type="button" class="link" id="gate-sign-up" hidden>Ask for an account</button>
+      </p>
     </form>
+    <!-- The code, sign-up, invitation and new-password steps. -->
+    <form id="gate-step" class="gate-card" hidden></form>
   </div>
 
   <div id="shell" hidden>
@@ -40,8 +46,7 @@
           <input id="search" type="search" placeholder="Search" aria-label="Search" />
           <ul id="search-results" hidden></ul>
         </div>
-        <span id="who" class="muted"></span>
-        <button id="change-password" class="link" hidden>Password</button>
+        <a id="who" href="#/account" title="My account"></a>
         <span id="readiness-pill" class="pill" title="Feature readiness"></span>
         <button id="sign-out" class="link">Sign out</button>
       </div>
@@ -58,13 +63,15 @@
       <a href="#/sales/messages" data-view="sales" data-needs="sales.read">Client outreach</a>
       <a href="#/campaigns" data-view="campaigns" data-needs="sales.read fundraising.read">Email &amp; communications</a>
       <a href="#/marketing" data-view="marketing" data-needs="marketing.read">Marketing</a>
-      <a href="#/projects" data-view="projects" data-needs="projects.read">Prototype projects</a>
+      <a href="#/projects" data-view="projects" data-needs="projects.read">Projects</a>
       <a href="#/spending" data-view="spending" data-needs="spending.read">Spending &amp; budgets</a>
       <a href="#/banking" data-view="banking" data-needs="finance.read">Banking</a>
       <a href="#/tax" data-view="tax" data-needs="tax.read">GST &amp; TDS</a>
       <a href="#/documents" data-view="documents" data-needs="documents.read">Company documents</a>
       <a href="#/meetings" data-view="meetings" data-needs="sales.read fundraising.read">Meetings</a>
       <a href="#/inbox" data-view="inbox">Tasks &amp; follow-ups</a>
+      <a href="#/tasks" data-view="tasks">Task planner</a>
+      <a href="#/team" data-view="team">Teams</a>
       <a href="#/agents" data-view="agents" data-needs="agents.read">AI agents</a>
       <a href="#/automations" data-view="automations" data-needs="settings.read sales.read fundraising.read marketing.read">Automation centre</a>
       <a href="#/fundraising/data_room" data-view="fundraising" data-needs="fundraising.read">Data room</a>
