@@ -17,6 +17,8 @@ from src.config.settings import get_settings
 from src.core.middleware import install as install_guard
 from src.crm.manager import CRMManager
 from src.dashboard.backend.routers import (
+    access as access_router,
+    accounts as accounts_router,
     agent_registry as agent_registry_router,
     agents as agents_router,
     automations as automations_router,
@@ -41,6 +43,7 @@ from src.dashboard.backend.routers import (
     settings as settings_router,
     skills as skills_router,
     spending as spending_router,
+    tasks as tasks_router,
     tax as tax_router,
     workflows as workflows_router,
 )
@@ -115,6 +118,9 @@ app.include_router(workflows_router.router)
 app.include_router(papers_router.router)
 app.include_router(documents_router.router)
 app.include_router(automations_router.router)
+app.include_router(accounts_router.router)
+app.include_router(access_router.router)
+app.include_router(tasks_router.router)
 app.include_router(core_router.router)
 app.include_router(sales_router.router)
 app.include_router(erp_router.router)

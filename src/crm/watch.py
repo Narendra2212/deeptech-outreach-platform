@@ -14,14 +14,13 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config.constants import MeetingStatus, OpportunityType
 from src.config.settings import Settings
 from src.core.enums import ApprovalState
-from src.core.models import ApprovalRequest, User, WorkItem
-from src.core.permissions import permissions_for
+from src.core.models import ApprovalRequest, Notification, User, WorkItem
 from src.core.work import CLOSED, create_task, notify, notify_permission, notify_user_named
 from src.database.models import InvestorMeeting, InvestorTarget, Opportunity
 from src.database.types import utcnow
@@ -263,7 +262,7 @@ async def morning_brief(
     )  # fmt: skip
     told = 0
     for user in list(await session.scalars(select(User).where(User.is_active))):
-        may = permissions_for(user.role_names)
+        may = user.permissions
         open_ = WorkItem.assignee_id == user.id, WorkItem.state.not_in(CLOSED)
         due, late = (
             await session.execute(
@@ -295,3 +294,36 @@ async def morning_brief(
                 link="#/overview", dedupe_key=f"brief:{on}",
             )  # fmt: skip
     return {"told": told}
+
+
+async def mail_briefs(session: AsyncSession, settings: Settings) -> dict[str, Any]:
+    """The same line by mail, for colleagues who asked for it. Each is tried once."""
+    from src.core.account_mail import address_of, can_mail, deliver, write
+
+    if not can_mail(settings):
+        return {"skipped": True, "reason": "Mail or PUBLIC_BASE_URL is not set up"}
+    on = utcnow().replace(tzinfo=UTC).astimezone(ZoneInfo(settings.company_timezone)).date()
+    rows = await session.execute(
+        select(User, Notification)
+        .join(Notification, Notification.user_id == User.id)
+        .where(User.is_active, User.wants_mail, User.email_verified_at.is_not(None),
+               Notification.dedupe_key == f"brief:{on}")
+    )  # fmt: skip
+    letters = []
+    for user, brief in rows.all():
+        # Noted and saved first, so that a crash cannot send it twice.
+        if user.may_sign_in and await notify(
+            session, user.id, kind="mail", message="The brief was sent by email",
+            dedupe_key=f"brief-mail:{on}",
+        ):  # fmt: skip
+            letters.append(write(settings, user.email, "Your day", brief.message,
+                                 address_of(settings, "overview"),
+                                 "You can switch this off under My account."))  # fmt: skip
+    await session.execute(
+        update(Notification)
+        .where(Notification.dedupe_key == f"brief-mail:{on}")
+        .values(read_at=utcnow())
+    )
+    await session.commit()
+    sent = [await deliver(letter) for letter in letters]
+    return {"sent": sum(sent), "failed": len(sent) - sum(sent)}

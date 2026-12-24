@@ -21,8 +21,8 @@ from src.core.approvals import ApprovalService
 from src.core.audit import apply_changes, record
 from src.core.enums import WorkState
 from src.core.identity import Principal
-from src.core.models import ApprovalRequest, User
-from src.core.work import follow, notify
+from src.core.models import ApprovalRequest, Team, User, WorkItem
+from src.core.work import CLOSED, FOLLOWS, create_task, follow, notify, update_task
 from src.grants.applications import Applications
 from src.grants.models import GrantApplication, GrantMilestone, GrantState
 from src.projects.models import (
@@ -31,6 +31,7 @@ from src.projects.models import (
     MilestoneProof,
     MilestoneState,
     Project,
+    ProjectMember,
     ProjectState,
 )
 from src.projects.schedule import TEMPLATES, forecast
@@ -101,6 +102,8 @@ class Projects:
 
     async def _check_project(self, values: dict[str, Any], item: Project | None = None) -> None:
         await self._check_people(values.get("owner_id"))
+        if values.get("team_id") and await self.session.get(Team, values["team_id"]) is None:
+            raise ProjectError("Choose a team that exists")
         if grant_id := values.get("grant_application_id"):
             grant = await self.session.get(GrantApplication, grant_id)
             if grant is None:
@@ -156,12 +159,62 @@ class Projects:
         waiting = [m.title for m in item.milestones if m.state in OPEN]
         if state == ProjectState.FINISHED and waiting:
             raise ProjectError(f"Still open: {', '.join(waiting[:5])}")
+        work = await self.open_work(WorkItem.project_id == item.id)
+        if state == ProjectState.FINISHED and work:
+            raise ProjectError(f"Tasks still open: {', '.join(t.title for t in work[:5])}")
+        if state == ProjectState.CANCELLED:
+            await self._drop_work(work)
         before, item.state = item.state, state
         self._log(item, "moved", {"state": {"from": before, "to": state}}, reason)
         await self._saved(item)
         for milestone in item.milestones:
             await self.sync(milestone)
         return item
+
+    async def open_work(self, where: Any) -> list[WorkItem]:
+        """Tasks still to do. The milestones' own reminders do not count."""
+        rows = await self.session.scalars(
+            select(WorkItem)
+            .where(where, WorkItem.state.not_in(CLOSED), WorkItem.kind.not_in(FOLLOWS))
+            .order_by(WorkItem.id)
+        )
+        return list(rows)
+
+    async def _drop_work(self, items: Iterable[WorkItem]) -> None:
+        # Parts first: a task with open parts cannot be closed.
+        for task in sorted(items, key=lambda t: t.parent_id is None):
+            await update_task(self.session, task, {"state": WorkState.CANCELLED}, by=self.by)
+
+    async def members(self, project_id: int) -> list[User]:
+        rows = await self.session.scalars(
+            select(User)
+            .join(ProjectMember, ProjectMember.user_id == User.id)
+            .where(ProjectMember.project_id == project_id)
+            .order_by(User.full_name)
+        )
+        return list(rows)
+
+    async def set_members(self, project_id: int, user_ids: Iterable[int]) -> None:
+        """Who sees the project's tasks and can be given some, whatever their role."""
+        item = await self.get(project_id)
+        held = {u.id for u in await self.members(project_id)}
+        wanted = set(user_ids)
+        for user_id in wanted - held:
+            await self._check_people(user_id)
+            self.session.add(ProjectMember(project_id=project_id, user_id=user_id))
+            if user_id != self.by.user_id:
+                await notify(
+                    self.session, user_id, kind="project", message=f"You now work on {item.name}",
+                    link=f"#/tasks/project/{project_id}",
+                    dedupe_key=f"project:{project_id}:joined",
+                )  # fmt: skip
+        for user_id in held - wanted:
+            gone = await self.session.get(ProjectMember, (project_id, user_id))
+            await self.session.delete(gone)
+        await self.session.flush()
+        if held != wanted:
+            changes = {"members": {"from": sorted(held), "to": sorted(wanted)}}
+            self._log(item, "members", changes)
 
     # -- the plan ----------------------------------------------------------------
 
@@ -265,6 +318,12 @@ class Projects:
             }  # fmt: skip
             waits = [made[n].id for n in step.after]
             made.append(await self.add_milestone(project_id, values, waits))
+            for title in step.tasks:
+                await create_task(
+                    self.session, by=self.by, title=title, project_id=project.id,
+                    milestone_id=made[-1].id, team_id=project.team_id,
+                    due_at=end_of(made[-1].due_on),
+                )  # fmt: skip
         await self.session.refresh(project, ["milestones"])
         return project
 
@@ -326,6 +385,7 @@ class Projects:
         if waiting:
             raise ProjectError(f"Others wait for it: {', '.join(waiting)}. Change those first.")
         await self._withdraw(item)
+        await self._drop_work(await self.open_work(WorkItem.milestone_id == item.id))
         item.state, item.closed_reason = MilestoneState.CANCELLED, reason
         self._log(item, "cancelled", None, reason)
         await self._saved(item)
@@ -388,6 +448,8 @@ class Projects:
         unfinished = [m.title for m in item.waits_for if m.state != MilestoneState.COMPLETED]
         if unfinished:
             raise ProjectError(f"It waits for: {', '.join(unfinished)}")
+        if work := await self.open_work(WorkItem.milestone_id == item.id):
+            raise ProjectError(f"Tasks still open: {', '.join(t.title for t in work[:5])}")
         if not item.proofs:
             raise ProjectError("Attach the proof first: a file, or where the record is kept")
         if completed_on > today():

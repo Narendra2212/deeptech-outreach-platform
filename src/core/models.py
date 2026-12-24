@@ -1,12 +1,15 @@
 """Models for identity, audit, approvals, tasks and notifications."""
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
     DDL,
     JSON,
+    BigInteger,
     Boolean,
+    CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -19,7 +22,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from src.core.enums import ApprovalState, WorkPriority, WorkState
+from src.core.enums import ApprovalState, GrantStage, WorkPriority, WorkState
+from src.core.permissions import permissions_for
 from src.database.connection import Base
 from src.database.types import Stamped, str_enum, utcnow
 
@@ -40,13 +44,120 @@ class User(Base, Stamped):
     locked_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
+    #: When the person showed that the address is theirs.
+    email_verified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    #: The secret of the second sign-in step, encrypted. In use once confirmed.
+    totp_secret: Mapped[str | None] = mapped_column(Text, nullable=True)
+    totp_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    #: The last code accepted, so that one seen over a shoulder works only once.
+    totp_last_step: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    #: For people who are here for a limited time. After this day they cannot sign in.
+    access_ends_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+
+    job_title: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    #: What they can take on, compared with the labels of a task.
+    skills: Mapped[list[str]] = mapped_column(
+        JSON, nullable=False, default=list, server_default="[]"
+    )
+    weekly_hours: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=40, server_default="40"
+    )
+    #: A copy of the morning brief by email. Off until the person asks for it.
+    wants_mail: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+
     roles: Mapped[list["UserRole"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", lazy="selectin"
     )
+    grants: Mapped[list["AccessGrant"]] = relationship(
+        lazy="selectin", foreign_keys="AccessGrant.user_id", viewonly=True
+    )
+    memberships: Mapped[list["TeamMember"]] = relationship(lazy="selectin", viewonly=True)
 
     @property
     def role_names(self) -> list[str]:
         return sorted(r.role for r in self.roles)
+
+    @property
+    def permissions(self) -> frozenset[str]:
+        """Everything this person may do: roles, own grants, and grants to their teams."""
+        teams = [m.team for m in self.memberships if m.team.is_active]
+        extra = [*self.grants, *(g for t in teams for g in t.grants)]
+        return permissions_for(self.role_names) | {g.permission for g in extra if g.is_live}
+
+    @property
+    def may_sign_in(self) -> bool:
+        over = self.access_ends_on and self.access_ends_on < utcnow().date()
+        return self.is_active and not over
+
+
+class Team(Base, Stamped):
+    """People who work together. Work and access can be given to all of them."""
+
+    __tablename__ = "teams"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False, unique=True)
+    purpose: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: Sees and plans the work of the members.
+    lead_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    #: Modules whose unassigned work comes to this team by itself.
+    takes: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    #: Give the team's unassigned work to whoever fits best and has room.
+    assigns_itself: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+    grants: Mapped[list["AccessGrant"]] = relationship(lazy="selectin", viewonly=True)
+
+
+class TeamMember(Base):
+    __tablename__ = "team_members"
+
+    team_id: Mapped[int] = mapped_column(
+        ForeignKey("teams.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    added_by: Mapped[str] = mapped_column(String(320), nullable=False)
+    added_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+
+    team: Mapped["Team"] = relationship(lazy="selectin")
+
+
+class AccessGrant(Base, Stamped):
+    """One permission beyond the roles, for a person or a team, usually for a time."""
+
+    __tablename__ = "access_grants"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    team_id: Mapped[int | None] = mapped_column(
+        ForeignKey("teams.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    permission: Mapped[str] = mapped_column(String(100), nullable=False)
+    stage: Mapped[GrantStage] = mapped_column(
+        str_enum(GrantStage), nullable=False, default=GrantStage.ACTIVE, index=True
+    )
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    ends_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    asked_by: Mapped[str] = mapped_column(String(320), nullable=False)
+    decided_by: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    @property
+    def is_live(self) -> bool:
+        over = self.ends_on and self.ends_on < utcnow().date()
+        return self.stage == GrantStage.ACTIVE and not over
+
+    __table_args__ = (
+        CheckConstraint("(user_id IS NULL) <> (team_id IS NULL)", name="ck_grant_one_holder"),
+    )
 
 
 class UserRole(Base):
@@ -80,6 +191,97 @@ class UserSession(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    address: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    device: Mapped[str | None] = mapped_column(String(300), nullable=True)
+
+
+class AccountLink(Base):
+    """A one-time secret sent to somebody, or the pause between the two sign-in steps.
+
+    Only its hash is stored, so reading this table opens nothing.
+    """
+
+    __tablename__ = "account_links"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    #: invite, verify, reset or second_step
+    kind: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    email: Mapped[str] = mapped_column(String(320), nullable=False, index=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    token_sha256: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    #: For an invitation: the name, roles and teams that come with it.
+    details: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_by: Mapped[str] = mapped_column(String(320), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    #: Used, replaced or taken back.
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class SignUp(Base, Stamped):
+    """Somebody asking for an account. It opens nothing until a person agrees."""
+
+    __tablename__ = "sign_ups"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    email: Mapped[str] = mapped_column(String(320), nullable=False, unique=True)
+    full_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(300), nullable=False)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: unconfirmed, waiting, accepted or refused
+    state: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    decided_by: Mapped[str | None] = mapped_column(String(320), nullable=True)
+
+
+class RecoveryCode(Base):
+    """Opens the second step once when the phone is gone."""
+
+    __tablename__ = "recovery_codes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    code_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class AccessEvent(Base):
+    """One use of the public account pages: signing in, asking for a link, and so on."""
+
+    __tablename__ = "access_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    email: Mapped[str] = mapped_column(String(320), nullable=False, index=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    ok: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    address: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    device: Mapped[str | None] = mapped_column(String(300), nullable=True)
+
+
+class SecurityPolicy(Base, Stamped):
+    """The company's sign-in rules. One row, made when first changed."""
+
+    __tablename__ = "security_policy"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    #: Whether people may ask for an account by themselves.
+    sign_up: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    #: Only these address endings may ask. Empty means any.
+    domains: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    #: nobody, approvers (whoever approves or administers) or everyone
+    second_step: Mapped[str] = mapped_column(String(20), nullable=False, default="nobody")
+    session_hours: Mapped[int] = mapped_column(Integer, nullable=False, default=12)
+    idle_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=120)
+    updated_by: Mapped[str | None] = mapped_column(String(320), nullable=True)
 
 
 class AuditEvent(Base):
@@ -231,6 +433,35 @@ class WorkItem(Base, Stamped):
     completion_evidence: Mapped[str | None] = mapped_column(Text, nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_by: Mapped[str] = mapped_column(String(320), nullable=False)
+    team_id: Mapped[int | None] = mapped_column(
+        ForeignKey("teams.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    project_id: Mapped[int | None] = mapped_column(
+        ForeignKey("prototype_projects.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    #: The milestone it is a step of. Not the milestone's own reminder.
+    milestone_id: Mapped[int | None] = mapped_column(
+        ForeignKey("project_milestones.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    parent_id: Mapped[int | None] = mapped_column(
+        ForeignKey("work_items.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    #: Must agree before it counts as finished.
+    reviewer_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    starts_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    estimate_hours: Mapped[Decimal | None] = mapped_column(Numeric(7, 2), nullable=True)
+    labels: Mapped[list[str]] = mapped_column(
+        JSON, nullable=False, default=list, server_default="[]"
+    )
+    #: Seen only by the people on it.
+    is_private: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    #: Why the platform chose this person. Empty when a person chose.
+    assigned_because: Mapped[str | None] = mapped_column(Text, nullable=True)
+    state_since: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     #: Set by automations so re-running one cannot create the task twice.
     dedupe_key: Mapped[str | None] = mapped_column(String(200), nullable=True, unique=True)
 

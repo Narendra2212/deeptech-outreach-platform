@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hmac
+import ipaddress
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -11,10 +12,15 @@ from src.config.settings import Settings
 from src.core.identity import LOCAL_DEV, SHARED_KEY, IdentityService, Principal
 from src.core.permissions import SIGNED_IN, required_permission
 
+#: Getting in, for people who are not signed in yet. Each counts its attempts.
+PUBLIC_PAGES = (
+    "login", "login/code", "options", "sign-up", "confirm", "forgot", "reset", "invitation", "join",
+)  # fmt: skip
 #: Reachable without signing in. The interface must load before anyone can sign
 #: in to it; it contains markup and code but no data.
 PUBLIC_PATHS = frozenset(
-    {"/health", "/", "/ui", "/ui/", "/api/auth/login", "/api/public/unsubscribe"}
+    {"/health", "/", "/ui", "/ui/", "/api/public/unsubscribe"}
+    | {f"/api/auth/{page}" for page in PUBLIC_PAGES}
 )
 
 
@@ -40,6 +46,22 @@ async def authenticate(request: Request, settings: Settings) -> Principal | None
     return LOCAL_DEV if settings.is_development else None
 
 
+def caller_address(request: Request) -> str | None:
+    """Where a request came from, for counting attempts.
+
+    The forwarded address is believed only from our own proxy, which sits on a
+    private network and writes the last entry itself.
+    """
+    direct = request.client.host if request.client else None
+    try:
+        near = direct is not None and ipaddress.ip_address(direct).is_private
+        if near and (given := request.headers.get("X-Forwarded-For")):
+            return str(ipaddress.ip_address(given.rpartition(",")[2].strip()))
+    except ValueError:
+        pass
+    return direct
+
+
 def install(app: FastAPI, settings: Settings, session_maker) -> None:
     """Attach the guard. ``settings`` is read per request, not copied."""
     app.state.session_maker = session_maker
@@ -62,12 +84,20 @@ def install(app: FastAPI, settings: Settings, session_maker) -> None:
                         status_code=403,
                         content={"detail": f"This needs the {needed} permission"},
                     )
+                if principal.must_add_second_step and not path.startswith("/api/auth/"):
+                    return JSONResponse(
+                        status_code=403,
+                        content={"detail": "Add the second sign-in step to your account first"},
+                    )
             request.state.principal = principal
 
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        if path.startswith("/api"):
+            response.headers.setdefault("Cache-Control", "no-store")
         if path.startswith("/ui"):
             response.headers["Content-Security-Policy"] = (
                 "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "

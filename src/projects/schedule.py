@@ -73,13 +73,17 @@ class Step:
     day: int
     #: Positions, in this list, of what it waits for.
     after: tuple[int, ...] = ()
+    #: The work it takes, as tasks for the project's team.
+    tasks: tuple[str, ...] = ()
 
 
 #: Starting points to change. The days are only an even spread, not a promise.
 TEMPLATES: dict[str, tuple[str, tuple[Step, ...]]] = {
     "prototype": ("Build and show a prototype", (
-        Step("Goals and limits agreed", "The founders signed off what this prototype must show", 7),
-        Step("Budget approved", "The budget of this project is active", 14, (0,)),
+        Step("Goals and limits agreed", "The founders signed off what this prototype must show", 7,
+             (), ("Write down what it must show", "Agree what it need not do")),
+        Step("Budget approved", "The budget of this project is active", 14, (0,),
+             ("Get prices for the main parts", "Prepare the budget and ask for approval")),
         Step("Design ready to build", "The design review was held and its open points are closed",
              35, (0,)),
         Step("Parts ordered", "Every order on the parts list is placed", 42, (1, 2)),
@@ -89,7 +93,8 @@ TEMPLATES: dict[str, tuple[str, tuple[Step, ...]]] = {
              98, (5,)),
         Step("Tests done and written up", "The report shows each goal as met or not met",
              126, (6,)),
-        Step("Demonstration held", "It was shown, and the feedback is recorded", 140, (7,)),
+        Step("Demonstration held", "It was shown, and the feedback is recorded", 140, (7,),
+             ("Choose whom to invite", "Prepare the place and a fallback", "Record the feedback")),
     )),
     "grant": ("Carry out a funded project", (
         Step("Agreement signed and filed", "The signed copy is in Company documents", 7),
@@ -112,5 +117,53 @@ TEMPLATES: dict[str, tuple[str, tuple[Step, ...]]] = {
         Step("Results agreed with the customer", "They confirmed the results in writing",
              75, (4,)),
         Step("Decision on what follows", "A proposal, or a clear no, is recorded", 90, (5,)),
+    )),
+    "fundraise": ("Raise a funding round", (
+        Step("Story and numbers agreed", "The founders agreed the amount, its use and the plan", 14,
+             (), ("Agree the amount and what it pays for", "Bring the cash forecast up to date",
+                  "List every claim in the deck with its evidence")),
+        Step("Papers ready", "Everything on the diligence checklist is in the data room", 28, (0,),
+             ("Finish the pitch deck", "Put accounts, cap table and agreements in the data room",
+              "Have somebody outside read the deck")),
+        Step("Investors chosen", "The first list is ranked and each has a way in", 28, (0,),
+             ("Rank the investors on the list", "Ask for introductions")),
+        Step("First meetings held", "Each meeting has a recorded outcome", 63, (1, 2),
+             ("Prepare answers to hard questions", "Send what was promised after each meeting")),
+        Step("Terms agreed", "A term sheet is signed", 105, (3,),
+             ("Compare the terms on offer", "Have a lawyer read the term sheet")),
+        Step("Money received", "It arrived at the bank and the filings are done", 150, (4,),
+             ("Answer diligence questions", "Ask the company secretary for the filings needed")),
+    )),
+    "event": ("Take part in a fair or event", (
+        Step("Taking part decided", "The cost and the goal are agreed", 7, (),
+             ("Write down whom we want to meet there", "Get the costs of taking part")),
+        Step("Place and travel booked", "The confirmations are filed", 21, (0,),
+             ("Book the stand or tickets", "Book travel and stay")),
+        Step("Material ready", "Everything shown was checked against the evidence", 45, (0,),
+             ("Prepare the demonstration", "Order print material", "Arrange meetings beforehand")),
+        Step("Event attended", "Every contact is recorded with where we met", 60, (1, 2),
+             ("Record the contacts each evening",)),
+        Step("Followed up", "Everyone we promised something has it", 70, (3,),
+             ("Write to each contact", "Write down what we learned and whether to go again")),
+    )),
+    "launch": ("Tell the public about something new", (
+        Step("Message agreed", "The facts and their evidence are approved", 7, (),
+             ("Collect the facts and photographs", "Write the message in one page")),
+        Step("Content approved", "Every text went through marketing approval", 21, (0,),
+             ("Prepare the web page", "Prepare posts and email", "Prepare answers to questions")),
+        Step("Published", "It is out and the links are recorded", 28, (1,),
+             ("Publish and check every link",)),
+        Step("Result written up", "The figures were compared with the goal", 56, (2,),
+             ("Answer comments and questions", "Compare the result with the goal")),
+    )),
+    "company": ("Improve how the company works", (
+        Step("Problem and goal agreed", "The person who asked confirmed both", 7, (),
+             ("Write down what goes wrong today",)),
+        Step("Solution chosen", "Cost, risk and alternatives were compared", 21, (0,),
+             ("Compare at least two ways", "Ask the people it concerns")),
+        Step("In use", "The people concerned work with it", 45, (1,),
+             ("Try it with a small group", "Write the instructions")),
+        Step("Checked", "The goal was compared with what happened", 75, (2,),
+             ("Ask the users how it goes", "Decide what to change or keep")),
     )),
 }  # fmt: skip

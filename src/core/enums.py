@@ -15,6 +15,14 @@ class ApprovalState(StrEnum):
     EXECUTED = "executed"
 
 
+class GrantStage(StrEnum):
+    #: The person asked for it. Somebody who holds it decides.
+    ASKED = "asked"
+    ACTIVE = "active"
+    REFUSED = "refused"
+    ENDED = "ended"
+
+
 class WorkState(StrEnum):
     BACKLOG = "backlog"
     READY = "ready"

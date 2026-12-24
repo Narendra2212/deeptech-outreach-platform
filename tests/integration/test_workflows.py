@@ -4,6 +4,7 @@ from datetime import date, timedelta
 
 import pytest
 
+from src.core.models import WorkItem
 from src.workflows import service
 from src.workflows.catalogue import MODULES, RECIPES, TRIGGERS
 from src.workflows.service import RULES, check, run_rules
@@ -46,7 +47,8 @@ def test_every_recipe_is_a_rule_that_works_and_every_module_has_one():
     for t in TRIGGERS.values():
         assert bool(t.event) != bool(t.day)
         # A task made by a rule must not start a rule.
-        assert not (t.event and t.event[0].startswith("task."))
+        if t.event and t.event[0].startswith("task."):
+            assert t.hidden(WorkItem(kind="workflow", is_private=False))
     # A rule acts with no permission at all.
     assert not RULES.permissions
 
@@ -174,3 +176,29 @@ async def test_one_broken_rule_does_not_stop_the_others(company, maker, monkeypa
     monkeypatch.setattr(service, "_answer", real)
     # It is tried again, and the other does not answer twice.
     assert (await run(maker))["tasks"] == 1
+
+
+async def test_a_rule_can_give_its_tasks_to_a_team(company, maker):
+    finance, founder = await company("finance"), await company("founder")
+    team = await ok(founder.post("/api/teams", json={
+        "name": "Accounts", "members": [await user_id(finance)]}))  # fmt: skip
+    await ok(founder.post(W, json=RULE | {"team_id": team["id"], "to_owner": False}))
+    await bill(finance, number="B-9")
+    assert (await run(maker))["tasks"] == 1
+    (task,) = await work(finance)
+    assert task["team_id"] == team["id"] and task["assignee_id"] is None
+
+
+async def test_a_rule_can_answer_a_task_but_never_its_own(company, maker):
+    founder = await company("founder")
+    rule = {"name": "Unblock", "trigger": "task.moved",
+            "conditions": [{"field": "to", "op": "is", "value": "blocked"}],
+            "steps": [{"title": "Ask what is missing", "after_days": 1}],
+            "person_id": await user_id(founder)}  # fmt: skip
+    await ok(founder.post(W, json=rule))
+    task = await ok(founder.post("/api/tasks", json={"title": "Order parts"}))
+    await ok(founder.patch(f"/api/tasks/{task['id']}", json={"state": "blocked"}))
+    assert (await run(maker))["tasks"] == 1
+    (made,) = await work(founder)
+    await ok(founder.patch(f"/api/tasks/{made['id']}", json={"state": "blocked"}))
+    assert (await run(maker))["tasks"] == 0

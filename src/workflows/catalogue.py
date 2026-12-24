@@ -13,6 +13,8 @@ from typing import Any
 
 from src.compliance.models import Filing, FilingState
 from src.config.constants import MeetingStatus
+from src.core.enums import WorkPriority, WorkState
+from src.core.models import WorkItem
 from src.database.models import (
     Commitment,
     DiligenceRequest,
@@ -314,6 +316,14 @@ TRIGGERS: dict[str, Trigger] = {
                 InvestorMeeting, "#/meetings/{id}", lambda r: r.title,
                 ("meeting.closed", "investor_meeting"), owner=lambda r: None,
                 hidden=lambda r: bool(r.account_id) or r.status == MeetingStatus.CANCELLED),
+        Trigger("task.moved", "meetings", "A task moves to another state", "reports.write",
+                WorkItem, "#/tasks/{id}", lambda r: r.title, ("task.updated", "task"),
+                facts={"to": moved_to("New state", "state", WorkState),
+                       "priority": choice("Priority", "priority", WorkPriority),
+                       "label": Fact("Label", "text", lambda r, _: ", ".join(r.labels or ()))},
+                owner=lambda r: r.assignee_id,
+                # A rule never answers its own tasks, so rules cannot feed each other.
+                hidden=lambda r: r.is_private or r.kind in ("workflow", "document")),
         # Weekly report
         Trigger("report.prepared", "reports", "The weekly report is ready", "reports.read",
                 WeeklyReport, "#/weekly/{id}", lambda r: f"the week of {r.week_start}",
