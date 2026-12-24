@@ -46,6 +46,18 @@ resource "aws_security_group" "app" {
     }
   }
 
+  # HTTPS. Port 80 only sends browsers on to 443 and proves the domain is ours.
+  dynamic "ingress" {
+    for_each = var.https_public ? toset([80, 443]) : toset([])
+    content {
+      description = "Web"
+      from_port   = ingress.value
+      to_port     = ingress.value
+      protocol    = "tcp"
+      cidr_blocks = ["0.0.0.0/0"]
+    }
+  }
+
   # When api_public = false, NO inbound rule is created for the API port
   # at all. Reach it via SSM port forwarding instead:
   #   aws ssm start-session --target <instance-id> \

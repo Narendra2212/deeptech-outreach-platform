@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     company_timezone: str = Field(default="Asia/Kolkata", alias="COMPANY_TIMEZONE")
     # Address this service is reached at, for unsubscribe links in outreach.
     public_base_url: str | None = Field(default=None, alias="PUBLIC_BASE_URL")
+    # Written on the server by backup.sh after each good backup.
+    backup_status_file: str = Field(default="data/backup-status.json", alias="BACKUP_STATUS_FILE")
     # Where the company applies for grants from, and what it works on.
     company_country: str = Field(default="india", alias="COMPANY_COUNTRY")
     company_sectors: list[str] = Field(

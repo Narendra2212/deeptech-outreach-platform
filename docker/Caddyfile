@@ -1,0 +1,17 @@
+# HTTPS in front of the platform. Caddy gets and renews the certificate itself.
+# No access log: data-room and unsubscribe links carry their secret in the address.
+{
+	servers {
+		# HTTP/3 needs a UDP port that is not opened.
+		protocols h1 h2
+	}
+}
+
+{$APP_DOMAIN} {
+	encode gzip
+	header Strict-Transport-Security "max-age=31536000"
+	request_body {
+		max_size 25MB
+	}
+	reverse_proxy api:8000
+}

@@ -106,8 +106,8 @@ to 5 were not in the text received, so nothing here was checked against them.
 
 | Check | Result |
 |---|---|
-| Unit tests | 794 passed |
-| Integration tests, PostgreSQL, acceptance A to E included | 328 passed |
+| Unit tests | 803 passed |
+| Integration tests, PostgreSQL, acceptance A to E included | 329 passed |
 | ERPNext 16.64.0, running instance | 8 passed; not repeated since Marketing and later modules were added |
 | Interface walkthrough in Chromium | passed |
 | Migrations: empty, adopted, concurrent, reversed | passed |
@@ -134,7 +134,8 @@ of this version, load, and use by actual staff.
    to it, and see the sequence stop. **Next task**, and it needs the owner.
 2. Load the company facts and attach their evidence.
 3. Add a search provider key and run one search on each side.
-4. Schedule backups and put HTTPS in front of the server.
+4. Switch on backups and HTTPS. Prepared and rehearsed, not applied: [HTTPS_AND_BACKUPS.md](HTTPS_AND_BACKUPS.md).
+   HTTPS needs a domain name.
 
 ## Backlog for later releases, in order
 

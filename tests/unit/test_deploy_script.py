@@ -1,5 +1,6 @@
 """The deploy script and the pipeline step that runs it, against stand-in commands."""
 
+import gzip
 import json
 import os
 import re
@@ -150,13 +151,94 @@ def test_the_pipeline_reports_what_happened_on_the_server(run, statuses, code):
 
 
 def test_the_first_boot_script_fits_in_user_data():
-    """AWS refuses more than 16 KB, and Terraform puts all three files in it."""
+    """AWS refuses more than 16 KB, and Terraform puts these files in it, compressed."""
     files = (
-        ROOT / "infra/aws/templates/bootstrap.sh.tpl",
-        SCRIPT,
+        *(ROOT / "infra/aws/templates").iterdir(),
         ROOT / "docker/docker-compose.prod.yml",
+        ROOT / "docker/Caddyfile",
     )
-    assert sum(f.stat().st_size for f in files) + 512 < 16384, json.dumps([str(f) for f in files])
+    size = len(gzip.compress(b"".join(f.read_bytes() for f in files)))
+    assert size + 1024 < 16384, json.dumps([str(f) for f in files])
+    assert "base64gzip(templatefile(" in (ROOT / "infra/aws/ec2.tf").read_text()
+
+
+def env_of(tmp_path):
+    return dict(line.split("=", 1) for line in (tmp_path / ".env").read_text().splitlines())
+
+
+def test_a_domain_turns_https_on_and_hides_port_8000(run, tmp_path):
+    (tmp_path / "site.conf").write_text("APP_DOMAIN=app.example.com\nBACKUP_BUCKET=b\n")
+    done, _ = run(DEPLOY)
+    assert done.returncode == 0, done.stderr
+    env = env_of(tmp_path)
+    assert env["COMPOSE_PROFILES"] == "https" and env["API_BIND"] == "127.0.0.1"
+    assert env["PUBLIC_BASE_URL"] == "https://app.example.com"
+
+    (tmp_path / "site.conf").write_text("APP_DOMAIN=\n")
+    done, log = run([*DEPLOY, "restart"])
+    assert done.returncode == 0, done.stderr
+    env = env_of(tmp_path)
+    assert not {"COMPOSE_PROFILES", "API_BIND", "APP_DOMAIN", "FORWARDED_ALLOW_IPS"} & set(env)
+    assert env["PUBLIC_BASE_URL"] == "" and env["API_KEY"] == "a"
+    assert "rm -sf caddy" in log and "aws" not in log
+
+
+def test_without_a_domain_nothing_changes(run, tmp_path):
+    run(DEPLOY)
+    assert not {"COMPOSE_PROFILES", "API_BIND"} & set(env_of(tmp_path))
+    services = yaml.safe_load((ROOT / "docker/docker-compose.prod.yml").read_text())["services"]
+    assert services["caddy"]["profiles"] == ["https"]
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_backup_comes_before_the_change_and_stops_it_if_it_fails(run, tmp_path, fails):
+    (tmp_path / "backup.sh").write_text(
+        f'#!/bin/bash\necho "backup $*" >> "$LOG"\nexit {int(fails)}\n'
+    )
+    (tmp_path / "backup.sh").chmod(0o755)
+    docker = tmp_path / "bin" / "docker"
+    docker.write_text(
+        docker.read_text().replace('"$*" in\n', '"$*" in\n  *"running db"*) echo box ;;\n')
+    )
+    done, log = run(DEPLOY)
+    assert (done.returncode != 0) is fails
+    assert "backup local" in log
+    if fails:
+        assert " up " not in log
+    else:
+        assert log.index("backup local") < log.index(" up ")
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"COMMIT": "main"},
+        {"APP_DOMAIN": "https://app.example.com"},
+        {"APP_DOMAIN": "a.com; reboot"},
+        {"BACKUP_BUCKET": "s3://x"},
+    ],
+)
+def test_the_installer_refuses_bad_values(tmp_path, bad):
+    base = {"PATH": os.environ["PATH"], "DIR": str(tmp_path), "COMMIT": "a" * 40}
+    done = subprocess.run(
+        ["bash", str(ROOT / "infra/aws/install.sh")], env=base | bad, capture_output=True, text=True
+    )
+    assert done.returncode == 1 and "ERROR" in done.stderr
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_the_server_may_add_backups_but_not_read_or_delete_them():
+    class Loader(yaml.SafeLoader):
+        pass
+
+    Loader.add_multi_constructor(
+        "!", lambda load, tag, node: getattr(load, f"construct_{node.id}")(node)
+    )
+    stack = yaml.load((ROOT / "infra/aws/https-and-backups.yaml").read_text(), Loader)["Resources"]
+    (allowed,) = stack["AddBackups"]["Properties"]["PolicyDocument"]["Statement"]
+    assert allowed["Action"] == ["s3:PutObject", "s3:AbortMultipartUpload"]
+    assert stack["Backups"]["DeletionPolicy"] == "Retain"
+    assert all(stack["Backups"]["Properties"]["PublicAccessBlockConfiguration"].values())
 
 
 def test_no_service_switches_its_health_check_off():

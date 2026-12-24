@@ -47,15 +47,18 @@ resource "aws_instance" "app" {
   # runtime shell variables (populated by SSM/user-data at execution time,
   # not by Terraform), so passing it through templatefile() would wrongly
   # try to resolve its bash ${VAR} syntax as Terraform interpolation.
-  user_data = templatefile("${path.module}/templates/bootstrap.sh.tpl", {
+  # Compressed, because AWS refuses more than 16 KB. cloud-init unpacks it.
+  user_data_base64 = base64gzip(templatefile("${path.module}/templates/bootstrap.sh.tpl", {
     project_name       = var.project_name
     aws_region         = var.aws_region
     db_secret_arn      = aws_secretsmanager_secret.db.arn
     app_secret_arn     = aws_secretsmanager_secret.app.arn
     ecr_repository_url = aws_ecr_repository.app.repository_url
     deploy_script      = file("${path.module}/templates/deploy.sh")
+    backup_script      = file("${path.module}/templates/backup.sh")
+    caddyfile          = file("${path.module}/../../docker/Caddyfile")
     compose_file       = file("${path.module}/../../docker/docker-compose.prod.yml")
-  })
+  }))
 
   # user_data changes (e.g. editing deploy.sh/compose file) won't
   # re-trigger a replace by default in newer AWS provider versions since

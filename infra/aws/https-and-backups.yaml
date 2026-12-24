@@ -1,0 +1,121 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Backups and web access for the platform's server. Only adds things: the server,
+  its disk and its present rules are not changed. See docs/HTTPS_AND_BACKUPS.md.
+
+Parameters:
+  InstanceRole:
+    Type: String
+    Default: deeptech-outreach-production-instance-role
+    Description: Name of the role the server runs as. It gets leave to add backups, not to read or delete them.
+  ServerName:
+    Type: String
+    Default: deeptech-outreach-production
+    Description: Name tag of the server whose disks are copied every night.
+  SecurityGroup:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: The server's security group. Ports 80 and 443 are opened in it if OpenWeb is yes.
+  OpenWeb:
+    Type: String
+    AllowedValues: ["yes", "no"]
+    Default: "no"
+    Description: Open ports 80 and 443 to the internet. Say yes only when the domain is ready.
+
+Conditions:
+  Web: !Equals [!Ref OpenWeb, "yes"]
+
+Resources:
+  Backups:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "deeptech-outreach-backups-${AWS::AccountId}-${AWS::Region}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules: [{ObjectOwnership: BucketOwnerEnforced}]
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      # What is overwritten or deleted by mistake can still be brought back.
+      VersioningConfiguration: {Status: Enabled}
+      LifecycleConfiguration:
+        Rules:
+          - {Id: daily, Status: Enabled, Prefix: daily/, ExpirationInDays: 35}
+          - {Id: monthly, Status: Enabled, Prefix: monthly/, ExpirationInDays: 400}
+          - Id: leftovers
+            Status: Enabled
+            NoncurrentVersionExpiration: {NoncurrentDays: 30}
+            AbortIncompleteMultipartUpload: {DaysAfterInitiation: 7}
+
+  BackupsOnlyEncrypted:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Backups
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: OnlyOverTls
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource: [!GetAtt Backups.Arn, !Sub "${Backups.Arn}/*"]
+            Condition: {Bool: {"aws:SecureTransport": "false"}}
+
+  AddBackups:
+    Type: AWS::IAM::RolePolicy
+    Properties:
+      RoleName: !Ref InstanceRole
+      PolicyName: add-backups
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: [s3:PutObject, s3:AbortMultipartUpload]
+            Resource: [!Sub "${Backups.Arn}/daily/*", !Sub "${Backups.Arn}/monthly/*"]
+
+  SnapshotRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: dlm.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition: {StringEquals: {"aws:SourceAccount": !Ref "AWS::AccountId"}}
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSDataLifecycleManagerServiceRole"
+
+  NightlySnapshots:
+    Type: AWS::DLM::LifecyclePolicy
+    Properties:
+      Description: Nightly copies of the platform server disk
+      State: ENABLED
+      ExecutionRoleArn: !GetAtt SnapshotRole.Arn
+      PolicyDetails:
+        ResourceTypes: [INSTANCE]
+        TargetTags: [{Key: Name, Value: !Ref ServerName}]
+        Schedules:
+          - Name: nightly
+            CopyTags: true
+            CreateRule: {Interval: 24, IntervalUnit: HOURS, Times: ["21:30"]}
+            RetainRule: {Count: 7}
+
+  Web80:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: Web
+    Properties: {GroupId: !Ref SecurityGroup, IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: Web}
+  Web443:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: Web
+    Properties: {GroupId: !Ref SecurityGroup, IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: Web}
+
+Outputs:
+  BackupBucket:
+    Description: Give this to install.sh as BACKUP_BUCKET.
+    Value: !Ref Backups

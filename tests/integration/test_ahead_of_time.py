@@ -248,3 +248,30 @@ async def test_a_document_gives_its_dates(company):
     assert found["starts_on"]["value"] == "2026-04-01"
     assert found["expires_on"]["value"] == "2027-03-31"
     assert (await ok(founder.get(f"/api/documents/{made['id']}")))["expires_on"] is None
+
+
+async def test_administrators_hear_when_backups_stop(company, maker, tmp_path):
+    founder = await company("founder")
+    sales = await company("sales")
+    status = tmp_path / "status.json"
+    settings = get_settings().model_copy(
+        update={"app_env": "production", "backup_status_file": str(status)}
+    )
+
+    async def told(now):
+        async with maker() as session:
+            counts = await watch(session, settings, now=now)
+            await session.commit()
+        return counts.get("backups", 0)
+
+    now = utcnow()
+    assert await told(now) == 1  # none has ever been made
+    assert await told(now) == 0  # once a day
+    status.write_text(f'{{"last_ok": "{now:%Y-%m-%dT%H:%M:%SZ}", "bytes": 1}}')
+    assert await told(now + timedelta(hours=25)) == 0
+    assert await told(now + timedelta(hours=49)) == 1
+    status.write_text("not a report")
+    assert await told(now + timedelta(days=5)) == 1
+    for who, sees in ((founder, True), (sales, False)):
+        notes = await ok(who.get("/api/notifications"))
+        assert ("backup" in str(notes)) is sees

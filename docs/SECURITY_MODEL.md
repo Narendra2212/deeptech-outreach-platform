@@ -37,6 +37,8 @@ not exist yet.
 | Keeping personal data for ever | An approver can erase a person; the address stays blocked |
 | Leaked credentials | Encrypted at rest; the API returns only the last four characters |
 | Markup in names | Interface values are escaped; the content policy blocks inline scripts |
+| Passwords read on the way | HTTPS, once switched on; port 8000 then answers only on the server. **Not on yet** |
+| Losing the data, or an intruder deleting the backups | Nightly backup that is restored as a check; the server cannot read or delete those in the bucket. **Not on yet** |
 | New vulnerable dependency | `pip-audit` fails the build |
 
 ## AI
