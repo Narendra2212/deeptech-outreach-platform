@@ -163,6 +163,8 @@ _RULES: list[tuple[str, str, str]] = [
     (r".*", r"/api/spending/bills/[^/]+/payments(/.*)?", "finance.write"),
     (r"GET", r"/api/spending(/.*)?", "spending.read"),
     (r".*", r"/api/spending(/.*)?", "spending.write"),
+    (r"GET", r"/api/workflows(/.*)?", "settings.read"),
+    (r".*", r"/api/workflows(/.*)?", "settings.write"),
     (r"GET", r"/api/banking(/.*)?", "finance.read"),
     (r".*", r"/api/banking(/.*)?", "finance.write"),
     (r"POST", r"/api/tax/(rates/[^/]+/confirm|papers/[^/]+/reopen)", "tax.approve"),

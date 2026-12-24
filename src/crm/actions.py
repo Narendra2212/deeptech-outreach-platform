@@ -21,6 +21,7 @@ from src.database.types import utcnow
 PAGES = {
     "campaign": "campaigns",
     "grant_application": "grants/applications",
+    "fundraising_round": "fundraising/rounds",
     "investor_target": "fundraising/targets",
     "investor_firm": "fundraising/investors",
     "sales_account": "sales/accounts",

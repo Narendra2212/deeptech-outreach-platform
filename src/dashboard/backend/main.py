@@ -41,6 +41,7 @@ from src.dashboard.backend.routers import (
     skills as skills_router,
     spending as spending_router,
     tax as tax_router,
+    workflows as workflows_router,
 )
 from src.database.connection import AsyncSessionLocal, engine, get_db
 from src.database.migrate import upgrade_database
@@ -109,6 +110,7 @@ app.include_router(projects_router.router)
 app.include_router(spending_router.router)
 app.include_router(banking_router.router)
 app.include_router(tax_router.router)
+app.include_router(workflows_router.router)
 app.include_router(documents_router.router)
 app.include_router(automations_router.router)
 app.include_router(core_router.router)

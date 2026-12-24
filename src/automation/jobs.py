@@ -337,6 +337,12 @@ async def tax_papers(ctx: Context) -> dict[str, Any]:
     return await daily(ctx.session, ctx.settings)
 
 
+async def workflow_rules(ctx: Context) -> dict[str, Any]:
+    from src.workflows.service import run_rules
+
+    return await run_rules(ctx.session)
+
+
 async def weekly_report(ctx: Context) -> dict[str, Any]:
     from src.outreach.people import SYSTEM
     from src.reports.service import ReportError, prepare_if_due
@@ -435,6 +441,13 @@ _ALL = (
         "Starts the next topic of each content plan that is due, and writes drafts still missing.",
         "marketing", "0 2 * * *", prepare_content, rehearse_content,
         "Makes drafts only. An approver decides on each text and a person publishes it.",
+    ),
+    Job(
+        "workflow-rules", "Follow the workflow rules",
+        "Looks at what happened and which dates come up, and hands out the tasks of the rules "
+        "you switched on.",
+        "settings", "*/5 * * * *", workflow_rules,
+        approval="A rule can create tasks and tell people. It cannot send, pay or approve.",
     ),
     Job(
         "read-bank", "Read and match bank lines",

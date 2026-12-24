@@ -20,6 +20,7 @@ import src.reports.models  # noqa: F401, E402
 import src.sales.models  # noqa: F401, E402
 import src.spending.models  # noqa: F401, E402
 import src.tax.models  # noqa: F401, E402
+import src.workflows.models  # noqa: F401, E402
 from src.database.connection import AsyncSessionLocal, engine, get_db
 from src.database.models import Base
 

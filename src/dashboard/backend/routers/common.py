@@ -38,6 +38,7 @@ from src.sales.errors import SalesError
 from src.spending.service import SpendingError
 from src.tax.rules import TaxError
 from src.utils.site import SiteError
+from src.workflows.service import WorkflowError
 
 #: Rules that said no. Their own words are shown to the user.
 REFUSALS = (
@@ -54,6 +55,7 @@ REFUSALS = (
     FeedError,
     StatementError,
     TaxError,
+    WorkflowError,
     ApprovalError,
     OutreachGuardError,
     InvestorError,

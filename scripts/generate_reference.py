@@ -34,6 +34,7 @@ AREAS = {
     ),
     "Banking": ("bank_",),
     "Tax": ("tax_",),
+    "Workflow rules": ("workflow_",),
     "Company documents": ("company_document",),
     "Weekly report": ("weekly_report",),
     "Directory": ("crm_",),
