@@ -33,8 +33,11 @@ from src.projects.models import (
     Project,
     ProjectState,
 )
+from src.projects.schedule import TEMPLATES, forecast
 
 COMPLETE = "milestone.complete"
+#: Only these can be moved.
+MOVABLE = (MilestoneState.PLANNED, MilestoneState.IN_PROGRESS)
 OPEN = (MilestoneState.PLANNED, MilestoneState.IN_PROGRESS, MilestoneState.PENDING_APPROVAL)
 #: How long a finished milestone is news for an investor update.
 RECENT = timedelta(days=120)
@@ -232,6 +235,38 @@ class Projects:
         if "due_on" in changes:
             await self._tell_waiting(item, f"“{item.title}” is now due {item.due_on}", item.due_on)
         return item
+
+    async def take_forecast(self, project_id: int, expected: dict[int, date]) -> Project:
+        """Move the dates to what the forecast says, if it still says what was seen."""
+        project = await self.get(project_id, lock=True)
+        if project.state != ProjectState.ACTIVE:
+            raise ProjectError(f"The project is {project.state.value}")
+        moves = {m["id"]: m["to"] for m in forecast(project.milestones, today())["moves"]}
+        if moves != expected:
+            raise ProjectError("The plan changed meanwhile. Look at the forecast again.")
+        for item in list(project.milestones):
+            # What is being checked keeps its date until the check is over.
+            if item.id in moves and item.state in MOVABLE:
+                await self.change_milestone(item, {"due_on": moves[item.id]})
+        return project
+
+    async def add_plan(self, project_id: int, key: str, start: date) -> Project:
+        """Put a ready-made plan into an empty project, for somebody to adjust."""
+        if key not in TEMPLATES:
+            raise LookupError(f"No plan {key}")
+        project = await self.get(project_id, lock=True)
+        if any(m.state != MilestoneState.CANCELLED for m in project.milestones):
+            raise ProjectError("This project already has milestones")
+        made: list[Milestone] = []
+        for step in TEMPLATES[key][1]:
+            values = {
+                "title": step.title, "done_when": step.done_when,
+                "due_on": start + timedelta(days=step.day), "owner_id": project.owner_id,
+            }  # fmt: skip
+            waits = [made[n].id for n in step.after]
+            made.append(await self.add_milestone(project_id, values, waits))
+        await self.session.refresh(project, ["milestones"])
+        return project
 
     async def _link(self, project: Project, item: Milestone, waits_for: Iterable[int]) -> None:
         plan = {

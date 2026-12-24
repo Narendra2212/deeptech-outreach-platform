@@ -15,6 +15,9 @@ from sqlalchemy.orm.exc import StaleDataError
 from src.ai_engine.agents.base import AgentRefusalError
 from src.ai_engine.agents.providers import ModelCallError, ModelNotConfiguredError
 from src.automation.errors import AutomationError
+from src.banking.feeds import FeedError
+from src.banking.service import BankError
+from src.banking.statements import StatementError
 from src.company.profile import ProfileError
 from src.compliance.service import MAX_FILE, ComplianceError
 from src.core.approvals import ApprovalError
@@ -28,12 +31,16 @@ from src.integrations.gmail import GmailAuthError, GmailTransientError
 from src.investors.desk import InvalidTransitionError, InvestorError
 from src.marketing.service import ContentError
 from src.outreach.sending import DRAFT_PROVIDER, OutreachGuardError
+from src.prepared.service import PaperError
 from src.projects.service import ProjectError
 from src.reports.service import ReportError
 from src.sales.enums import Confidence
 from src.sales.errors import SalesError
 from src.spending.service import SpendingError
+from src.tax.rules import TaxError
+from src.utils.reading import ReadingError
 from src.utils.site import SiteError
+from src.workflows.service import WorkflowError
 
 #: Rules that said no. Their own words are shown to the user.
 REFUSALS = (
@@ -44,8 +51,14 @@ REFUSALS = (
     ComplianceError,
     ContentError,
     DocumentError,
+    PaperError,
     ProjectError,
     SpendingError,
+    BankError,
+    FeedError,
+    StatementError,
+    TaxError,
+    WorkflowError,
     ApprovalError,
     OutreachGuardError,
     InvestorError,
@@ -53,6 +66,7 @@ REFUSALS = (
     GrantError,
     ProfileError,
     ReportError,
+    ReadingError,
     SiteError,
     GmailAuthError,
     GmailTransientError,

@@ -1,6 +1,6 @@
 # Implementation status
 
-Updated 2026-12-23. Earlier work is described in
+Updated 2026-12-24. Earlier work is described in
 [history/STATUS_2026-12-20.md](history/STATUS_2026-12-20.md).
 
 **Release 1 is fundraising, investor outreach, B2B sales and the shared CRM.** It is
@@ -69,12 +69,14 @@ to 5 were not in the text received, so nothing here was checked against them.
 | 7 | Double-entry ledger, invoices, payments, statements | External | ERPNext, `src/erp` | `test_erpnext_live` | GST is held in one unclassified account; sales invoices are refused until it is split |
 | 7 | Management accounts, runway, round model | Verified | `src/finance` | `test_finance_*` | Not yet fed from ERPNext |
 | 7 | Budgets by prototype, purchase requests, bills, payments made, planned against actual, live runway | New | `src/spending`, Spending & budgets | `test_spending`, `test_spending_outlook`, UI walkthrough | Management figures, not accounts. Balances and payments are typed in. Not passed on to ERPNext; the accountant gets a spreadsheet |
-| 7 | GST/TDS configuration, bank feeds | Not started | | | Needs an accountant and a bank provider |
+| 7 | Bank statements from CSV or Excel, matching to payments and receipts, rules, cash balance | New | `src/banking`, Banking | `test_banking`, `test_bank_statements`, UI walkthrough | It pays nobody. Tested with made-up statements in the layouts of common banks |
+| 7 | Bank feed from RazorpayX, read only | New | `src/banking/feeds.py` | `test_banking` | **Stand-in only**: never run against the live service. Needs the company's key |
+| 7 | GST and TDS: rates, tax on each bill, GSTR-2B comparison, customer invoices, challans, monthly papers closed by the accountant | New | `src/tax`, GST & TDS | `test_tax`, `test_tax_rules`, UI walkthrough | Working papers, not returns. Nothing is filed. It holds no rate until one is entered with its source and confirmed by a second person. The GSTR-2B reader was **not tried on a real portal file** |
 | 8 | Purchase order, receipt, bill, payment, each approved | External | Operations | `test_erpnext_live` | RFQ and quote comparison exist in ERPNext but are not connected or tested |
 | 9 | Items, stock, projected quantity, shortages | External | `src/erp/handoff.py` | `test_erpnext_live` | Serial numbers, calibration and assets not configured |
 | 10 | Customer project created from an order | External | `src/erp/handoff.py` | `test_erpnext_live` | |
-| 10 | Tasks with evidence, deadlines, reminders | New | `src/core/work.py`, Inbox | `test_platform_core` | No Gantt, Kanban or critical path in the platform |
-| 10 | Prototype projects: milestones, order, cost, accepted proof, links to grants and investor updates | New | `src/projects`, Prototype projects | `test_projects`, UI walkthrough | A list with dates, no Gantt chart. Dates do not move by themselves |
+| 10 | Tasks with evidence, deadlines, reminders | New | `src/core/work.py`, Inbox | `test_platform_core` | No Gantt or Kanban in the platform |
+| 10 | Prototype projects: milestones, order, cost, accepted proof, links to grants and investor updates | New | `src/projects`, Prototype projects | `test_projects`, `test_schedule`, UI walkthrough | A list with dates, no Gantt chart. Ready plans, and a forecast of the finish and what decides it. Dates move only when a person agrees |
 | 11 | Engineering change requests, revisions, test records | Not started | | | ERPNext refuses edits to a submitted BOM |
 | 12 | BOM, work order, material consumption | External | Operations | `test_erpnext_live` | Quality inspection is approvable but was not tested |
 | 13 | Customer support, warranty, service | Not started | | | |
@@ -89,20 +91,23 @@ to 5 were not in the text received, so nothing here was checked against them.
 | 19 | Drafting agents, 70 skills, review | Verified | `src/ai_engine` | `test_agents_api`, `test_cfo_agent` | Never run against a real model |
 | 19 | Agent registry: inputs, tools, sources, cost, retries, time limit, review | New | `src/agents`, AI agents | `test_agents_run`, UI walkthrough | Fundraising, sales, marketing and CRM only |
 | 20 | Scheduled jobs: history, rehearsal, retries, problems, switching off, schedule | New | `src/automation`, Automation centre | `test_automations`, UI walkthrough | |
-| 20 | Weekly company report: sixteen parts by role, compared with the week before, comments, review | New | `src/reports`, Weekly report | `test_weekly_report`, `test_erpnext_live`, UI walkthrough | Engineering changes, warranty and HR are named as missing until those modules exist. No separate project report |
-| 20 | Configurable workflows | Not started | | | |
+| 20 | Weekly company report: seventeen parts by role, compared with the week before, comments, review | New | `src/reports`, Weekly report | `test_weekly_report`, `test_erpnext_live`, UI walkthrough | Engineering changes, warranty and HR are named as missing until those modules exist. No separate project report |
+| 20 | Workflow rules: 29 ready recipes across all modules, and rules of one's own | New | `src/workflows`, Automation centre | `test_workflows`, UI walkthrough | A rule creates tasks and tells people. It cannot send, pay, sign, file or approve. All are off until switched on |
+| 20 | Prepared papers: investor update, use of grant money, monthly money, sales, marketing and project reviews, data room check, compliance calendar | New | `src/prepared`, Prepared papers | `test_ahead_of_time`, UI walkthrough | From records only, with gaps left visible. A person finishes and uses them |
+| 20 | Notices: budget nearly used, short runway, missing monthly bill, grant that may suit, waiting decisions, meetings without outcome, morning brief | New | `src/crm/watch.py` | `test_ahead_of_time` | Inside the application only |
+| 20 | Reading bills, document dates and meeting notes to fill in forms | New | `src/utils/reading.py` | `test_reading`, `test_ahead_of_time`, UI walkthrough | Plain patterns on text PDFs. Scans are not read. Never tried on the company's own bills |
 | 21 | Overview, next actions, approvals, search, role-based menus | New | `src/dashboard/frontend` | UI walkthrough, `test_ui_serving` | The calendar covers compliance dates only |
 | 22–24 | Accounts, roles, sessions, audit, startup migrations | New | `src/core` | `test_platform_core` | No second factor or single sign-on |
 | 24 | Customer and vendor portals | Not started | | | No portal role exists, so nobody outside has access |
 | 27 | Reports from the ledger | External | Operations | `test_erpnext_live` | |
 | 28 | Account import: preview, duplicates, undo | New | `/api/sales/imports` | `test_sales` | Accounts only. Financial CSV import exists on the command line |
 
-## Verification on 2026-12-23
+## Verification on 2026-12-24
 
 | Check | Result |
 |---|---|
-| Unit tests | 744 passed |
-| Integration tests, PostgreSQL, acceptance A to E included | 287 passed |
+| Unit tests | 794 passed |
+| Integration tests, PostgreSQL, acceptance A to E included | 328 passed |
 | ERPNext 16.64.0, running instance | 8 passed; not repeated since Marketing and later modules were added |
 | Interface walkthrough in Chromium | passed |
 | Migrations: empty, adopted, concurrent, reversed | passed |
@@ -146,7 +151,9 @@ of this version, load, and use by actual staff.
 
 - **ERPNext hosting.** It needs about 4 GB of memory and does not fit on the
   present t3.medium, so a larger or second server has a monthly cost.
-- **GST and TDS treatment**, from an accountant.
+- **GST and TDS rates and treatment**, entered with their official source and confirmed by
+  the accountant. The platform decides none of it.
+- **Bank feed.** Statements work without one. RazorpayX needs its key and account number.
 - **Compliance rules and dates**, from the CA, company secretary, lawyer and drone
   consultant. The register starts empty of them on purpose.
 - **Google permissions.** `gmail.send` sends. `gmail.compose` adds drafts,

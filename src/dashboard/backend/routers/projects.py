@@ -29,6 +29,7 @@ from src.dashboard.backend.routers.common import (
 from src.dashboard.backend.routers.core import approval_out
 from src.projects import service
 from src.projects.models import Milestone, MilestoneProof, Project, ProjectState
+from src.projects.schedule import TEMPLATES, forecast
 from src.projects.service import Projects, problems, progress
 from src.spending.models import Budget
 from src.spending.service import NOTHING, usage
@@ -181,7 +182,8 @@ async def choices(session: Session, caller: Caller):
                 ],
             }
             for g in grants
-        ]
+        ],
+        "plans": [{"key": k, "name": name} for k, (name, _) in TEMPLATES.items()],
     }
 
 
@@ -351,6 +353,51 @@ async def get_project(project_id: int, session: Session, caller: Caller):
         "plan": await _milestones(session, caller, item.milestones),
         "budgets": budgets,
     }
+
+
+class MoveDateIn(In):
+    id: int
+    to: date
+
+
+class ForecastIn(In):
+    #: The moves that were shown, so nothing else is changed than was agreed to.
+    moves: Annotated[list[MoveDateIn], Field(min_length=1, max_length=300)]
+
+
+class PlanIn(In):
+    template: Annotated[str, Field(max_length=40)]
+    starts_on: date
+
+
+@router.get("/{project_id}/forecast")
+async def show_forecast(project_id: int, session: Session, caller: Caller):
+    """When the plan can still be ready, from its own dates. Changes nothing."""
+    async with refusals():
+        item = await _service(session, caller).get(project_id)
+    return json_safe(forecast(item.milestones, today()))
+
+
+@router.post("/{project_id}/forecast")
+async def take_forecast(project_id: int, payload: ForecastIn, session: Session, caller: Caller):
+    """Take the forecast's dates over into the plan."""
+    async with refusals():
+        item = await _service(session, caller).take_forecast(
+            project_id, {m.id: m.to for m in payload.moves}
+        )
+        await session.commit()
+        return project_out(item, caller)
+
+
+@router.post("/{project_id}/plan", status_code=201)
+async def add_plan(project_id: int, payload: PlanIn, session: Session, caller: Caller):
+    """Fill an empty project with a ready-made plan."""
+    async with refusals():
+        item = await _service(session, caller).add_plan(
+            project_id, payload.template, payload.starts_on
+        )
+        await session.commit()
+        return project_out(item, caller)
 
 
 @router.patch("/{project_id}")

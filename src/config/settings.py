@@ -58,6 +58,11 @@ class Settings(BaseSettings):
     erp_api_secret: str | None = Field(default=None, alias="ERP_API_SECRET")
     erp_company: str | None = Field(default=None, alias="ERP_COMPANY")
 
+    # Bank transactions, read only.
+    razorpayx_key_id: str | None = Field(default=None, alias="RAZORPAYX_KEY_ID")
+    razorpayx_key_secret: str | None = Field(default=None, alias="RAZORPAYX_KEY_SECRET")
+    razorpayx_account_number: str | None = Field(default=None, alias="RAZORPAYX_ACCOUNT_NUMBER")
+
     # Database
     database_url: PostgresDsn = Field(
         default="postgresql://postgres:postgres@localhost:5432/deeptech_outreach",

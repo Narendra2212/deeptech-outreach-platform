@@ -21,6 +21,7 @@ from src.database.types import utcnow
 PAGES = {
     "campaign": "campaigns",
     "grant_application": "grants/applications",
+    "fundraising_round": "fundraising/rounds",
     "investor_target": "fundraising/targets",
     "investor_firm": "fundraising/investors",
     "sales_account": "sales/accounts",
@@ -33,6 +34,7 @@ PAGES = {
     "purchase": "spending/purchases",
     "bill": "spending/bills",
     "company_document": "documents",
+    "tax_paper": "tax/papers",
 }
 
 
@@ -42,12 +44,14 @@ async def _company_actions(session: AsyncSession, by: Principal, until: datetime
     from src.documents.service import SIGN
     from src.projects.service import COMPLETE
     from src.spending import service as spending
+    from src.tax.service import PAPER
 
     steps = {
         COMPLETE: ("projects.write", "The proof was accepted. Record it as finished"),
         spending.BUDGET: ("spending.write", "Approved. Put it into force"),
         spending.PURCHASE: ("spending.write", "Approved. Place the order and record it"),
         SIGN: ("documents.write", "Approved. Have it signed and file the signed copy"),
+        PAPER: ("tax.write", "Approved. Close the month"),
         spending.BILL: ("finance.write", "Approved. Pay it at the bank and record it"),
     }
     for action, (needed, what) in steps.items():
@@ -57,6 +61,12 @@ async def _company_actions(session: AsyncSession, by: Principal, until: datetime
                 if asker == by.name or needed == "finance.write":
                     add("approved", summary, what, page_of(kind, item_id))
     if by.can("finance.write"):
+        from src.banking.service import waiting
+
+        count, _ = await waiting(session)
+        if count:
+            add("bank", f"{count} bank lines to explain", "Nothing recorded fits them",
+                "#/banking")  # fmt: skip
         for bill in await spending.bills_due(session, until.date(), by):
             add("bill", f"{bill.vendor}, {bill.number}", "Bill to pay",
                 page_of("bill", bill.id), end_of(bill.due_on or bill.billed_on))  # fmt: skip

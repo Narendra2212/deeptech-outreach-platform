@@ -99,12 +99,12 @@ async def test_the_week_is_the_companys_not_the_servers():
     assert sunday.end == date(2026, 12, 13)
 
 
-async def test_a_founder_gets_all_sixteen_parts(company):
+async def test_a_founder_gets_all_seventeen_parts(company):
     founder = await company("founder")
     report = await prepare(founder)
     assert [s["key"] for s in report["sections"]] == [
         "decisions", "fundraising", "grants", "sales", "marketing", "cash", "spending",
-        "procurement", "inventory", "projects", "engineering", "production", "customers",
+        "tax", "procurement", "inventory", "projects", "engineering", "production", "customers",
         "documents", "people", "compliance",
     ]  # fmt: skip
 

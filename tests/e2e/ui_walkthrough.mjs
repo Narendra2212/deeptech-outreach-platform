@@ -69,6 +69,18 @@ async function signIn(page, email) {
   await page.waitForSelector('#shell:not([hidden])');
   await settled(page);
 }
+/** A small real PDF with these lines on one page. */
+function pdf(text) {
+  const body = `BT /F1 12 Tf 40 780 Td 16 TL ${text.map((t) => `(${t}) Tj T*`).join(' ')} ET`;
+  const parts = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${body.length} >>\nstream\n${body}\nendstream`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+  let out = '%PDF-1.4\n';
+  const at = parts.map((part, n) => { const from = out.length; out += `${n + 1} 0 obj\n${part}\nendobj\n`; return from; });
+  const xref = out.length;
+  out += `xref\n0 6\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}`;
+  return Buffer.from(`${out}trailer << /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
+}
 const person = (name, role) => ({ full_name: name, email: `${name.toLowerCase()}@example.com`, role, password: PASSWORD });
 
 try {
@@ -500,6 +512,58 @@ try {
   await founder.getByText('10,941,000').first().waitFor();
   await shot(founder, 'cash');
 
+  // The bank's statement: read from a file, and tied to the payment by itself.
+  await go(founder, 'banking/accounts');
+  await press(founder, 'Add an account');
+  await fill(founder, { name: 'Current account', bank: 'Example Bank', last_digits: '4321' });
+  await press(founder, 'Read a statement');
+  const lines = [`${day(0)},NEFT UTR 1 ABC MOTORS,59000,,941000`, `${day(0)},BANK CHARGES ${tag},118,,940882`];
+  await founder.locator('dialog[open] input[type=file]').setInputFiles({ name: 'statement.csv', mimeType: 'text/csv',
+    buffer: Buffer.from(['Date,Narration,Debit,Credit,Balance', ...lines].join('\n')) });
+  await founder.locator('dialog[open] [type=submit]').click();
+  await founder.locator('dialog[open] [name=agree]').check();
+  await founder.getByRole('button', { name: 'Add them' }).click();
+  await founder.getByText('1 matched').first().waitFor();
+  await shot(founder, 'bank-account');
+  await go(founder, 'banking');
+  await press(founder, 'Say what it was');
+  await fill(founder, { meaning: 'bank_charge', contains: 'BANK CHARGES' });
+  await founder.getByText('Every line is explained.').waitFor();
+  await go(founder, 'banking/lines/all');
+  await founder.getByText('matched', { exact: true }).first().waitFor();
+  await shot(founder, 'bank-lines');
+
+  // GST and TDS: the setup, a rate a second person confirms, and a bill's details.
+  await go(founder, 'tax/setup');
+  await press(founder, 'Fill in');
+  await fill(founder, { legal_name: 'Example Robotics Private Limited' });
+  await go(founder, 'tax/rates');
+  await press(founder, 'Add a rate');
+  await fill(founder, { kind: 'tds', code: 'EXAMPLE', description: `Example only ${tag}`, percent: '10', starts_on: day(-300), source_url: 'https://example.gov.in/rates' });
+  await shot(founder, 'tax-rates');
+  await go(second, 'tax/rates');
+  await press(second, 'Confirm');
+  await second.locator('.pill', { hasText: 'confirmed' }).first().waitFor();
+  await go(founder, 'tax/bills');
+  await founder.locator('#view tbody a').first().click();
+  await settled(founder);
+  await press(founder, 'Check and confirm');
+  await shot(founder, 'tax-bill');
+  await founder.locator('dialog[open]').getByRole('button', { name: 'Cancel' }).click();
+
+  // A PDF bill fills in the form; a person checks it before it is kept.
+  await go(founder, 'spending/bills');
+  await press(founder, 'Read from a PDF');
+  await founder.locator('dialog[open] input[type=file]').setInputFiles({ name: 'scan.pdf', mimeType: 'application/pdf',
+    buffer: pdf(['Tax Invoice', 'Frame Makers Pvt Ltd', `Invoice No: FM/${tag}`, `Invoice Date: ${day(0)}`, 'Grand Total Rs. 11,800.00']) });
+  await founder.locator('dialog[open] [type=submit]').click();
+  await founder.getByText('Read from: “Grand Total Rs. 11,800.00”').waitFor();
+  assert.equal(await founder.locator('dialog[open] [name=amount]').inputValue(), '11800.00');
+  await shot(founder, 'bill-read');
+  await fill(founder, {});
+  await founder.waitForURL(/spending\/bills\/\d+/);
+  await founder.getByRole('cell', { name: 'scan.pdf' }).waitFor();
+
   await go(founder, flight);
   await press(founder, 'Attach file');
   await putFile('flight-log.txt');
@@ -615,12 +679,52 @@ try {
   await job.getByRole('button', { name: 'Switch on' }).click();
   await job.getByRole('button', { name: 'Switch off' }).waitFor();
 
+  // Rules: a ready recipe is switched on, and one is made by hand.
+  await go(founder, 'automations/recipes');
+  await shot(founder, 'recipes');
+  await founder.locator('#view tr').getByRole('button', { name: 'Switch on', exact: true }).first().click();
+  await fill(founder, { person_id: { label: 'Founder' } });
+  await founder.locator('.pill', { hasText: 'on' }).first().waitFor();
+  await go(founder, 'automations/rules');
+  await press(founder, 'Make a rule');
+  await founder.locator('dialog[open] [name=trigger]').selectOption('bill.added');
+  await founder.locator('dialog[open] [type=submit]').click();
+  await founder.locator('dialog[open] [name=steps]').fill('Compare with the order +2');
+  await fill(founder, { name: `Large bills ${tag}`, field: 'amount', op: 'at_least', value: '50000' });
+  await founder.getByText('Compare with the order (2 days)').waitFor();
+  await founder.getByText('only if amount is at least 50000').waitFor();
+  await shot(founder, 'rules');
+
+  // Papers: prepared from the records, finished by a person.
+  await go(founder, 'papers');
+  await founder.locator('#view tr', { hasText: 'Monthly money summary' }).getByRole('button', { name: 'Prepare now' }).click();
+  await founder.locator('#view a', { hasText: 'Money, ' }).first().click();
+  await settled(founder);
+  await founder.getByText('Check before using it').waitFor();
+  await press(founder, 'Edit');
+  await fill(founder, { body: '# Money\n\nChecked with the accountant.' });
+  await founder.locator('.pill', { hasText: 'edited' }).waitFor();
+  await shot(founder, 'paper');
+
+  // A ready plan, begun too long ago, says when it can still be ready.
+  await go(founder, 'projects');
+  await press(founder, 'New project');
+  await fill(founder, { name: `Pilot ${tag}` });
+  await founder.waitForURL(/projects\/\d+/);
+  await press(founder, 'Use a ready plan');
+  await fill(founder, { template: 'pilot', starts_on: day(-40) });
+  await founder.getByText('Where the plan is heading').waitFor();
+  await shot(founder, 'forecast');
+  await press(founder, 'Move the dates');
+  await founder.getByText('Where the plan is heading').waitFor({ state: 'detached' });
+
   // Everything else opens without an error.
   for (const view of ['overview', 'inbox', 'weekly', 'compliance/calendar', 'erp', 'finance', 'fundraising', 'fundraising/investors', 'fundraising/messages',
     'fundraising/data_room', 'campaigns', 'grants', 'grants/applications', 'agents', 'skills', 'settings',
     'admin/approvals', 'admin/audit', 'sales/leads', 'sales/accounts', 'sales/opportunities', 'sales/orders',
     'agents/runs', 'agents/to_review', 'agents/finance_skills', 'directory', 'directory/investors', 'directory/investor_people',
-    'directory/contacts', 'directory/companies/duplicates', 'automations/history', 'automations/problems', 'company', 'meetings', 'marketing', 'marketing/calendar',
+    'directory/contacts', 'directory/companies/duplicates', 'automations/history', 'automations/recipes', 'automations/rules', 'automations/answered', 'papers',
+    'banking', 'banking/accounts', 'banking/rules', 'tax', 'tax/bills', 'tax/portal', 'tax/invoices', 'tax/tds', 'tax/rates', 'tax/setup', 'automations/problems', 'company', 'meetings', 'marketing', 'marketing/calendar',
     'projects', 'spending', 'spending/purchases', 'spending/bills', 'spending/cash', 'documents', 'documents/kind/nda',
     'sales/messages', 'sales/tenders', 'sales/products', 'sales/capabilities', 'sales/segments']) {
     await go(founder, view);
@@ -634,7 +738,7 @@ try {
   assert.match(founder.url(), /sales\//);
 
   await founder.setViewportSize({ width: 390, height: 800 });
-  for (const view of [weekly, prototype, money, purchase, 'spending/cash', paper, 'campaigns', 'fundraising/investors', 'sales/leads']) await go(founder, view);
+  for (const view of [weekly, prototype, money, purchase, 'spending/cash', paper, 'banking', 'tax', 'automations/recipes', 'papers', 'campaigns', 'fundraising/investors', 'sales/leads']) await go(founder, view);
   await shot(founder, 'phone');
   const overflow = await founder.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert.ok(overflow <= 0, `the page is ${overflow}px wider than a phone`);

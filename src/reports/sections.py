@@ -8,7 +8,7 @@ figure must never look like a zero.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Collection
 from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.banking.service import waiting
 from src.compliance.models import Applicability, Obligation
 from src.compliance.service import attention, current_filing
 from src.config.constants import (
@@ -79,6 +80,8 @@ from src.sales.models import (
 )
 from src.spending.models import Bill, BillPayment
 from src.spending.service import bills_due, outlook, over_budget, paid as paid_on
+from src.tax.models import TaxProfile
+from src.tax.service import summary as tax_summary, unpaid_invoices
 
 #: Runway shorter than this is pointed out.
 SHORT_RUNWAY = Decimal(6)
@@ -268,6 +271,11 @@ class Week:
         """The last full week, Monday to Sunday by the company's calendar."""
         today = now.replace(tzinfo=UTC).astimezone(zone).date()
         start = today - timedelta(days=today.weekday() + 7)
+        return cls.of(start, start + timedelta(days=6), now, zone)
+
+    @classmethod
+    def of(cls, start: date, end: date, now: datetime, zone: ZoneInfo) -> Week:
+        """Any other period, for a paper that covers a month."""
 
         def utc(day: date) -> datetime:
             local = datetime.combine(day, time(), zone)
@@ -275,11 +283,11 @@ class Week:
 
         return cls(
             start=start,
-            end=start + timedelta(days=6),
-            today=today,
+            end=end,
+            today=now.replace(tzinfo=UTC).astimezone(zone).date(),
             now=now,
             since=utc(start),
-            until=utc(start + timedelta(days=7)),
+            until=utc(end + timedelta(days=1)),
         )
 
     def holds(self, column: Any) -> Any:
@@ -293,7 +301,7 @@ class Builder:
         self.week = week
         self.settings = settings
 
-    async def build(self) -> list[dict[str, Any]]:
+    async def build(self, only: Collection[str] | None = None) -> list[dict[str, Any]]:
         parts = [
             (self._decisions, "decisions", "Decisions needed", "reports.read"),
             (self._fundraising, "fundraising", "Fundraising", "fundraising.read"),
@@ -302,6 +310,7 @@ class Builder:
             (self._marketing, "marketing", "Marketing", "marketing.read"),
             (self._cash, "cash", "Cash and runway", "finance.read"),
             (self._spending, "spending", "Spending and budgets", "finance.read"),
+            (self._tax, "tax", "Bank, GST and TDS", "finance.read"),
             (self._procurement, "procurement", "Purchasing", "procurement.read"),
             (self._inventory, "inventory", "Stock shortages", "inventory.read"),
             (self._projects, "projects", "Projects and milestones", "projects.read"),
@@ -315,6 +324,8 @@ class Builder:
         ]
         done = []
         for fill, key, title, needs in parts:
+            if only is not None and key not in only:
+                continue
             section = Section(key, title, needs)
             await fill(section)
             done.append(asdict(section))
@@ -830,6 +841,29 @@ class Builder:
                 f"#/spending/budgets/{line.budget_id}",
                 alert=True,
             )
+
+    async def _tax(self, s: Section) -> None:
+        """What the bank and the tax papers still wait for."""
+        lines, _ = await waiting(self.session)
+        s.count("Bank lines nobody has explained", lines, alert=lines > 0)
+        if await self.session.get(TaxProfile, 1) is None:
+            s.gap(
+                "The company's tax registrations are not filled in, so no tax papers are prepared"
+            )
+            return
+        todo = await tax_summary(self.session)
+        s.count("Bills without confirmed tax details", todo["bills_to_confirm"])
+        s.count("On the GST portal without a bill", todo["portal"]["no_bill"], alert=True)
+        s.count("Different on the GST portal", todo["portal"]["differs"], alert=True)
+        month = self.week.today.strftime("%Y-%m")
+        for period, tax in todo["tds_to_pay"].items():
+            s.item(f"TDS of {period} to pay to the tax office", f"INR {tax:,.2f}", "#/tax/tds",
+                   alert=period < month)  # fmt: skip
+        for item in await unpaid_invoices(self.session):
+            late = bool(item.due_on and item.due_on < self.week.today)
+            due = _days(item.due_on, self.week.today) if item.due_on else "no due date"
+            s.item(f"Owed by {item.customer}, {item.number}", f"INR {item.left:,.2f}, {due}",
+                   "#/tax/invoices", alert=late)  # fmt: skip
 
     async def _documents(self, s: Section) -> None:
         """Only papers open to the whole company; the rest reach their owners directly."""

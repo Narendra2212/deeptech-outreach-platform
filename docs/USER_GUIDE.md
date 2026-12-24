@@ -145,6 +145,10 @@ stay in the engineering software.
 5. **Allow for investors** sets the exact words that the investor update may use.
    Nothing else about a milestone reaches investors.
 
+**Use a ready plan** fills an empty project with milestones to adjust. When dates slip,
+**Where the plan is heading** shows when it can still be ready and what decides that. Dates
+change only if you press **Move the dates**.
+
 ## Spending and budgets
 
 These are management figures. The official accounts stay with your accountant or in
@@ -166,6 +170,51 @@ ERPNext, so enter nothing here as a replacement for them.
 
 If stock purchases already go through ERPNext, keep them there. Do not enter the same
 purchase in both.
+
+**Read from a PDF** fills in the bill form and shows the words each value came from. Check
+every field; nothing is saved before you press Record. Scans without text cannot be read.
+
+## Banking
+
+The platform reads what the bank says. It cannot pay, and never asks for a bank
+password, PIN or OTP.
+
+1. **Accounts**: add the account with its last four digits only.
+2. Download a statement as CSV or Excel from net banking and press **Read a statement**.
+   Check the totals it shows, then add the lines. Lines already there are not added twice.
+3. Lines that certainly belong to a recorded payment or receipt are matched. The rest wait
+   under **Lines**: choose a suggestion, or say what it was. You can have every such line
+   treated the same way from then on.
+
+## GST and TDS
+
+Working papers for your accountant. Nothing is filed or paid from here.
+
+1. **Setup**: the registered name, GSTIN and TAN, once the company has them.
+2. **Rates**: enter each rate with the government page it comes from. A second person who
+   may approve tax, such as the accountant, confirms it.
+3. **Bills**: check and confirm the tax details of each bill. Earlier bills and the portal's
+   statement give suggestions.
+4. **Portal**: read the GSTR-2B JSON file you downloaded. Differences to your bills are listed.
+5. **Invoices**: copies of what you billed, and what customers have paid.
+6. **Tds**: what is owed for each month, and the challans you paid.
+7. **Papers**: last month is worked out every morning. Send it to the accountant for
+   approval, then close it. After filing, record that under Compliance.
+
+## Prepared papers
+
+Written on the first days of each month from the records: investor update, use of grant
+money, money, sales, marketing and project reviews, data room check and compliance
+calendar. You see those of your own area. Read what to check, fill in the parts marked
+**[Write: …]**, and use the paper yourself. Once edited, a paper is never written over.
+
+## Rules and recipes
+
+Automation centre › **Recipes** has ready checklists, such as what to do when a grant is
+awarded or a contract is signed. An administrator or founder switches them on. Under
+**Rules** you can make your own: when this happens, only if, then these tasks. End a line
+with `+3` to make the task due in three days. Rules create tasks and tell people, and
+never send, pay, sign or approve.
 
 ## Company documents
 

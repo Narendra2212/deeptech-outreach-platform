@@ -87,6 +87,8 @@ async function renderProject(host, id) {
   const names = Object.fromEntries(owners);
   const writer = can('projects.write');
   const grant = choices.grants.find((g) => g.id === p.grant_application_id);
+  const live = writer && p.state === 'active';
+  const ahead = p.state === 'active' && p.plan.length ? await api.get(`${url}/forecast`) : null;
   const states = { active: ['paused', 'finished', 'cancelled'], paused: ['active', 'cancelled'], finished: ['active'], cancelled: ['active'] }[p.state];
   show(host, html`${head()}
     ${panel(html`${p.name} ${pill(p.state)}`, html`${p.summary ? html`<p>${p.summary}</p>` : ''}${facts([
@@ -96,7 +98,22 @@ async function renderProject(host, id) {
       ['Grant', p.grant_application_id && html`<a href="#/grants/applications/${String(p.grant_application_id)}">${grant?.name ?? 'Open'}</a>`],
       ['Budgets', p.budgets.length > 0 && p.budgets.map((b) => html`<a href="#/spending/budgets/${String(b.id)}">${b.name}</a> `)],
     ])}`, writer ? html`<div class="inline-actions">${button('edit', 'Edit')}${button('state', 'Change state')}</div>` : '')}
-    ${panel('Plan', milestoneTable(p.plan, names), writer && p.state === 'active' ? button('add', 'Add milestone', {}, 'primary') : '')}`, {
+    ${ahead?.moves.length ? panel('Where the plan is heading', html`
+      <p>By its own dates, this plan can be ready on <strong>${ahead.ready_on}</strong>. It was planned for ${ahead.planned_on}.</p>
+      ${ahead.deciding.length > 1 ? html`<p class="muted">What decides that date: ${ahead.deciding.map((d) => d.title).join(', then ')}. A day lost there is a day lost at the end.</p>` : ''}
+      ${table([['Milestone', link], ['Due now', (m) => m.from], ['Can be ready', (m) => m.to], ['Because it waits for', (m) => m.because]], ahead.moves)}`,
+    live ? button('take', 'Move the dates') : '') : ''}
+    ${panel('Plan', milestoneTable(p.plan, names), live ? html`<div class="inline-actions">${p.plan.some((m) => m.state !== 'cancelled') ? '' : button('ready', 'Use a ready plan')}${button('add', 'Add milestone', {}, 'primary')}</div>` : '')}`, {
+    take: async () => {
+      if (!window.confirm(`Move ${ahead.moves.length} dates to what the forecast says? The first agreed dates stay on record.`)) return;
+      await api.post(`${url}/forecast`, { moves: ahead.moves.map((m) => ({ id: m.id, to: m.to })) });
+      toast('Dates moved');
+      reload();
+    },
+    ready: () => ask('Use a ready plan', [
+      { name: 'template', label: 'Plan', required: true, options: choices.plans.map((t) => [t.key, t.name]) },
+      { name: 'starts_on', label: 'Starting on', type: 'date', required: true, value: p.starts_on ?? today(), hint: 'The dates are only an even spread. Change them to fit.' },
+    ], async (v) => { await api.post(`${url}/plan`, v); reload(); }, 'Add its milestones'),
     edit: () => ask('Edit project', projectFields(p, owners, choices.grants), async (v) => { await api.patch(url, v); reload(); }),
     state: () => ask('Change state', [
       { name: 'state', label: 'New state', required: true, options: states },

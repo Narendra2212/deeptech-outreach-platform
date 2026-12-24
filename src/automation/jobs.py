@@ -37,7 +37,7 @@ class Job:
     key: str
     title: str
     what: str
-    #: Which side it belongs to: fundraising, sales, or settings for both.
+    #: Which side it belongs to: fundraising, sales, marketing, finance, or settings for all.
     area: str
     schedule: str
     run: Work
@@ -311,6 +311,56 @@ async def follow_ups(ctx: Context) -> dict[str, Any]:
     return await raise_follow_ups(ctx.session, ctx.settings)
 
 
+async def bank_lines(ctx: Context) -> dict[str, Any]:
+    from src.banking.feeds import FeedNotConfiguredError, configured
+    from src.banking.service import run
+
+    try:
+        feed = configured(ctx.settings)
+    except FeedNotConfiguredError:
+        # Statements read in by hand are still matched.
+        feed = None
+    return await run(ctx.session, ctx.settings, feed)
+
+
+async def rehearse_bank(ctx: Context) -> dict[str, Any]:
+    """What waits, without asking the bank."""
+    from src.banking.service import waiting
+
+    count, amount = await waiting(ctx.session)
+    return {"open_lines": count, "amount": str(amount)}
+
+
+async def tax_papers(ctx: Context) -> dict[str, Any]:
+    from src.tax.service import daily
+
+    return await daily(ctx.session, ctx.settings)
+
+
+async def workflow_rules(ctx: Context) -> dict[str, Any]:
+    from src.workflows.service import run_rules
+
+    return await run_rules(ctx.session)
+
+
+async def watch_over(ctx: Context) -> dict[str, Any]:
+    from src.crm.watch import watch
+
+    return await watch(ctx.session, ctx.settings)
+
+
+async def brief(ctx: Context) -> dict[str, Any]:
+    from src.crm.watch import morning_brief
+
+    return await morning_brief(ctx.session, ctx.settings)
+
+
+async def prepare_papers(ctx: Context) -> dict[str, Any]:
+    from src.prepared.service import prepare
+
+    return await prepare(ctx.session, ctx.settings)
+
+
 async def weekly_report(ctx: Context) -> dict[str, Any]:
     from src.outreach.people import SYSTEM
     from src.reports.service import ReportError, prepare_if_due
@@ -409,6 +459,48 @@ _ALL = (
         "Starts the next topic of each content plan that is due, and writes drafts still missing.",
         "marketing", "0 2 * * *", prepare_content, rehearse_content,
         "Makes drafts only. An approver decides on each text and a person publishes it.",
+    ),
+    Job(
+        "workflow-rules", "Follow the workflow rules",
+        "Looks at what happened and which dates come up, and hands out the tasks of the rules "
+        "you switched on.",
+        "settings", "*/5 * * * *", workflow_rules,
+        approval="A rule can create tasks and tell people. It cannot send, pay or approve.",
+    ),
+    Job(
+        "watch", "Watch money, grants and what waits",
+        "Tells the people concerned when a budget is nearly used, money gets short, a monthly "
+        "bill is missing, a new grant may suit, a decision waits or a meeting has no outcome.",
+        "settings", "15 9 * * *", watch_over,
+        approval="Notices inside the application only. Nothing is sent outside.",
+    ),
+    Job(
+        "morning-brief", "Morning brief",
+        "One line for each person: tasks due and late, decisions waiting and today's meetings.",
+        "settings", "35 7 * * *", brief,
+    ),
+    Job(
+        "prepare-papers", "Write the monthly papers",
+        "Prepares last month's investor update, use of grant money, money summary, sales, "
+        "marketing and project reviews, data room check and compliance calendar from the records.",
+        "settings", "10 6 * * *", prepare_papers,
+        approval="A person finishes and uses each paper. None is sent, and an edited one is "
+        "never written over.", minutes=20,
+    ),
+    Job(
+        "read-bank", "Read and match bank lines",
+        "Reads new transactions where a bank feed is connected, ties lines to payments and "
+        "receipts, applies the rules and keeps the cash balance current.",
+        "finance", "35 */2 * * *", bank_lines, rehearse_bank,
+        "Reads only. It pays nothing, and money received is recorded only by a person.",
+    ),
+    Job(
+        "tax-papers", "Prepare the tax papers",
+        "Fills in tax details from the portal's statement and earlier bills as suggestions, "
+        "works out last month's GST and TDS papers again, and closes the approved ones.",
+        "finance", "40 6 * * *", tax_papers,
+        approval="A person confirms each bill, and the accountant approves each paper. "
+        "Nothing is filed or paid.",
     ),
     Job(
         "weekly-report", "Prepare the weekly report",

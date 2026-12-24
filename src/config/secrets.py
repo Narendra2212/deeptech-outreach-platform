@@ -179,6 +179,29 @@ MANAGED_SECRETS: tuple[SecretDescriptor, ...] = (
         help_text="Printed by scripts/setup_erpnext.py. Running it again replaces this.",
         required_for="Finance, purchasing, stock and production",
     ),
+    SecretDescriptor(
+        name="RAZORPAYX_KEY_ID",
+        label="RazorpayX key ID",
+        group="Bank feed",
+        help_text="From the RazorpayX dashboard, under Developer Controls. The platform only "
+        "reads transactions with it. Never enter a banking password here.",
+        required_for="Automatic bank feed",
+        placeholder="rzp_live_...",
+    ),
+    SecretDescriptor(
+        name="RAZORPAYX_KEY_SECRET",
+        label="RazorpayX key secret",
+        group="Bank feed",
+        help_text="Shown once when the key is created.",
+        required_for="Automatic bank feed",
+    ),
+    SecretDescriptor(
+        name="RAZORPAYX_ACCOUNT_NUMBER",
+        label="RazorpayX account number",
+        group="Bank feed",
+        help_text="The account whose transactions are read. Stored encrypted.",
+        required_for="Automatic bank feed",
+    ),
 )
 
 _BY_NAME: Mapping[str, SecretDescriptor] = {s.name: s for s in MANAGED_SECRETS}

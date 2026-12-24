@@ -61,6 +61,23 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | PATCH | `/api/automations/{key}` | signed in | Switch it on or off, or change when it runs. |
 | POST | `/api/automations/{key}/run` | signed in | Run it now, or rehearse it. The result appears in the history. |
 
+## banking
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/api/banking/accounts` | finance.read | List Accounts |
+| POST | `/api/banking/accounts` | finance.write | Add an account by its last four digits. No password or full number is kept. |
+| PATCH | `/api/banking/accounts/{account_id}` | finance.write | Change Account |
+| GET | `/api/banking/accounts/{account_id}/statements` | finance.read | List Statements |
+| POST | `/api/banking/accounts/{account_id}/statements` | finance.write | Read a CSV or Excel statement. Without ``keep`` it only shows what would be added. |
+| GET | `/api/banking/lines` | finance.read | Statement lines, newest first. Open ones come with what they could be. |
+| POST | `/api/banking/lines/{line_id}/explain` | finance.write | Explain Line |
+| POST | `/api/banking/lines/{line_id}/match` | finance.write | Say which record a line is. Money not recorded yet is recorded with it. |
+| POST | `/api/banking/lines/{line_id}/reopen` | finance.write | Reopen Line |
+| GET | `/api/banking/rules` | finance.read | List Rules |
+| POST | `/api/banking/rules` | finance.write | Explain every line with these words the same way, from now on. |
+| PATCH | `/api/banking/rules/{rule_id}` | finance.write | Switch Rule |
+
 ## campaigns
 
 | Method | Path | Permission | Purpose |
@@ -160,6 +177,7 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | POST | `/api/documents/{document_id}/signed` | documents.write | File the signed copy of an approved text. The request body is the file. |
 | POST | `/api/documents/{document_id}/versions` | documents.write | Add a version. The request body is the file. Earlier versions stay. |
 | GET | `/api/documents/{document_id}/versions/{number}` | documents.read | Open Version |
+| GET | `/api/documents/{document_id}/versions/{number}/dates` | documents.read | Dates a PDF seems to give, with the words around them. Nothing is saved. |
 | POST | `/api/documents/{document_id}/versions/{number}/remove` | documents.write | Remove File |
 
 ## erp
@@ -341,6 +359,7 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | PATCH | `/api/meetings/{meeting_id}` | signed in | Change Meeting |
 | POST | `/api/meetings/{meeting_id}/calendar` | signed in | Put it in Google Calendar. Inviting anyone needs approval rights. |
 | POST | `/api/meetings/{meeting_id}/outcome` | signed in | What was said, and a task for each thing agreed. |
+| GET | `/api/meetings/{meeting_id}/promises` | signed in | What people said they would do, as far as the notes say it plainly. |
 
 ## notifications
 
@@ -362,6 +381,15 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | Method | Path | Permission | Purpose |
 |---|---|---|---|
 | GET | `/api/overview` | signed in | Figures that call for attention, each with a link to the records behind it. |
+
+## papers
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/api/papers` | signed in | List Papers |
+| POST | `/api/papers/prepare/{kind}` | signed in | Read the records again. A paper somebody edited is left alone. |
+| GET | `/api/papers/{paper_id}` | signed in | Get Paper |
+| PATCH | `/api/papers/{paper_id}` | signed in | Change Paper |
 
 ## people
 
@@ -392,7 +420,10 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | POST | `/api/projects/milestones/{milestone_id}/take-back` | projects.write | Take Back |
 | GET | `/api/projects/{project_id}` | projects.read | Get Project |
 | PATCH | `/api/projects/{project_id}` | projects.write | Change Project |
+| GET | `/api/projects/{project_id}/forecast` | projects.read | When the plan can still be ready, from its own dates. Changes nothing. |
+| POST | `/api/projects/{project_id}/forecast` | projects.write | Take the forecast's dates over into the plan. |
 | POST | `/api/projects/{project_id}/milestones` | projects.write | Add Milestone |
+| POST | `/api/projects/{project_id}/plan` | projects.write | Fill an empty project with a ready-made plan. |
 | POST | `/api/projects/{project_id}/state` | projects.write | Move Project |
 
 ## public
@@ -538,6 +569,7 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | GET | `/api/spending/bills` | spending.read | List Bills |
 | POST | `/api/spending/bills` | spending.write | Add Bill |
 | GET | `/api/spending/bills/export` | spending.read | Bills dated in a period as a spreadsheet, for the accountant. |
+| POST | `/api/spending/bills/read` | spending.write | What a PDF bill seems to say, to fill in the form. Nothing is saved. |
 | GET | `/api/spending/bills/{bill_id}` | spending.read | Get Bill |
 | PATCH | `/api/spending/bills/{bill_id}` | spending.write | Change Bill |
 | POST | `/api/spending/bills/{bill_id}/charge-to-grant` | spending.write | Try again after the grant refused a paid bill. |
@@ -586,3 +618,51 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | POST | `/api/tasks` | signed in | Add Task |
 | GET | `/api/tasks/next` | signed in | Everything waiting for the caller: approvals, tasks, meetings, drafts, problems. |
 | PATCH | `/api/tasks/{task_id}` | signed in | Change Task |
+
+## tax
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/api/tax` | tax.read | Registrations, what waits for somebody, and the choices the forms offer. |
+| GET | `/api/tax/bills` | tax.read | List Bills |
+| GET | `/api/tax/bills/{bill_id}` | tax.read | Get Bill |
+| PUT | `/api/tax/bills/{bill_id}` | tax.write | Confirm what a bill says about GST, and what was decided about TDS. |
+| GET | `/api/tax/deposits` | tax.read | List Deposits |
+| POST | `/api/tax/deposits` | tax.write | Record a challan a person paid. It settles the TDS of the bills it covers. |
+| POST | `/api/tax/deposits/{deposit_id}/undo` | tax.write | Undo Deposit |
+| GET | `/api/tax/invoices` | tax.read | List Invoices |
+| POST | `/api/tax/invoices` | tax.write | Copy an invoice issued in the accounts. This does not issue one. |
+| POST | `/api/tax/invoices/{invoice_id}/cancel` | tax.write | Cancel Invoice |
+| POST | `/api/tax/invoices/{invoice_id}/receipts` | tax.write | Record money that reached the bank. |
+| POST | `/api/tax/invoices/{invoice_id}/receipts/{receipt_id}/undo` | tax.write | Undo Receipt |
+| GET | `/api/tax/papers` | tax.read | List Papers |
+| POST | `/api/tax/papers` | tax.write | Work out a month, or work it out again. A final paper stays as it is. |
+| GET | `/api/tax/papers/{paper_id}` | tax.read | Get Paper |
+| POST | `/api/tax/papers/{paper_id}/close` | tax.write | Close Paper |
+| GET | `/api/tax/papers/{paper_id}/export` | tax.read | Export Paper |
+| POST | `/api/tax/papers/{paper_id}/reopen` | tax.approve | Reopen Paper |
+| POST | `/api/tax/papers/{paper_id}/request-approval` | tax.write | Request Close |
+| GET | `/api/tax/portal` | tax.read | List Portal |
+| POST | `/api/tax/portal` | tax.write | Read the GSTR-2B JSON a person downloaded, and compare it with the bills. |
+| POST | `/api/tax/portal/{entry_id}/reopen` | tax.write | Unsettle Entry |
+| POST | `/api/tax/portal/{entry_id}/settle` | tax.write | Settle Entry |
+| PUT | `/api/tax/profile` | tax.write | Set Profile |
+| GET | `/api/tax/rates` | tax.read | List Rates |
+| POST | `/api/tax/rates` | tax.write | Add a rate with its official source. It is used once a second person confirms it. |
+| DELETE | `/api/tax/rates/{rate_id}` | tax.write | Delete Rate |
+| POST | `/api/tax/rates/{rate_id}/confirm` | tax.approve | Confirm Rate |
+| POST | `/api/tax/rates/{rate_id}/end` | tax.write | End Rate |
+| GET | `/api/tax/tds-export` | tax.read | The quarter's deductions, for the accountant's own return software. |
+
+## workflows
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/api/workflows` | settings.read | The rules in use, and the ready recipes for each module. |
+| POST | `/api/workflows` | settings.write | Add Rule |
+| POST | `/api/workflows/preview` | settings.write | What it would have answered in the last 30 days. Creates nothing. |
+| POST | `/api/workflows/recipes/{key}` | settings.write | Switch a ready recipe on. |
+| GET | `/api/workflows/runs` | settings.read | What the rules did, newest first. |
+| DELETE | `/api/workflows/{rule_id}` | settings.write | Remove Rule |
+| PATCH | `/api/workflows/{rule_id}` | settings.write | Change Rule |
+| POST | `/api/workflows/{rule_id}/switch` | settings.write | Switch Rule |

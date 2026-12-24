@@ -36,6 +36,7 @@ KNOWN_ACTIONS = (
     "spending.bill",
     "spending.budget",
     "spending.purchase",
+    "tax.paper.close",
     "erp.bom.submit",
     "erp.delivery_note.submit",
     "erp.journal_entry.submit",

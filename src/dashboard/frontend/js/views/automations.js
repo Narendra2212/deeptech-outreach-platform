@@ -2,6 +2,7 @@
 
 import { api, dateTime } from '../api.js';
 import { toast } from '../app.js';
+import { renderHistory, renderRecipes, renderRules } from './workflows.js';
 import { ask, button, can, html, panel, pill, reload, show, subtabs, table, words } from '../ui.js';
 
 const A = '/api/automations';
@@ -25,10 +26,14 @@ const RUNS = [
 ];
 
 export async function renderAutomations(host, [tab = 'jobs', job] = []) {
-  const nav = html`<h1>Automation centre</h1>${subtabs('automations', ['jobs', 'history', 'problems'], tab)}`;
+  const nav = html`<h1>Automation centre</h1>${subtabs('automations', ['jobs', ...(can('settings.read') ? ['recipes', 'rules', 'answered'] : []), 'history', 'problems'], tab)}`;
+  if (tab === 'recipes') return renderRecipes(host, nav);
+  if (tab === 'rules') return renderRules(host, nav);
+  if (tab === 'answered') return renderHistory(host, nav);
   if (tab === 'history') await renderRuns(host, nav, job ? { job } : {});
   else if (tab === 'problems') await renderRuns(host, nav, { state: 'gave_up' });
   else await renderJobs(host, nav);
+  return undefined;
 }
 
 async function start(path, body) {

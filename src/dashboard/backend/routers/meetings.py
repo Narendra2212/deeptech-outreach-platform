@@ -5,8 +5,12 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import Field
+from sqlalchemy import select
 
+from src.compliance.service import today
 from src.config.settings import get_settings
+from src.core.audit import json_safe
+from src.core.models import User
 from src.dashboard.backend.deps import Caller, Session
 from src.dashboard.backend.routers.common import (
     In,
@@ -24,6 +28,7 @@ from src.integrations.calendar import GoogleCalendar
 from src.integrations.gmail import GmailAuthError
 from src.meetings.service import Meetings, area_of
 from src.sales.models import SalesLead, SalesOpportunity
+from src.utils.reading import promises
 
 router = APIRouter(prefix="/api/meetings", tags=["meetings"])
 
@@ -172,6 +177,14 @@ async def put_in_calendar(meeting_id: int, payload: CalendarIn, session: Session
         await session.commit()
         await session.refresh(item)
     return meeting_out(item)
+
+
+@router.get("/{meeting_id}/promises")
+async def read_promises(meeting_id: int, session: Session, caller: Caller):
+    """What people said they would do, as far as the notes say it plainly."""
+    item = await _meeting(session, caller, meeting_id)
+    rows = await session.execute(select(User.id, User.full_name).where(User.is_active))
+    return {"items": json_safe(promises(item.notes or "", today(), [tuple(r) for r in rows]))}
 
 
 @router.post("/{meeting_id}/outcome")

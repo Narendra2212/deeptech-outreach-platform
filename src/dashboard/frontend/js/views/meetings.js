@@ -116,16 +116,19 @@ async function renderMeeting(host, id) {
     },
     outcome: async () => {
       const owners = await people();
+      // What the notes promise is filled in. Whoever records it decides what stays.
+      const said = m.notes ? (await api.get(`${url}/promises`)).items : [];
+      const rows = Array.from({ length: Math.min(12, Math.max(3, said.length + 1)) }, (_, n) => n + 1);
       ask('What came of it?', [
         { name: 'held', label: 'Did it take place?', required: true, options: [['yes', 'Yes'], ['no', 'No']] },
         { name: 'outcome', label: 'What was said, or why not', type: 'textarea', required: true },
-        ...[1, 2, 3].flatMap((n) => [
-          { name: `what_${n}`, label: `Agreed action ${n}` },
-          { name: `owner_${n}`, label: 'Who does it', whole: true, options: owners, value: app.me.user_id },
-          { name: `due_${n}`, label: 'By', type: 'date' }]),
+        ...rows.flatMap((n) => [
+          { name: `what_${n}`, label: `Agreed action ${n}`, value: said[n - 1]?.what, hint: said[n - 1] && `From the notes: “${said[n - 1].from}”` },
+          { name: `owner_${n}`, label: 'Who does it', whole: true, options: owners, value: said[n - 1]?.owner_id ?? app.me.user_id },
+          { name: `due_${n}`, label: 'By', type: 'date', value: said[n - 1]?.due_on }]),
       ], (v) => save('post', `${url}/outcome`, {
         held: v.held === 'yes', outcome: v.outcome,
-        actions: [1, 2, 3].filter((n) => v[`what_${n}`]).map((n) => ({ what: v[`what_${n}`], owner_id: v[`owner_${n}`] ?? null, due_on: v[`due_${n}`] ?? null })),
+        actions: rows.filter((n) => v[`what_${n}`]).map((n) => ({ what: v[`what_${n}`], owner_id: v[`owner_${n}`] ?? null, due_on: v[`due_${n}`] ?? null })),
       }));
     },
   });

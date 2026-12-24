@@ -1,5 +1,6 @@
 """Company documents API: contracts, NDAs, IP and company papers."""
 
+import asyncio
 from datetime import date
 from typing import Annotated, Any
 
@@ -28,6 +29,7 @@ from src.dashboard.backend.routers.common import (
 from src.dashboard.backend.routers.core import approval_out
 from src.documents.models import CompanyDocument, DocumentAccess, DocumentKind, DocumentState
 from src.documents.service import Documents, dates, may_change, may_manage, near, seen_by
+from src.utils.reading import paper_dates, pdf_text
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
 
@@ -203,6 +205,17 @@ async def open_version(document_id: int, number: int, session: Session, caller: 
         content, name = version.content, version.filename
         await session.commit()
     return as_download(content, name)
+
+
+@router.get("/{document_id}/versions/{number}/dates")
+async def read_dates(document_id: int, number: int, session: Session, caller: Caller):
+    """Dates a PDF seems to give, with the words around them. Nothing is saved."""
+    async with refusals():
+        desk = Documents(session, caller)
+        version = await desk.open(await desk.get(document_id), number)
+        text = await asyncio.to_thread(pdf_text, version.content)
+        await session.commit()
+    return json_safe({"found": await asyncio.to_thread(paper_dates, text)})
 
 
 @router.post("/{document_id}/versions/{number}/remove")

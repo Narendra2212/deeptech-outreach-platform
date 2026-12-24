@@ -8,6 +8,8 @@ from fastapi import APIRouter, Query
 from sqlalchemy import func, or_, select
 
 from src.automation.models import AutomationRun, RunState
+from src.banking.models import BankLine
+from src.banking.service import waiting as bank_waiting
 from src.compliance.models import FilingState, Obligation
 from src.compliance.service import attention, today as company_today, visible
 from src.config.constants import (
@@ -71,6 +73,8 @@ from src.sales.models import (
 )
 from src.spending import service as spending
 from src.spending.models import Bill, Purchase, PurchaseState
+from src.tax.models import SalesInvoice, TaxProfile
+from src.tax.service import summary as tax_summary
 
 router = APIRouter(prefix="/api", tags=["overview"])
 
@@ -327,6 +331,21 @@ async def _company(session, caller, tiles: list[dict[str, Any]]) -> None:
                 if caller.can("finance.read") or not line.budget.confidential]  # fmt: skip
         if over:
             tile("Budgets overspent", len(over), "#/spending", "categories", alert=True)
+    if caller.can("finance.read"):
+        lines, _ = await bank_waiting(session)
+        if lines:
+            tile("Bank lines to explain", lines, "#/banking", "nothing recorded fits them")
+    if caller.can("tax.read") and await session.get(TaxProfile, 1):
+        todo = await tax_summary(session)
+        month = company_today().strftime("%Y-%m")
+        late = sum(period < month for period in todo["tds_to_pay"])
+        tile("Bills without tax details", todo["bills_to_confirm"], "#/tax/bills", "to confirm")
+        if todo["tds_to_pay"]:
+            total = sum(todo["tds_to_pay"].values())
+            tile("TDS to pay, INR", f"{total:,.0f}", "#/tax/tds", "to the tax office", alert=late)
+        if todo["customers_owe"]:
+            tile("Customers owe, INR", f"{todo['customers_owe']:,.0f}", "#/tax/invoices",
+                 f"{todo['invoices_late']} late", alert=todo["invoices_late"])  # fmt: skip
     if caller.can("projects.read"):
         plan = await open_milestones(session, on + timedelta(days=30))
         late = sum(m.due_on < on for m in plan)
@@ -411,6 +430,15 @@ _SEARCHED = (
         "title",
         "Purchase",
         "#/spending/purchases/{id}",
+    ),
+    ("tax.read", SalesInvoice, ("number", "customer"), "number", "Invoice", "#/tax/invoices"),
+    (
+        "finance.read",
+        BankLine,
+        ("description", "reference"),
+        "description",
+        "Bank line",
+        "#/banking/lines/all",
     ),
     ("spending.read", Bill, ("vendor", "number"), "vendor", "Bill", "#/spending/bills/{id}"),
     (
