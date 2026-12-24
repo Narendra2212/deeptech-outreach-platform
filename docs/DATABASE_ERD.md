@@ -135,6 +135,11 @@ erDiagram
   users ||--o{ user_roles : user_id
   users ||--o{ user_sessions : user_id
   users |o--o{ work_items : assignee_id
+  project_milestones |o--o{ work_items : milestone_id
+  work_items |o--o{ work_items : parent_id
+  prototype_projects |o--o{ work_items : project_id
+  users |o--o{ work_items : reviewer_id
+  teams |o--o{ work_items : team_id
 ```
 
 | Table | Columns |
@@ -147,9 +152,9 @@ erDiagram
 | erp_links | `id`, `entity_type`, `entity_id`, `doctype`, `docname`, `linked_at` |
 | notifications | `id`, `user_id`, `created_at`, `kind`, `message`, `link`, `read_at`, `dedupe_key` |
 | user_roles | `id`, `user_id`, `role`, `granted_by`, `granted_at` |
-| user_sessions | `id`, `user_id`, `token_sha256`, `created_at`, `expires_at`, `revoked_at` |
-| users | `id`, `email`, `full_name`, `password_hash`, `is_active`, `failed_logins`, `locked_until`, `last_login_at`, `created_at`, `updated_at` |
-| work_items | `id`, `title`, `description`, `kind`, `state`, `priority`, `assignee_id`, `due_at`, `subject_type`, `subject_id`, `acceptance_criteria`, `completion_evidence`, `completed_at`, `created_by`, `dedupe_key`, `created_at`, `updated_at` |
+| user_sessions | `id`, `user_id`, `token_sha256`, `created_at`, `expires_at`, `revoked_at`, `last_seen_at`, `address`, `device` |
+| users | `id`, `email`, `full_name`, `password_hash`, `is_active`, `failed_logins`, `locked_until`, `last_login_at`, `email_verified_at`, `totp_secret`, `totp_confirmed_at`, `totp_last_step`, `access_ends_on`, `job_title`, `skills`, `weekly_hours`, `wants_mail`, `created_at`, `updated_at` |
+| work_items | `id`, `title`, `description`, `kind`, `state`, `priority`, `assignee_id`, `due_at`, `subject_type`, `subject_id`, `acceptance_criteria`, `completion_evidence`, `completed_at`, `created_by`, `team_id`, `project_id`, `milestone_id`, `parent_id`, `reviewer_id`, `starts_on`, `estimate_hours`, `labels`, `is_private`, `assigned_because`, `state_since`, `dedupe_key`, `created_at`, `updated_at` |
 
 ## Investors and data room
 
@@ -224,8 +229,13 @@ erDiagram
 
 ```mermaid
 erDiagram
+  users |o--o{ access_events : user_id
+  teams |o--o{ access_grants : team_id
+  users |o--o{ access_grants : user_id
+  users |o--o{ account_links : user_id
   applications ||--o{ application_history : application_id
   opportunities ||--o{ applications : opportunity_id
+  users ||--o{ away_days : user_id
   investors |o--o{ contacts : investor_id
   opportunities |o--o{ contacts : opportunity_id
   startups |o--o{ contacts : startup_id
@@ -237,19 +247,41 @@ erDiagram
   sales_contacts |o--o{ outreach_messages : sales_contact_id
   sales_leads |o--o{ outreach_messages : sales_lead_id
   investor_targets |o--o{ outreach_messages : target_id
+  prototype_projects ||--o{ project_members : project_id
+  users ||--o{ project_members : user_id
+  users ||--o{ recovery_codes : user_id
+  users |o--o{ repeating_tasks : assignee_id
+  prototype_projects |o--o{ repeating_tasks : project_id
+  teams |o--o{ repeating_tasks : team_id
   research_sources |o--o{ research_claims : source_id
   investors |o--o{ safe_instruments : investor_id
   outreach_approvals ||--o{ send_ledger : approval_id
   outreach_messages ||--o{ send_ledger : message_id
   investor_people |o--o{ send_ledger : recipient_person_id
   outreach_templates |o--o{ sent_outreach : template_id
+  work_items ||--o{ task_checks : task_id
+  work_items ||--o{ task_comments : task_id
+  work_items ||--o{ task_files : task_id
+  work_items ||--o{ task_people : task_id
+  users ||--o{ task_people : user_id
+  work_items ||--o{ task_time : task_id
+  users ||--o{ task_time : user_id
+  work_items ||--o{ task_waits : task_id
+  work_items ||--o{ task_waits : waits_for_id
+  teams ||--o{ team_members : team_id
+  users ||--o{ team_members : user_id
+  users |o--o{ teams : lead_id
 ```
 
 | Table | Columns |
 |---|---|
+| access_events | `id`, `at`, `kind`, `email`, `user_id`, `ok`, `address`, `device` |
+| access_grants | `id`, `user_id`, `team_id`, `permission`, `stage`, `reason`, `ends_on`, `asked_by`, `decided_by`, `decided_at`, `created_at`, `updated_at` |
+| account_links | `id`, `kind`, `email`, `user_id`, `token_sha256`, `details`, `attempts`, `created_by`, `created_at`, `expires_at`, `closed_at` |
 | agent_runs | `id`, `created_at`, `agent_name`, `skill_name`, `skill_pack`, `actor`, `request`, `output`, `figures_used`, `figures_month`, `figures_basis`, `figures_approved`, `review_status`, `warnings`, `area`, `state`, `inputs`, `result`, `error`, `tools_used`, `attempts`, `seconds`, `model`, `tokens_in`, `tokens_out`, `cost`, `needs_review` |
 | application_history | `id`, `application_id`, `from_status`, `to_status`, `changed_by`, `notes`, `created_at`, `updated_at` |
 | applications | `id`, `opportunity_id`, `status`, `applied_at`, `submitted_by`, `notes`, `documents`, `reminder_date`, `follow_up_date`, `priority`, `created_at`, `updated_at` |
+| away_days | `id`, `user_id`, `starts_on`, `ends_on` |
 | cap_table_stakeholders | `id`, `name`, `stakeholder_type`, `shares`, `share_class`, `issued_on`, `review_status`, `notes`, `is_active`, `created_at`, `updated_at` |
 | company_facts | `id`, `key`, `version`, `value`, `status`, `evidence`, `source_url`, `as_of`, `verified_by`, `recorded_by`, `recorded_at`, `superseded_at` |
 | contacts | `id`, `opportunity_id`, `startup_id`, `investor_id`, `name`, `role`, `email`, `email_status`, `email_verified_at`, `phone`, `linkedin_url`, `twitter_url`, `is_primary`, `notes`, `created_at`, `updated_at` |
@@ -262,15 +294,28 @@ erDiagram
 | outreach_approvals | `id`, `message_id`, `content_sha256`, `approved_by`, `approved_at`, `expires_at`, `status`, `revoked_at` |
 | outreach_messages | `id`, `round_id`, `target_id`, `recipient_person_id`, `sales_contact_id`, `sales_lead_id`, `campaign_recipient_id`, `campaign_position`, `sequence_step`, `is_reply`, `recipient_address`, `recipient_normalized`, `subject`, `body_text`, `attachments`, `state`, `created_at`, `updated_at` |
 | outreach_templates | `id`, `name`, `template_type`, `subject_template`, `body_template`, `sectors`, `opportunity_types`, `is_active`, `usage_count`, `variables`, `created_at`, `updated_at` |
+| project_members | `project_id`, `user_id` |
+| recovery_codes | `id`, `user_id`, `code_sha256`, `used_at` |
+| repeating_tasks | `id`, `title`, `description`, `acceptance_criteria`, `checks`, `labels`, `priority`, `estimate_hours`, `assignee_id`, `team_id`, `project_id`, `every`, `first_on`, `next_on`, `days_to_do`, `is_active`, `created_by`, `created_at`, `updated_at` |
 | research_claims | `id`, `entity_type`, `entity_id`, `field`, `value_json`, `source_id`, `confidence`, `observed_at`, `status`, `created_at`, `updated_at` |
 | research_sources | `id`, `canonical_url`, `title`, `publisher`, `source_type`, `retrieved_at`, `published_on`, `rights_class`, `redistribution_status`, `attribution`, `excerpt`, `created_at`, `updated_at` |
 | safe_instruments | `id`, `investor_name`, `investor_id`, `principal`, `valuation_cap`, `discount`, `currency`, `signed_on`, `converted_on`, `is_post_money`, `review_status`, `document_uri`, `notes`, `created_at`, `updated_at` |
 | scraping_jobs | `id`, `job_type`, `source`, `status`, `started_at`, `completed_at`, `items_found`, `items_processed`, `items_failed`, `error_message`, `retry_count`, `schedule`, `created_at`, `updated_at` |
+| security_policy | `id`, `sign_up`, `domains`, `second_step`, `session_hours`, `idle_minutes`, `updated_by`, `created_at`, `updated_at` |
 | send_ledger | `id`, `message_id`, `approval_id`, `approval_sha256`, `recipient_person_id`, `recipient_address`, `recipient_normalized`, `sequence_step`, `provider`, `provider_message_id`, `thread_id`, `rfc_message_id`, `dispatch_status`, `reserved_at`, `dispatch_started_at`, `completed_at`, `error_code`, `error_detail` |
 | sending_policies | `area`, `mode`, `new_people_a_day`, `reason`, `changed_by`, `changed_at` |
 | sent_outreach | `id`, `template_id`, `recipient_type`, `recipient_id`, `recipient_email`, `subject`, `body`, `sent_at`, `opened_at`, `replied_at`, `status`, `created_at`, `updated_at` |
+| sign_ups | `id`, `email`, `full_name`, `password_hash`, `note`, `state`, `decided_by`, `created_at`, `updated_at` |
 | startups | `id`, `name`, `slug`, `sectors`, `technology`, `country`, `city`, `website`, `linkedin_url`, `funding_total`, `funding_currency`, `funding_stage`, `founded_year`, `employees`, `founders`, `investors`, `description`, `raw_data`, `is_active`, `created_at`, `updated_at` |
 | suppressions | `id`, `scope`, `value`, `normalized_value`, `reason`, `source`, `active`, `created_at`, `updated_at` |
+| task_checks | `id`, `task_id`, `text`, `done_by`, `done_at` |
+| task_comments | `id`, `task_id`, `author`, `text`, `at` |
+| task_files | `id`, `task_id`, `filename`, `size`, `sha256`, `content`, `added_by`, `added_at` |
+| task_people | `task_id`, `user_id`, `helps` |
+| task_time | `id`, `task_id`, `user_id`, `worked_on`, `hours`, `note` |
+| task_waits | `task_id`, `waits_for_id` |
+| team_members | `team_id`, `user_id`, `added_by`, `added_at` |
+| teams | `id`, `name`, `purpose`, `lead_id`, `takes`, `assigns_itself`, `is_active`, `created_at`, `updated_at` |
 
 ## Prepared papers
 
@@ -294,6 +339,7 @@ erDiagram
   prototype_projects ||--o{ project_milestones : project_id
   grant_applications |o--o{ prototype_projects : grant_application_id
   users |o--o{ prototype_projects : owner_id
+  teams |o--o{ prototype_projects : team_id
 ```
 
 | Table | Columns |
@@ -301,7 +347,7 @@ erDiagram
 | milestone_dependencies | `milestone_id`, `waits_for_id` |
 | milestone_proofs | `id`, `milestone_id`, `title`, `location`, `filename`, `size`, `sha256`, `content`, `added_by`, `added_at` |
 | project_milestones | `id`, `project_id`, `title`, `done_when`, `state`, `owner_id`, `starts_on`, `due_on`, `first_due_on`, `planned_cost`, `grant_milestone_id`, `evidence`, `completed_on`, `completed_by`, `closed_reason`, `investor_note`, `investor_cleared_by`, `version`, `created_at`, `updated_at` |
-| prototype_projects | `id`, `name`, `summary`, `state`, `owner_id`, `currency`, `starts_on`, `target_on`, `grant_application_id`, `created_by`, `version`, `created_at`, `updated_at` |
+| prototype_projects | `id`, `name`, `summary`, `kind`, `team_id`, `state`, `owner_id`, `currency`, `starts_on`, `target_on`, `grant_application_id`, `created_by`, `version`, `created_at`, `updated_at` |
 
 ## Sales
 
@@ -435,10 +481,11 @@ erDiagram
 ```mermaid
 erDiagram
   users |o--o{ workflow_rules : person_id
+  teams |o--o{ workflow_rules : team_id
   workflow_rules ||--o{ workflow_runs : rule_id
 ```
 
 | Table | Columns |
 |---|---|
-| workflow_rules | `id`, `name`, `recipe`, `trigger`, `days`, `conditions`, `steps`, `to_owner`, `person_id`, `tell`, `is_enabled`, `enabled_at`, `checked_until`, `updated_by`, `version`, `created_at`, `updated_at` |
+| workflow_rules | `id`, `name`, `recipe`, `trigger`, `days`, `conditions`, `steps`, `to_owner`, `person_id`, `team_id`, `tell`, `is_enabled`, `enabled_at`, `checked_until`, `updated_by`, `version`, `created_at`, `updated_at` |
 | workflow_runs | `id`, `rule_id`, `key`, `record`, `link`, `result`, `at` |

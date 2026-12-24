@@ -1,13 +1,48 @@
 # User guide
 
-Sign in at `/ui` with your email and password. The menu shows what your role
-covers. Search at the top finds companies, people, documents and orders.
+Sign in at `/ui` with your email and password. The menu shows what your role and
+teams cover. Search at the top finds companies, people, documents and orders.
 
 **Executive overview** shows the company's figures. Click one to see the records.
 
 **Tasks and follow-ups** starts with *My next actions*: what is late first, then by
 date. Below are approvals waiting for you, tasks and notifications. A task
 with a *Done when* line needs evidence to complete. You cannot approve your own request.
+
+## Your account
+
+- **Invited?** Open the link and choose a password. It works for seven days.
+- **Not invited?** *Ask for an account* on the sign-in page, if your company allows it.
+  Confirm your address from the mail. An administrator then decides what you may open.
+- **Forgot your password?** Ask for a link on the sign-in page. It works for one hour and
+  signs you out everywhere. If mail is not connected, an administrator can make the link.
+
+Click your name at the top for your account:
+
+- **Set up the second step.** Scan the picture with an authenticator app. From then on
+  sign-in also asks for its six digits. Keep the ten recovery codes; each works once.
+- **Where I am signed in** lists your devices. End any you do not know.
+- **What I can open** lists your access. **Ask for more access** goes to people who can give it.
+- **Edit** sets your skills, hours a week, and whether the morning brief comes by email.
+  Tasks are offered to you by skills and free hours, so keep both true.
+
+## Task planner
+
+Work for everyone. *Tasks and follow-ups* is your own day; the planner is the whole plan.
+
+- **List** can be narrowed by person, team, project, label or words. Tick several to give
+  them out together. **Board** moves a task by dragging. **Calendar** shows due days and
+  who is away. **Workload** shows how full everyone is; enter days away there.
+  **Repeats** makes a task every day, week, month, quarter or year.
+- **Choose the person for me** picks who has the skill and the most room, and says why.
+  You can always change it.
+- A task can have helpers, followers, a checklist, parts, files, hours, comments and
+  tasks it waits for. It cannot start before those are finished.
+- With *Checked by*, only that person can complete it. With *Done when*, it needs evidence.
+- You see tasks that are yours, that you help with or follow, of a team you are in or
+  lead, and of projects you belong to. A **private** task is seen only by the people on it.
+
+**Teams** shows who works with whom, and what is open in your teams.
 
 ## Weekly report
 
@@ -129,10 +164,10 @@ each line comes from and how it ran. Messages it writes are drafts: find them un
 the messages, and have them approved like any other. Check text under **To review**
 before you use it.
 
-## Prototype projects
+## Projects
 
-Deadlines, costs and proof for each prototype. Designs, parts lists and test data
-stay in the engineering software.
+Tasks, deadlines, costs and proof for a prototype, a grant, a pilot, a funding round, an
+event or anything else. Designs, parts lists and test data stay in the engineering software.
 
 1. **New project**, then **Add milestone** for each step: when it counts as finished,
    its date, who looks after it, its planned cost and what it waits for.
@@ -144,6 +179,16 @@ stay in the engineering software.
    funder. **Copy proof to the grant** records it there; you still report it yourself.
 5. **Allow for investors** sets the exact words that the investor update may use.
    Nothing else about a milestone reaches investors.
+
+**Choose people** decides who sees the project's tasks. Under each milestone, add the
+tasks. A milestone cannot be finished while its tasks are open.
+
+The **time line** shows milestones and tasks on one line of days: what is planned, finished
+and late, when a milestone can really be ready, and which ones decide the end date.
+
+**Plan the work** proposes a date for each open task from its hours, what it waits for,
+who does it, their other work and days away. Nothing changes until you press **Take
+these dates over**.
 
 **Use a ready plan** fills an empty project with milestones to adjust. When dates slip,
 **Where the plan is heading** shows when it can still be ready and what decides that. Dates

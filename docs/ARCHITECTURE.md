@@ -14,14 +14,15 @@ flowchart LR
 
 | Package | Holds |
 |---|---|
-| `src/core` | Accounts, permissions, approvals, audit, tasks, notifications |
+| `src/core` | Accounts, sign-in, teams, access, permissions, approvals, audit, notifications |
+| `src/tasks` | Task planner: visibility, assignment, workload, repeats, time line, work plan |
 | `src/sales` | Leads to purchase orders, tenders, sales email |
 | `src/erp` | ERPNext client, controlled submission, order handoff |
 | `src/investors`, `src/outreach`, `src/grants` | Fundraising, send safety, grants |
 | `src/finance` | Monthly figures, runway, round modelling |
 | `src/crm` | Directory, tags, duplicates, erasure, follow-ups, next actions |
 | `src/marketing` | Content briefs, drafts, checks, slides, plans and results |
-| `src/projects` | Prototype projects, milestones, their order and proof |
+| `src/projects` | Projects of any kind, their people, milestones, their order and proof |
 | `src/spending` | Budgets, purchases, bills, payments made, cash and runway |
 | `src/banking` | Bank lines from files or a read-only feed, matched to payments |
 | `src/tax` | GST and TDS details, comparison with the portal, monthly papers |
