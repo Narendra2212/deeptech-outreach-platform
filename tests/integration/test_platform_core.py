@@ -348,4 +348,7 @@ async def test_the_front_page_and_search_show_only_permitted_records(company):
     assert (await sales.get("/api/search", params={"q": "%%"})).json()["items"] == []
     assert (await accountant.get("/api/search", params=query)).json()["items"] == []
     links = [t["link"] for t in (await accountant.get("/api/overview")).json()["tiles"]]
-    assert links == ["#/inbox", "#/inbox"]
+    # An accountant may read bills and papers. Nobody has recorded a balance, so no cash is shown.
+    assert links == [
+        "#/inbox", "#/inbox", "#/spending/bills", "#/spending/purchases", "#/documents",
+    ]  # fmt: skip

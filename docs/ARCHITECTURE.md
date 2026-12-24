@@ -21,6 +21,9 @@ flowchart LR
 | `src/finance` | Monthly figures, runway, round modelling |
 | `src/crm` | Directory, tags, duplicates, erasure, follow-ups, next actions |
 | `src/marketing` | Content briefs, drafts, checks, slides, plans and results |
+| `src/projects` | Prototype projects, milestones, their order and proof |
+| `src/spending` | Budgets, purchases, bills, payments made, cash and runway |
+| `src/documents` | Company papers: versions, readers, approval to sign, reminders |
 | `src/meetings`, `src/company` | Meetings and calendar; the company profile |
 | `src/automation` | Scheduled jobs, their runs and problems |
 | `src/agents` | The 30 agents, their tools and runs |

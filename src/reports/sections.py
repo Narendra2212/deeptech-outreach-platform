@@ -32,6 +32,7 @@ from src.config.constants import (
 )
 from src.config.settings import Settings
 from src.core.enums import ApprovalState, WorkState
+from src.core.identity import Principal
 from src.core.models import ApprovalRequest, User, WorkItem
 from src.core.work import CLOSED
 from src.database.models import (
@@ -46,6 +47,7 @@ from src.database.models import (
     OutreachMessage,
     SendLedger,
 )
+from src.documents.service import coming_up
 from src.erp.client import ErpClient, ErpError, ErpNotConfiguredError, ErpUnavailableError
 from src.finance.service import FinancialService
 from src.grants.models import GrantApplication, GrantMilestone, GrantState
@@ -56,6 +58,8 @@ from src.marketing.models import ContentOutput, ContentResult, OutputState
 from src.marketing.service import MEASURES, due_to_publish
 from src.outreach.campaigns import AREA
 from src.outreach.models import Campaign, CampaignState
+from src.projects.models import Milestone, MilestoneState
+from src.projects.service import open_milestones, problems
 from src.sales.enums import (
     ActivityKind,
     Feasibility,
@@ -73,11 +77,16 @@ from src.sales.models import (
     SalesOpportunity,
     Tender,
 )
+from src.spending.models import Bill, BillPayment
+from src.spending.service import bills_due, outlook, over_budget, paid as paid_on
 
 #: Runway shorter than this is pointed out.
 SHORT_RUNWAY = Decimal(6)
 #: An approval that has waited longer than this is pointed out.
 SLOW_APPROVAL = timedelta(days=3)
+
+#: The spending part is read by people who may see the finances.
+_FINANCE = Principal("weekly-report", frozenset({"finance.read"}))
 
 _NOT_ANSWERS = (ReplyClass.BOUNCE, ReplyClass.OUT_OF_OFFICE)
 
@@ -292,12 +301,14 @@ class Builder:
             (self._sales, "sales", "Sales and expected revenue", "sales.read"),
             (self._marketing, "marketing", "Marketing", "marketing.read"),
             (self._cash, "cash", "Cash and runway", "finance.read"),
+            (self._spending, "spending", "Spending and budgets", "finance.read"),
             (self._procurement, "procurement", "Purchasing", "procurement.read"),
             (self._inventory, "inventory", "Stock shortages", "inventory.read"),
-            (self._projects, "projects", "Projects", "projects.read"),
+            (self._projects, "projects", "Projects and milestones", "projects.read"),
             (self._engineering, "engineering", "Engineering risks", "manufacturing.read"),
             (self._production, "production", "Production", "manufacturing.read"),
             (self._customers, "customers", "Customer issues", "sales.read"),
+            (self._documents, "documents", "Company documents", "documents.read"),
             # Names people and what they are late with.
             (self._people, "people", "People and workload", "projects.approve"),
             (self._compliance, "compliance", "Compliance", "compliance.write"),
@@ -772,6 +783,95 @@ class Builder:
                 f"Burn and runway stop at {metrics.month}; later months are not approved"
             )
 
+    async def _spending(self, s: Section) -> None:
+        """Bills, orders and budgets recorded here, and the look ahead from them."""
+        week, today = self.week, self.week.today
+        ahead = await outlook(self.session)
+        for held in ahead["currencies"]:
+            currency = held["currency"]
+            s.money("Estimated cash today", Decimal(held["cash"]), currency,
+                    alert=held["cash"].startswith("-"))  # fmt: skip
+            months = held["runway_months"]
+            if months:
+                s.text(f"Estimated runway in months, {currency}", months,
+                       alert=Decimal(months) < SHORT_RUNWAY)  # fmt: skip
+                s.text(f"Estimated to run out in, {currency}", held["runs_out"])
+            else:
+                s.text(f"Estimated runway, {currency}", f"More than {held['horizon']} months")
+            s.notes += [f"{currency}: {w}" for w in held["warnings"]]
+        if not ahead["currencies"]:
+            s.gap("Nobody has recorded a bank balance, so there is no estimate of runway")
+        for currency in ahead["without_balance"]:
+            s.gap(f"Costs in {currency} have no bank balance to come out of")
+        s.notes.append(ahead["note"])
+
+        paid = await self.session.execute(
+            select(Bill.currency, func.sum(BillPayment.amount))
+            .join(BillPayment, BillPayment.bill_id == Bill.id)
+            .where(
+                BillPayment.undone_at.is_(None), BillPayment.paid_on.between(week.start, week.end)
+            )
+            .group_by(Bill.currency)
+        )
+        for currency, amount in paid:
+            s.money("Paid in the week", amount, currency)
+        for bill in await bills_due(self.session, today + timedelta(days=14), _FINANCE):
+            due = bill.due_on or bill.billed_on
+            s.item(
+                f"To pay: {bill.vendor}, {bill.number}",
+                f"{bill.currency} {bill.amount - paid_on(bill):,.2f}, {_days(due, today)}",
+                f"#/spending/bills/{bill.id}",
+                alert=due < today,
+            )
+        for line, by in await over_budget(self.session):
+            s.item(
+                f"Over budget: {line.budget.name}, {line.category}",
+                f"{line.budget.currency} {by:,.2f} more than agreed",
+                f"#/spending/budgets/{line.budget_id}",
+                alert=True,
+            )
+
+    async def _documents(self, s: Section) -> None:
+        """Only papers open to the whole company; the rest reach their owners directly."""
+        today = self.week.today
+        rows = await coming_up(self.session, None, today + timedelta(days=60))
+        s.count("Dates in the next 60 days", len(rows))
+        for item, day, what in rows:
+            s.item(
+                item.title,
+                f"{what}, {day} ({_days(day, today)})",
+                f"#/documents/{item.id}",
+                alert=day <= today + timedelta(days=14),
+            )
+        s.notes.append("Confidential documents are left out. Their owners are reminded instead.")
+
+    async def _milestones(self, s: Section) -> None:
+        week, today = self.week, self.week.today
+        done = await self.session.scalars(
+            select(Milestone)
+            .where(
+                Milestone.state == MilestoneState.COMPLETED,
+                Milestone.completed_on.between(week.start, week.end),
+            )
+            .order_by(Milestone.completed_on, Milestone.id)
+        )
+        done = list(done.unique())
+        coming = await open_milestones(self.session, today + timedelta(days=30))
+        s.count("Milestones finished in the week", len(done))
+        s.count("Milestones late", sum(m.due_on < today for m in coming), alert=True)
+        for m in done:
+            s.item(f"Finished: {m.title}", f"{m.project.name}, accepted by {m.completed_by}",
+                   f"#/projects/milestones/{m.id}")  # fmt: skip
+        for m in coming:
+            trouble = [p for p in problems(m) if not p.endswith("late")]
+            s.item(
+                f"{m.project.name}: {m.title}",
+                f"Due {m.due_on} ({_days(m.due_on, today)})"
+                + (f". {'. '.join(trouble)}" if trouble else ""),
+                f"#/projects/milestones/{m.id}",
+                alert=m.due_on < today or bool(trouble),
+            )
+
     # -- operations, from ERPNext ----------------------------------------------
 
     async def _procurement(self, s: Section) -> None:
@@ -838,6 +938,7 @@ class Builder:
         s.notes.append("Short means that orders and reservations exceed stock and what is on order")
 
     async def _projects(self, s: Section) -> None:
+        await self._milestones(s)
         week, today = self.week, self.week.today
         projects = await self.erp.rows(
             s,

@@ -28,6 +28,11 @@ AREAS = {
     ),
     "Grants": ("grant_",),
     "Marketing": ("content_",),
+    "Projects and milestones": ("prototype_projects", "project_milestones", "milestone_"),
+    "Spending": (
+        "spending_", "purchases", "purchase_lines", "recurring_costs", "cash_balances",
+    ),
+    "Company documents": ("company_document",),
     "Weekly report": ("weekly_report",),
     "Directory": ("crm_",),
     "Automation": ("automation_",),
@@ -74,7 +79,7 @@ def erd() -> str:
     lines = [
         "# Database\n",
         NOTE,
-        "Accounting, stock, purchasing and production records are not here: ERPNext holds them, "
+        "The official accounts, stock and production are not here: ERPNext holds them, "
         "and `erp_links` says which ERPNext document belongs to which record.\n",
     ]
     tables = sorted(Base.metadata.tables.values(), key=lambda t: (_area(t.name), t.name))

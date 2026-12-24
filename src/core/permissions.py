@@ -19,10 +19,12 @@ MODULES = (
     "sales",
     "marketing",
     "finance",
+    "spending",
     "procurement",
     "inventory",
     "manufacturing",
     "projects",
+    "documents",
     "compliance",
     "agents",
     "reports",
@@ -53,38 +55,46 @@ ROLES: dict[str, frozenset[str]] = {
     # Runs the system; does not get to commit the company's money or word.
     "administrator": frozenset(_all("settings", "admin") | _r(*MODULES)),
     "finance": frozenset(
-        _all("finance")
-        | _rw("compliance", "reports")
+        _all("finance", "spending")
+        | _rw("documents", "compliance", "reports")
         | _r("procurement", "inventory", "sales", "projects", "agents")
     ),
-    "fundraising": frozenset(_rw("fundraising", "agents", "reports") | _r("finance")),
+    "fundraising": frozenset(
+        _rw("fundraising", "documents", "agents", "reports") | _r("finance", "projects")
+    ),
     "sales": frozenset(
         _rw("sales", "agents", "reports") | _r("marketing", "projects", "inventory")
     ),
     "sales_manager": frozenset(
-        _all("sales") | _rw("agents", "reports") | _r("marketing", "projects", "inventory")
+        _all("sales")
+        | _rw("agents", "documents", "reports")
+        | _r("marketing", "projects", "inventory")
     ),
     # Prepares content. A founder approves what is said in public.
     "marketing": frozenset(_rw("marketing", "agents", "reports") | _r("sales")),
     "procurement": frozenset(
-        _rw("procurement", "reports") | _r("inventory", "manufacturing", "projects")
+        _rw("spending", "procurement", "documents", "reports")
+        | _r("inventory", "manufacturing", "projects")
     ),
     "engineering": frozenset(
-        _rw("projects", "manufacturing", "reports") | _r("inventory", "procurement", "sales")
+        _rw("projects", "spending", "manufacturing", "reports")
+        | _r("documents", "inventory", "procurement", "sales")
     ),
     "project_manager": frozenset(
-        _all("projects") | _rw("reports") | _r("sales", "procurement", "inventory", "manufacturing")
+        _all("projects")
+        | _rw("spending", "documents", "reports")
+        | _r("sales", "procurement", "inventory", "manufacturing")
     ),
     "manufacturing": frozenset(
-        _rw("manufacturing", "inventory", "reports") | _r("projects", "procurement")
+        _rw("spending", "manufacturing", "inventory", "reports") | _r("projects", "procurement")
     ),
     "quality": frozenset(
         {"manufacturing.read", "manufacturing.approve", "inventory.read", "projects.read"}
         | _rw("reports")
     ),
     "advisor": frozenset(_r("fundraising", "sales", "finance", "projects")),
-    "accountant": frozenset(_r("finance", "procurement", "inventory")),
-    "compliance": frozenset(_rw("compliance", "reports")),
+    "accountant": frozenset(_r("finance", "spending", "documents", "procurement", "inventory")),
+    "compliance": frozenset(_rw("compliance", "documents", "reports")),
     # An outside accountant, company secretary, lawyer or consultant. Sees only
     # the obligations they are named as reviewer of.
     "professional": frozenset({"compliance.read", "compliance.approve"}),
@@ -141,6 +151,18 @@ _RULES: list[tuple[str, str, str]] = [
     (r".*", r"/api/sales(/.*)?", "sales.write"),
     (r"GET", r"/api/marketing(/.*)?", "marketing.read"),
     (r".*", r"/api/marketing(/.*)?", "marketing.write"),
+    # Cash, salaries and other monthly costs are for finance alone.
+    (r"GET", r"/api/spending/(outlook|balances|monthly-costs)(/.*)?", "finance.read"),
+    (r".*", r"/api/spending/(outlook|balances|monthly-costs)(/.*)?", "finance.write"),
+    (r".*", r"/api/spending/bills/[^/]+/payments(/.*)?", "finance.write"),
+    (r"GET", r"/api/spending(/.*)?", "spending.read"),
+    (r".*", r"/api/spending(/.*)?", "spending.write"),
+    (r"PUT", r"/api/projects/milestones/[^/]+/investor-note", "projects.approve"),
+    (r"GET", r"/api/projects(/.*)?", "projects.read"),
+    (r".*", r"/api/projects(/.*)?", "projects.write"),
+    # A confidential document is further limited to the people named on it.
+    (r"GET", r"/api/documents(/.*)?", "documents.read"),
+    (r".*", r"/api/documents(/.*)?", "documents.write"),
     (r"POST", r"/api/compliance/.*/review", "compliance.approve"),
     (r"GET", r"/api/compliance(/.*)?", "compliance.read"),
     (r".*", r"/api/compliance(/.*)?", "compliance.write"),

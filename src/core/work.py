@@ -17,6 +17,14 @@ from src.database.types import utcnow
 
 CLOSED = (WorkState.COMPLETED, WorkState.CANCELLED)
 
+#: Tasks that follow a record. Closing one by hand would silence the reminder
+#: while the matter itself is still open.
+FOLLOWS = {
+    "compliance": "compliance register",
+    "milestone": "project plan",
+    "document": "company documents",
+}
+
 
 class WorkError(ValueError):
     """A change to a task that is not allowed."""
@@ -119,15 +127,14 @@ async def update_task(
 ) -> WorkItem:
     """Change a task, enforcing that completion is backed by evidence.
 
-    ``from_source`` is for the register that owns a compliance task. Closing one
-    by hand would silence the reminder while the obligation is still open.
+    ``from_source`` is for the record a task follows, see :data:`FOLLOWS`.
     """
-    if item.kind == "compliance" and not from_source:
+    if item.kind in FOLLOWS and not from_source:
         fixed = {"title", "assignee_id", "due_at"} & {
             name for name, value in values.items() if getattr(item, name) != value
         }
         if fixed or values.get("state") in CLOSED:
-            raise WorkError("Change this in the compliance register; the task follows it")
+            raise WorkError(f"Change this in the {FOLLOWS[item.kind]}; the task follows it")
     changes = apply_changes(item, values)
     if not changes:
         return item
@@ -152,6 +159,48 @@ async def update_task(
             dedupe_key=f"task:{item.id}:assigned:{item.assignee_id}",
         )
     return item
+
+
+async def follow(
+    session: AsyncSession,
+    key: str,
+    *,
+    by: Principal,
+    ended: WorkState | None = None,
+    evidence: str | None = None,
+    state: WorkState | None = None,
+    kind: str,
+    subject: tuple[str, int],
+    description: str,
+    **values: Any,
+) -> None:
+    """Make the task that follows a record agree with it.
+
+    ``ended`` is how the matter closed; without it the task is open, and is
+    created or opened again as needed.
+    """
+    task = await session.scalar(select(WorkItem).where(WorkItem.dedupe_key == key))
+    if ended:
+        if task and task.state not in CLOSED:
+            closing = {"state": ended, "completion_evidence": evidence}
+            await update_task(session, task, closing, by=by, from_source=True)
+        return
+    if task is None:
+        await create_task(
+            session,
+            by=by,
+            dedupe_key=key,
+            kind=kind,
+            description=description,
+            subject_type=subject[0],
+            subject_id=str(subject[1]),
+            state=state or WorkState.READY,
+            **values,
+        )
+        return
+    if state or task.state in CLOSED:
+        values["state"] = state or WorkState.READY
+    await update_task(session, task, values, by=by, from_source=True)
 
 
 async def sweep_deadlines(
@@ -187,6 +236,7 @@ __all__ = [
     "WorkError",
     "WorkPriority",
     "create_task",
+    "follow",
     "notify",
     "notify_permission",
     "notify_user_named",

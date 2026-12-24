@@ -295,11 +295,14 @@ async def rehearse_content(ctx: Context) -> dict[str, Any]:
 async def deadlines(ctx: Context) -> dict[str, Any]:
     from src.compliance.service import sweep
     from src.core.work import sweep_deadlines
+    from src.documents.service import sweep as sweep_documents
 
     raised = await sweep(ctx.session)
-    # Kept even if the second part fails.
+    # Each part is kept even if the next fails.
     await ctx.session.commit()
-    return await sweep_deadlines(ctx.session) | {"compliance": raised}
+    papers = await sweep_documents(ctx.session)
+    await ctx.session.commit()
+    return await sweep_deadlines(ctx.session) | {"compliance": raised, "documents": papers}
 
 
 async def follow_ups(ctx: Context) -> dict[str, Any]:
@@ -344,7 +347,8 @@ _ALL = (
     ),
     Job(
         "task-deadlines", "Remind about deadlines",
-        "Notifies people whose tasks are due soon or late, and raises compliance tasks.",
+        "Notifies people whose tasks are due soon or late, and raises tasks for compliance dates "
+        "and for documents that run out or renew.",
         "settings", "10 * * * *", deadlines,
     ),
     Job(

@@ -21,6 +21,7 @@ from src.grants.programmes import Programmes, as_rule, eligibility_of, search_so
 from src.investors.desk import InvestorDesk
 from src.investors.models import DataRoomFile, FileAccess, InvestorActivity
 from src.investors.outreach import InvestorOutreach
+from src.projects.service import for_investors
 from src.sales.leadgen import LeadFinder
 from src.sales.models import (
     AccountFinding,
@@ -176,6 +177,18 @@ async def round_progress(ctx: Context, round_id: int):
     round_ = await _get(ctx, FundraisingRound, round_id)
     desk = _desk(ctx)
     return round_, await desk.pipeline.progress(round_id), await desk.analytics(round_)
+
+
+@tool("fundraising.read", "Read finished milestones whose wording was cleared for investors")
+async def milestones_for_investors(ctx: Context) -> list[Line]:
+    return [
+        Line(
+            text=f"{m.completed_on:%d %B %Y}: {m.investor_note}",
+            source=f"Milestone {m.id}",
+            checked=True,
+        )
+        for m in await for_investors(ctx.session)
+    ]
 
 
 @tool("fundraising.read", "List the files in the data room, without opening them")

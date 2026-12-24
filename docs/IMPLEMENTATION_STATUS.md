@@ -68,11 +68,13 @@ to 5 were not in the text received, so nothing here was checked against them.
 | 6.6 | Tenders, requirements, bid decision | New | `src/sales/tenders.py` | `test_sales` | Notices are entered or pasted; bids are submitted by a person |
 | 7 | Double-entry ledger, invoices, payments, statements | External | ERPNext, `src/erp` | `test_erpnext_live` | GST is held in one unclassified account; sales invoices are refused until it is split |
 | 7 | Management accounts, runway, round model | Verified | `src/finance` | `test_finance_*` | Not yet fed from ERPNext |
-| 7 | GST/TDS configuration, bank feeds, budgets | Not started | | | Needs an accountant and a bank provider |
+| 7 | Budgets by prototype, purchase requests, bills, payments made, planned against actual, live runway | New | `src/spending`, Spending & budgets | `test_spending`, `test_spending_outlook`, UI walkthrough | Management figures, not accounts. Balances and payments are typed in. Not passed on to ERPNext; the accountant gets a spreadsheet |
+| 7 | GST/TDS configuration, bank feeds | Not started | | | Needs an accountant and a bank provider |
 | 8 | Purchase order, receipt, bill, payment, each approved | External | Operations | `test_erpnext_live` | RFQ and quote comparison exist in ERPNext but are not connected or tested |
 | 9 | Items, stock, projected quantity, shortages | External | `src/erp/handoff.py` | `test_erpnext_live` | Serial numbers, calibration and assets not configured |
 | 10 | Customer project created from an order | External | `src/erp/handoff.py` | `test_erpnext_live` | |
 | 10 | Tasks with evidence, deadlines, reminders | New | `src/core/work.py`, Inbox | `test_platform_core` | No Gantt, Kanban or critical path in the platform |
+| 10 | Prototype projects: milestones, order, cost, accepted proof, links to grants and investor updates | New | `src/projects`, Prototype projects | `test_projects`, UI walkthrough | A list with dates, no Gantt chart. Dates do not move by themselves |
 | 11 | Engineering change requests, revisions, test records | Not started | | | ERPNext refuses edits to a submitted BOM |
 | 12 | BOM, work order, material consumption | External | Operations | `test_erpnext_live` | Quality inspection is approvable but was not tested |
 | 13 | Customer support, warranty, service | Not started | | | |
@@ -82,12 +84,12 @@ to 5 were not in the text received, so nothing here was checked against them.
 | 16 | Compliance register: applicability, dates, evidence, professional review, reminders, handoff pack | New | `src/compliance`, Compliance | `test_compliance`, UI walkthrough | Holds no rules or dates until people enter them. Files are kept in the database, up to 15 MB each, and are not virus-scanned |
 | 17 | Document extraction | Incomplete | `src/documents` | `test_document_and_crawler_adapters` | Docling is not installed |
 | 17 | Investor data room: clearance, links for one named person, expiry, visit log | New | `src/investors`, Fundraising › Data room | `test_fundraising`, UI walkthrough | Kept in the database, up to 15 MB each, not virus-scanned or watermarked |
-| 17 | General document store | Not started | | | |
+| 17 | Company documents: versions, named readers, approval to sign, expiry reminders, opening log | New | `src/documents`, Company documents | `test_documents`, UI walkthrough | No e-signature, text search inside files or virus scan. Up to 15 MB each, in the database. Compliance evidence is still kept separately |
 | 18 | Links between lead, quotation, order and ERP records | New | `erp_links`, foreign keys | `test_sales`, `test_erpnext_live` | |
 | 19 | Drafting agents, 70 skills, review | Verified | `src/ai_engine` | `test_agents_api`, `test_cfo_agent` | Never run against a real model |
 | 19 | Agent registry: inputs, tools, sources, cost, retries, time limit, review | New | `src/agents`, AI agents | `test_agents_run`, UI walkthrough | Fundraising, sales, marketing and CRM only |
 | 20 | Scheduled jobs: history, rehearsal, retries, problems, switching off, schedule | New | `src/automation`, Automation centre | `test_automations`, UI walkthrough | |
-| 20 | Weekly company report: fourteen parts by role, compared with the week before, comments, review | New | `src/reports`, Weekly report | `test_weekly_report`, `test_erpnext_live`, UI walkthrough | Engineering changes, warranty and HR are named as missing until those modules exist. No separate project report |
+| 20 | Weekly company report: sixteen parts by role, compared with the week before, comments, review | New | `src/reports`, Weekly report | `test_weekly_report`, `test_erpnext_live`, UI walkthrough | Engineering changes, warranty and HR are named as missing until those modules exist. No separate project report |
 | 20 | Configurable workflows | Not started | | | |
 | 21 | Overview, next actions, approvals, search, role-based menus | New | `src/dashboard/frontend` | UI walkthrough, `test_ui_serving` | The calendar covers compliance dates only |
 | 22–24 | Accounts, roles, sessions, audit, startup migrations | New | `src/core` | `test_platform_core` | No second factor or single sign-on |
@@ -99,9 +101,9 @@ to 5 were not in the text received, so nothing here was checked against them.
 
 | Check | Result |
 |---|---|
-| Unit tests | 736 passed |
-| Integration tests, PostgreSQL, acceptance A to E included | 266 passed |
-| ERPNext 16.64.0, running instance | 8 passed; not repeated since Marketing was added |
+| Unit tests | 744 passed |
+| Integration tests, PostgreSQL, acceptance A to E included | 287 passed |
+| ERPNext 16.64.0, running instance | 8 passed; not repeated since Marketing and later modules were added |
 | Interface walkthrough in Chromium | passed |
 | Migrations: empty, adopted, concurrent, reversed | passed |
 | Known vulnerabilities in dependencies | 1, ignored by name: Pillow `ImageMath`, no fix released, not used here |
@@ -133,11 +135,11 @@ of this version, load, and use by actual staff.
 
 1. **Feed closed ERPNext months into finance periods as drafts** (§7).
    Burn and runway, also in the weekly report, use these once approved.
-2. General document store with access levels (§17). Move compliance evidence and
-   data-room files into it.
-3. Engineering change requests and test records (§11).
+2. Keep compliance evidence and data-room files in the company documents (§17).
+3. Engineering change requests and test records (§11) belong to the separate
+   engineering software and are not planned here.
 4. RFQ and quotation comparison, quality inspection, serial numbers (§8, 9, 12).
-5. After-sales, HR, marketing (§13, 15, 14).
+5. After-sales, HR (§13, 15).
 6. Second factor, then customer and vendor portals (§24).
 
 ## Decisions only the company can make

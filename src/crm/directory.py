@@ -346,10 +346,10 @@ class Directory:
         text = io.StringIO()
         writer = csv.writer(text)
         extra = ["organisation"] if spec.parent else []
-        writer.writerow([*spec.columns, *extra, "tags", *(_safe(f.label) for f in fields)])
+        writer.writerow([*spec.columns, *extra, "tags", *(safe_cell(f.label) for f in fields)])
         for row in rows:
             writer.writerow(
-                _safe(v)
+                safe_cell(v)
                 for v in [
                     *(row[c] for c in (*spec.columns, *extra)),
                     ", ".join(row["tags"]),
@@ -686,7 +686,7 @@ def _pointing_at(target: Any) -> list[tuple[Any, Any]]:
     ]
 
 
-def _safe(value: Any) -> Any:
+def safe_cell(value: Any) -> Any:
     """Text a spreadsheet will not run as a formula."""
     if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
         return "'" + value

@@ -25,6 +25,7 @@ from src.dashboard.backend.routers import (
     compliance as compliance_router,
     core as core_router,
     directory as directory_router,
+    documents as documents_router,
     erp as erp_router,
     finance as finance_router,
     fundraising as fundraising_router,
@@ -32,10 +33,12 @@ from src.dashboard.backend.routers import (
     marketing as marketing_router,
     meetings as meetings_router,
     overview as overview_router,
+    projects as projects_router,
     reports as reports_router,
     sales as sales_router,
     settings as settings_router,
     skills as skills_router,
+    spending as spending_router,
 )
 from src.database.connection import AsyncSessionLocal, engine, get_db
 from src.database.migrate import upgrade_database
@@ -100,6 +103,9 @@ app.include_router(campaigns_router.router)
 app.include_router(settings_router.router)
 app.include_router(meetings_router.router)
 app.include_router(marketing_router.router)
+app.include_router(projects_router.router)
+app.include_router(spending_router.router)
+app.include_router(documents_router.router)
 app.include_router(automations_router.router)
 app.include_router(core_router.router)
 app.include_router(sales_router.router)

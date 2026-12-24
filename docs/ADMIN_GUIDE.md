@@ -84,6 +84,26 @@ it. A rule for `content.publish` can ask for more than one approver. The wording
 common mistakes; they are not legal advice. Platform limits are in
 `src/marketing/channels.py` and need changing when a platform changes them.
 
+## Projects, spending and documents
+
+| Role | Can |
+|---|---|
+| Engineering, manufacturing, procurement | Ask for purchases and record bills. Engineering also plans milestones |
+| Project manager | The same, and accept the proof of a milestone |
+| Finance | Approve spending, record payments, balances and monthly costs, see confidential budgets |
+| Accountant | Read bills, export them and read open documents |
+| Founder | All of these, approve signing, and read every document |
+
+Approval rules by amount for `spending.purchase`, `spending.bill` and `spending.budget`
+are set under Admin › Approvals, as are `milestone.complete` and `document.sign`.
+Nobody approves their own request, so at least two people need an approving role.
+
+An administrator does not see confidential documents, and the audit log never holds
+their titles. Someone with access to the database or its backups can read every file:
+files are not encrypted one by one, and they are not virus-scanned. A file removed by a
+founder is still in backups made before. The hourly deadline job sends the reminders,
+so the worker and beat must be running.
+
 ## Company profile
 
 Fundraising › Company profile holds the facts that grants and messages rely on.
