@@ -33,6 +33,7 @@ from src.grants.matching import CompanyEligibility, EligibilityResult, assess_gr
 from src.grants.models import (
     GrantApplication,
     GrantBudgetLine,
+    GrantDetail,
     GrantExpense,
     GrantMilestone,
     GrantRequirement,
@@ -257,10 +258,11 @@ class Applications:
             if existing:
                 raise GrantError(f"Application {existing} is already being made for this grant")
             grant = grant_of(opportunity)
+            detail = await self.session.get(GrantDetail, opportunity.id)
             conditions = requirements_in(grant.eligibility)
             values = {
                 "programme": grant.name,
-                "funder": "To be confirmed from the official page",
+                "funder": (detail and detail.funder) or "To be confirmed from the official page",
                 "source_url": grant.source_url or None,
                 "closes_on": grant.deadline,
                 **({"currency": grant.currency} if grant.currency else {}),

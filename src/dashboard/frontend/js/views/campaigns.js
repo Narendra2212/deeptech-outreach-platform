@@ -1,5 +1,6 @@
 /* Email campaigns to customers and investors, and the do-not-contact list. */
 
+import { follow, progress, stepBar } from '../ai.js';
 import { api, dateTime, money } from '../api.js';
 import { state as app, toast } from '../app.js';
 import { mayApprove, settle, unsettled } from '../outreach.js';
@@ -160,7 +161,7 @@ async function renderCampaign(host, id) {
   };
   const why = (title, path) => ask(title, [{ name: 'reason', label: 'Reason', required: true }], (v) => act(path, v));
 
-  const steps = html`<div class="inline-actions">
+  const controls = html`<div class="inline-actions">
     ${writer && draft ? html`${button('edit', 'Edit')}${c.brief ? '' : button('enrol', 'Add people by itself')}` : ''}
     ${writer && c.state === 'pending_approval' ? html`${button('reopen', 'Change it')}${button('start', 'Start', {}, 'small primary')}` : ''}
     ${writer && c.state === 'active' ? button('pause', 'Pause') : ''}
@@ -168,14 +169,14 @@ async function renderCampaign(host, id) {
     ${writer && !['finished', 'cancelled'].includes(c.state) ? button('cancel', 'Cancel campaign') : ''}</div>`;
 
   const r = c.results;
-  show(host, html`${nav('all')}${stepBar(c)}${progress(c, writer)}
+  show(host, html`${nav('all')}${steps(c)}${progress(c.work, c.work?.kind === 'find' ? 'AI is finding companies' : 'AI is writing the emails', writer, c.is_working)}
     ${c.paused_reason && c.state === 'paused' ? html`<div class="banner warn">Paused: ${c.paused_reason}</div>` : ''}
     ${panel(html`${c.name} ${pill(c.state)}`, html`${facts([
       ['To', c.audience], ['Signed by', c.sender_name], ['Most new messages a day', String(c.daily_limit)],
       ['Looking for', c.brief && `${c.brief.who}, ${c.brief.places}`], ['About', c.brief?.topic], ['Made by', c.created_by], ['Approved by', c.approved_by],
       ['If nobody answers', c.then_nurture ? 'Move them to nurture a week after the last message' : 'Leave them where they are'],
       ['Adds people by itself', c.auto_enrol ? enrolment(c) : !c.brief && 'No'], ['Started', c.started_at && dateTime(c.started_at)],
-    ])}${c.state === 'pending_approval' ? html`<p class="muted">An approver decides in their Inbox. Then press Start.</p>` : ''}`, steps)}
+    ])}${c.state === 'pending_approval' ? html`<p class="muted">An approver decides in their Inbox. Then press Start.</p>` : ''}`, controls)}
     ${c.started_at ? panel('Results', html`<div class="grid cols-3">${[
       ['Written to', r.reached, `${r.sent} messages in all`], ['Replied', r.replied, `${r.interested} interested`],
       ['Bounced', r.bounced, `${r.opted_out} opted out`],
@@ -281,64 +282,23 @@ async function renderCampaign(host, id) {
     suggest: ({ id: pid }) => act(`people/${pid}/suggest-note`, undefined, 'Suggested from our records. Check it before asking for approval.'),
     choose: () => choosePeople(c, url),
   });
-  if (c.is_working) follow(host, url);
+  if (c.is_working) {
+    follow(host, async () => {
+      const { work, is_working: working } = await api.get(`${url}/work`);
+      return { work, working };
+    });
+  }
 }
 
 const standardText = (c, draft, templates) => html`${c.steps.map((s) => html`<h3>${s.position === 1 ? 'First' : `Then after ${s.wait_days} days`}${s.subject ? `: ${s.subject}` : ''}</h3>
       <pre class="output">${s.body}</pre>`)}${draft ? fieldHelp(templates[c.audience].fields) : ''}`;
 
 /** Where the campaign stands, in one line. */
-function stepBar(c) {
-  const at = ['active', 'paused', 'finished'].includes(c.state) ? 4 : c.state === 'pending_approval' ? 3
-    : !c.people.length ? (c.companies.length && !c.is_working ? 1 : 0) : 2;
+function steps(c) {
   if (c.state === 'cancelled' || !c.brief) return '';
-  return html`<ol class="stepbar">${['Find companies', 'Choose addresses', 'Read the emails', 'Approve', 'Sending'].map((name, i) => html`<li
-    class="${i < at ? 'done' : i === at ? 'now' : ''}" ${raw(i === at ? 'aria-current="step"' : '')}>${name}</li>`)}</ol>`;
-}
-
-const counted = (w) => (w.total ? `${w.step} (${w.done} of ${w.total})` : w.step);
-
-const noteList = (w) => (w.notes?.length ? html`<details><summary>${w.notes.length} left out or not written, and why</summary>
-  <ul>${w.notes.map((n) => html`<li>${n}</li>`)}</ul></details>` : '');
-
-function progress(c, writer) {
-  const w = c.work;
-  if (!w) return '';
-  if (!c.is_working) {
-    const stuck = ['queued', 'running', 'stopping'].includes(w.state);
-    const bad = stuck || w.state === 'failed';
-    if (!bad && !w.notes?.length && !w.step.startsWith('Stopped')) return '';
-    return html`<div class="banner ${bad ? 'bad' : 'info'}">${stuck ? 'The work stopped without finishing. Press it again; what was done is kept.' : w.step}${noteList(w)}</div>`;
-  }
-  return html`<div class="banner info working" role="status"><b>${w.kind === 'find' ? 'AI is finding companies' : 'AI is writing the emails'}</b>
-    <div data-step>${counted(w)}</div><progress max="${String(w.total || 1)}" value="${String(w.done)}"></progress>
-    <p>You can leave this page; the work goes on.</p>${writer ? button('stop', 'Stop') : ''}</div>`;
-}
-
-/** Ask how far the work is, and show the page again when it is done. */
-function follow(host, url) {
-  const box = host.querySelector('.working');
-  let failures = 0;
-  const look = async () => {
-    if (!box.isConnected) return;
-    try {
-      const { work, is_working: working } = await api.get(`${url}/work`);
-      if (!box.isConnected) return;
-      if (!working) {
-        reload();
-        return;
-      }
-      box.querySelector('[data-step]').textContent = counted(work);
-      const bar = box.querySelector('progress');
-      bar.max = work.total || 1;
-      bar.value = work.done;
-      failures = 0;
-    } catch {
-      failures += 1;
-    }
-    if (failures < 20) setTimeout(look, 3000);
-  };
-  setTimeout(look, 2000);
+  return stepBar(['Find companies', 'Choose addresses', 'Read the emails', 'Approve', 'Sending'],
+    ['active', 'paused', 'finished'].includes(c.state) ? 4 : c.state === 'pending_approval' ? 3
+      : !c.people.length ? (c.companies.length && !c.is_working ? 1 : 0) : 2);
 }
 
 /** Each company, what its own website says, and the addresses it publishes. */

@@ -25,3 +25,9 @@ part of the Crawl4AI project (https://github.com/unclecode/crawl4ai).
 Skills and calculations from ir-kit, fundraising-os, crewm8-cfo-skills and
 vc-fundraising-skill are used under the MIT licence. Their licences are in
 licenses/third_party/.
+
+The scoring and review method in src/funding is adapted from grant-writer-agent
+(https://github.com/darylalim/grant-writer-agent, commit b31f87d0), MIT licence,
+Copyright (c) 2026 Daryl Lim. Its licence is in licenses/third_party/.
+The order of the web research follows gpt-researcher
+(https://github.com/assafelovic/gpt-researcher), Apache License 2.0; no code is copied.

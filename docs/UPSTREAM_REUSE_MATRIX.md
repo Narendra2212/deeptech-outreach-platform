@@ -84,3 +84,16 @@ https://gsap.com/standard-license.
 Apart from the marketing content and the studio, no source from a project in this file was
 copied into this repository. Code that
 was adopted is listed in [upstream/UPSTREAM_COMPONENTS.md](upstream/UPSTREAM_COMPONENTS.md).
+
+## AI research for investors and grants, checked 2026-12-25
+
+| Project | Commit | Licence | Decision |
+|---|---|---|---|
+| [grant-writer-agent](https://github.com/darylalim/grant-writer-agent) | `b31f87d08e` | MIT | **Adapted**: verdicts in words with the arithmetic in code, quotations traced to the page, section guidance, reviewer levels. In `src/funding` |
+| [gpt-researcher](https://github.com/assafelovic/gpt-researcher) | `972de01cdb` | Apache-2.0 | Pattern only: several planned searches, then reading each page. No code copied |
+| [trafilatura](https://github.com/adbar/trafilatura) | package 2.x | Apache-2.0 | **Used**, as a dependency, to take the main text from a funder's page |
+| [vcfind](https://github.com/hirodefi/vcfind) | — | MIT | No: the repository holds a description of a hosted service, no code. Its terms forbid copying the list |
+| [grant-capture-agent](https://github.com/kb2326/grant-capture-agent) | — | None stated | No: without a licence nothing may be copied |
+| [grant-finder-agent](https://github.com/Zyphron01/grant-finder-agent) | — | None stated | No: as above |
+| [crawl4ai](https://github.com/unclecode/crawl4ai) | — | Apache-2.0 | Optional adapter exists already; needs a browser on the server |
+| [open_deep_research](https://github.com/langchain-ai/open_deep_research) | — | MIT | No: archived, and it needs its own agent service |

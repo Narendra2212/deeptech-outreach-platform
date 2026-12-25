@@ -282,11 +282,14 @@ async def test_the_best_become_a_campaign_draft_that_nobody_received(company, de
     three = found["Fund Three"]["target"]["id"]
     chosen = {**LETTER, "target_ids": [three]}
     await refused(client.post(f"{at}/campaign", json=chosen), "publishes no email address")
+    again = {**LETTER, "target_ids": [found["Fund One"]["target"]["id"]]}
+    await refused(client.post(f"{at}/campaign", json=again), "already in the campaign")
+    await ok(client.post(f"/api/campaigns/{campaign['id']}/cancel", json={"reason": "Test"}))
     both = {**LETTER, "target_ids": [three, found["Fund One"]["target"]["id"]]}
     made = await ok(client.post(f"{at}/campaign", json=both))
     assert made["left_out"] == ["Fund Three publishes no email address"]
     over = await ok(client.get("/api/fundraising/outreach"))
-    assert len(over["campaigns"]) == 2 and over["waiting"] == 2 and over["totals"]["reached"] == 0
+    assert len(over["campaigns"]) == 2 and over["waiting"] == 1 and over["totals"]["reached"] == 0
 
 
 async def test_what_a_person_verified_is_not_overwritten(company, desk, maker):
@@ -442,6 +445,7 @@ async def test_an_application_is_written_checked_and_finished_by_a_person(compan
     await ok(client.put("/api/company/profile/incorporated_on", json=fact))
     _, [grant] = await one_grant(client, desk)
     made = await ok(client.post("/api/grants/applications", json={"opportunity_id": grant["id"]}))
+    assert made["funder"] == "Department of Machines"
     at = f"/api/grants/applications/{made['id']}"
     desk.brain.texts = ["word " * 80, "Painting by hand is risky.", "It is a prototype drone."]
     desk.brain.findings = [

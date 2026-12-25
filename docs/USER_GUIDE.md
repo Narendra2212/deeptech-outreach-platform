@@ -134,16 +134,27 @@ not every one, so read each email before you approve it.
 ## Raising money
 
 1. **Fundraising › Add round**, with your sectors, then **Mark active**.
-2. **Find investors**, import a CSV, or add them. **Read their website** collects
-   facts; mark each **Correct** or **Wrong**. Then **Score all**.
-3. Open an investor in the round. That page is the brief for a meeting: facts,
+2. Open the round and press **Find investors with AI**. It searches the web, opens each
+   firm's own website, records what they invest in with their exact words, scores them
+   against the round and says why they fit or not. You can leave the page meanwhile.
+   You can also import a CSV or add investors yourself.
+3. **Investors** compares them. Filter, read **Why, and where it says so**, tick the ones
+   you want and press **Write to the ticked**. This opens a campaign; go on as in
+   *Email campaigns* above. Nothing goes out before you approve it.
+4. **Investor outreach** shows what waits for you, who answered and coming meetings.
+5. **Summary for investors** on the round is written by AI from your own records. Yellow
+   parts are questions only you can answer. **Edit** a part, or **Change with AI**, then
+   **Check again**, and download the **PDF**.
+6. **Autopilot** repeats the search every few days at night and prepares email drafts.
+   It never writes to anybody.
+7. Open an investor in the round. That page is the brief for a meeting: facts,
    people, introductions, meetings, requests and what is missing.
-4. **Write** beside a person. An approver approves the text and either queues it
+8. **Write** beside a person. An approver approves the text and either queues it
    or puts it in Gmail drafts.
-5. **Schedule meeting**, then see *Meetings* below.
-6. **Add commitment**, and move it from interest to soft circle, committed in
-   writing, signed and money received, each with its evidence. Every step is shown
-   on its own. Only signed and received amounts count towards the round.
+9. **Schedule meeting**, then see *Meetings* below.
+10. **Add commitment**, and move it from interest to soft circle, committed in
+    writing, signed and money received, each with its evidence. Every step is shown
+    on its own. Only signed and received amounts count towards the round.
 
 **Data room.** An approver clears a file for investors. **Share files** makes a link
 for one named person, which a second person approves. The link is shown once.
@@ -326,15 +337,24 @@ Contracts, NDAs, patents and company papers.
 
 ## Grants
 
-1. **Found** lists programmes and whether we are eligible: *eligible*, *potentially*,
+Fill in the **Company profile** first. It decides whether you may apply.
+
+1. **Find grants with AI** searches the web, opens each funder's page and guidelines, and
+   reads the amount, dates, conditions and what the application must contain. **Read with
+   AI** does this for one programme already listed.
+2. **Found** lists programmes. **Suits us** is how well a programme matches our work, an
+   opinion turned into a percentage. Whether we may apply is separate: *eligible*, *potentially*,
    *needs checking*, *not enough information* or *not eligible*, with the reason for
-   each rule. **Read a page** adds one from pasted text. Confirm each rule against
-   the official page. The list is never complete.
-2. **Apply**, then **Show** how each condition is met, set the budget and write the
-   text. The page lists what is missing before approval.
-3. After approval, submit on the funder's portal yourself and **Record submission**
+   each rule. **Paste a page** and **Read a PDF** add one from text you have. Confirm
+   each rule against the official page. The list is never complete.
+3. **Apply**, then **Write with AI**. It writes each part the funder asks for, only from
+   your own records, then looks for reasons to reject it and rewrites the weak parts.
+   Answer the yellow questions with **Edit**, and **Check again**.
+4. **Show** how each condition is met, or accept evidence that AI found with **This shows
+   it**. Set the budget. The page lists what is missing before approval.
+5. After approval, submit on the funder's portal yourself and **Record submission**
    with the acknowledgement.
-4. After an award, add milestones, record money received, and charge each purchase
+6. **PDF** gives the whole text for the portal. After an award, add milestones, record money received, and charge each purchase
    invoice to a budget category.
 
 ## Writing to someone

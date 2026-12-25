@@ -83,10 +83,12 @@ rest keeps working.
    `gmail.compose` for Gmail drafts and `gmail.readonly` for automatic replies.
 3. Enter one search provider's key. A search happens only when someone asks for it,
    unless `LEAD_DISCOVERY_NIGHTLY` or `INVESTOR_DISCOVERY_WEEKLY` is `true`.
-4. For AI campaigns, enter the xAI key in the content studio's Setup. The same key
-   finds companies on the web and writes the emails, and xAI charges for both.
+4. For AI campaigns, fundraising and grants, enter the xAI key in the content studio's
+   Setup. The same key searches the web and writes, and xAI charges for both.
    Without it the OpenAI key from Settings is used (`OPENAI_SEARCH_MODEL`).
-   `OUTREACH_TOKENS_A_DAY` limits the use in any 24 hours.
+   `OUTREACH_TOKENS_A_DAY` limits the use of all three together in any 24 hours.
+   The Autopilot on a round or on Grants searches again every few days at night.
+   Its job is `funding-autopilot` in the Automation centre.
 5. Keep the worker and beat running: the worker sends, never the web server.
 
 Before the first campaign, check that the sending domain has SPF, DKIM and DMARC,

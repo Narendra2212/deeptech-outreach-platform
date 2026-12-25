@@ -40,7 +40,7 @@ from src.outreach.assistant import (
     starting_steps,
 )
 from src.outreach.campaigns import Campaigns
-from src.outreach.models import Audience, Campaign, CampaignProspect
+from src.outreach.models import Audience, Campaign, CampaignProspect, CampaignState
 from src.outreach.sending import OutreachGuardError
 from src.sales.enums import Confidence, LawfulBasis
 from src.sales.errors import SalesError
@@ -569,6 +569,19 @@ async def make_campaign(
         if target.is_terminal:
             left_out.append(f"{firm.name} is {target.stage.value}")
             continue
+        held = await session.scalar(
+            select(Campaign.name)
+            .join(CampaignProspect, CampaignProspect.campaign_id == Campaign.id)
+            .where(
+                CampaignProspect.target_id == target.id,
+                Campaign.id != campaign.id,
+                Campaign.state.not_in([CampaignState.FINISHED, CampaignState.CANCELLED]),
+            )
+            .limit(1)
+        )
+        if held:
+            left_out.append(f"{firm.name} is already in the campaign {held}")
+            continue
         addresses = (firm.published or {}).get("addresses") or []
         person = await session.scalar(
             select(InvestorPerson)
@@ -601,11 +614,7 @@ async def make_campaign(
             except (InvestorError, OutreachGuardError) as exc:
                 left_out.append(f"{person.full_name}: {exc}")
     if not added:
-        raise FundingError(
-            "None of them can be written to by email: "
-            + "; ".join(left_out[:5])
-            + ". Use their website's form, or ask for an introduction."
-        )
+        raise FundingError("None of them can be added: " + "; ".join(left_out[:5]))
     await session.flush()
     return campaign, left_out
 

@@ -1,9 +1,12 @@
 /* Grants: programmes found, and applications from checklist to money spent. */
 
+import {
+  aiMissing, aiUse, autopilot, checklist, followWork, progress, searchFields, sectionActions, sections, siteFields, sitesOf, stepBar, stopWork,
+} from '../ai.js';
 import { api, money } from '../api.js';
 import { toast } from '../app.js';
 import { clearable } from '../outreach.js';
-import { ask, button, can, facts, html, panel, people, pill, reload, show, sourceLink, subtabs, table, words } from '../ui.js';
+import { ask, button, can, download, facts, html, panel, people, pill, raw, reload, show, sourceLink, subtabs, table, words } from '../ui.js';
 
 const G = '/api/grants';
 const today = () => new Date().toISOString().slice(0, 10);
@@ -40,29 +43,116 @@ const pdf = () => ask('Read PDF guidelines', [
   window.location.hash = `#/grants/found/${made.id}`;
 }, 'Read');
 
+/* -- AI: searching and weighing ------------------------------------------------------ */
+
+const prepareField = (brief) => ({
+  name: 'prepare', label: 'Also start applications for the two best and write their first text', type: 'checkbox', value: brief ? Boolean(brief.prepare) : false,
+  hint: 'Drafts only. You answer the open questions, approve, and submit on the funder\'s portal yourself.',
+});
+const grantBrief = (v) => ({
+  who: v.who, places: v.places, how_many: v.how_many, websites: sitesOf(v.websites), search: v.search ?? true, prepare: Boolean(v.prepare),
+});
+
+const today30 = () => new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+const fitOf = (g) => g.detail?.fit?.percent ?? null;
+const mayApply = (g) => ['eligible', 'potentially_eligible'].includes(g.eligibility.outcome);
+const FILTERS = [
+  ['all', 'All', () => true], ['may', 'We may apply', mayApply], ['fits', 'Suits us', (g) => fitOf(g) >= 60],
+  ['soon', 'Closes within 30 days', (g) => g.deadline && g.deadline >= today() && g.deadline <= today30()],
+  ['check', 'To check', (g) => g.eligibility.outcome === 'requires_manual_verification' || g.eligibility.outcome === 'insufficient_information'],
+  ['unread', 'Not read by AI', (g) => !g.detail?.fit],
+];
+const view = { filter: 'all', text: '' };
+
+const meter = (fit) => (fit?.percent === null || fit?.percent === undefined ? html`<p class="muted">Suits us: not known yet</p>`
+  : html`<div class="meter"><span>Suits us</span><progress max="100" value="${String(fit.percent)}" aria-label="Suits us"></progress><b>${String(fit.percent)}%</b></div>
+    ${fit.is_solid ? '' : html`<p class="hint">Only ${String(fit.judged)} of ${String(fit.criteria.length)} questions could be judged.</p>`}`);
+
+const weighed = (fit) => html`${fit.criteria.map((c) => html`<h4>${c.label} ${pill(c.verdict ?? 'unknown')}</h4>
+    ${c.note ? html`<p>${c.note}</p>` : ''}${c.funder ? html`<blockquote>${c.funder} ${sourceLink(c)}</blockquote>` : ''}
+    ${c.ours ? html`<p class="muted">Us: ${c.ours}</p>` : ''}`)}
+  ${fit.to_do.length ? html`<h4>To prepare or find out first</h4><ul>${fit.to_do.map((x) => html`<li>${x}</li>`)}</ul>` : ''}`;
+
+const doubtsOf = (d) => (d?.doubts?.length ? html`<ul class="findings">${d.doubts.map((x) => html`<li class="substantive">${x}</li>`)}</ul>` : '');
+
+function grantCard(g, writer, ai) {
+  const d = g.detail;
+  return html`<article class="tile"><div class="panel-head"><h3><a href="#/grants/found/${String(g.id)}">${g.name}</a></h3>
+      <div>${pill(d?.status)}</div></div>
+    <p class="muted">${[d?.funder, g.country, d?.funding_kind && d.funding_kind !== 'unknown' && words(d.funding_kind)].filter(Boolean).join(' · ')}</p>
+    ${facts([['Amount', range(g) || 'not found'], ['Closes', closes(g)], ['May we apply?', html`${pill(g.eligibility.outcome)} <span class="muted">${g.eligibility.summary}</span>`],
+      ['Checked by a person', d?.last_verified_on ?? 'not yet']])}
+    ${meter(d?.fit)}${d?.fit?.summary ? html`<p>${d.fit.summary}</p>` : ''}${doubtsOf(d)}
+    ${d?.fit ? html`<details><summary>How it was weighed</summary>${weighed(d.fit)}</details>` : ''}
+    <div class="inline-actions">${writer ? html`${button('start', 'Apply', { id: g.id }, 'small primary')}
+        ${ai && g.source_url ? button('readOne', d?.fit ? 'Read again' : 'Read with AI', { id: g.id }) : ''}${button('dismiss', 'Dismiss', { id: g.id })}` : ''}
+      ${sourceLink(g)}</div></article>`;
+}
+
+function grantStep(c) {
+  if (c.submitted || c.awarded) return 4;
+  if (c.preparing || c.approval) return 3;
+  if (c.read) return 2;
+  return c.found ? 2 : 1;
+}
+
 async function renderFound(host, nav, order = 'relevance') {
-  const { items, total } = await api.get(`${G}/found`, { limit: 200, order: ORDERS[order] ? order : 'relevance' });
+  const [{ items, total }, auto] = await Promise.all([
+    api.get(`${G}/found`, { limit: 200, order: ORDERS[order] ? order : 'relevance' }), api.get(`${G}/autopilot`)]);
   const writer = can('fundraising.write');
+  const busy = auto.work?.is_working;
+  const ai = auto.ai.ready && !busy;
+  const c = auto.counts;
+  const filter = FILTERS.find(([k]) => k === view.filter) ?? FILTERS[0];
+  const wanted = view.text.toLowerCase();
+  const shown = items.filter(filter[2]).filter((g) => !wanted || JSON.stringify([g.name, g.detail?.funder, g.country, g.description]).toLowerCase().includes(wanted));
+  const draw = () => renderFound(host, nav, order);
+  const plan = autopilot(auto.plan, {
+    url: `${G}/plan`, what: 'weigh what it finds against your company profile', last: auto.history, toBrief: grantBrief,
+    fields: (brief) => [...searchFields(brief ?? auto.brief, auto.most, 'What are you looking for?'), prepareField(brief)],
+  });
+  const unread = items.filter((g) => FILTERS[5][2](g) && g.source_url).length;
+  const missing = auto.ready.filter((x) => !x.done).length;
   show(host, html`${nav}
-    <nav class="subtabs">${Object.entries(ORDERS).map(([k, label]) => html`<a href="#/grants/found/${k}" class="${k === order ? 'active' : ''}">${label}</a>`)}</nav>
-    ${panel(`Programmes (${total})`, table([
-    ['Programme', (g) => html`<a href="#/grants/found/${String(g.id)}">${g.name}</a> ${sourceLink(g)}
-      <div class="muted">${[g.detail?.funder, g.country].filter(Boolean).join(' · ')}</div>`],
-    ['Amount', range, 'num'],
-    ['Closes', closes],
-    ['May we apply?', (g) => html`${pill(g.eligibility.outcome)}<div class="muted">${g.eligibility.summary}</div>`],
-    ['Relevance', (g) => `${g.assessment.score}/100`, 'num'],
-    ['Checked', (g) => g.detail?.last_verified_on ?? pill('unverified')],
-    ['', (g) => writer && html`<div class="inline-actions">${button('start', 'Apply', { id: g.id }, 'small primary')}${button('dismiss', 'Dismiss', { id: g.id })}</div>`],
-  ], items, 'Nothing found yet. The search runs weekly, or read a page now.'), writer ? html`<div class="inline-actions">${button('read', 'Read a page')}${button('pdf', 'Read a PDF')}</div>` : '')}
-    <p class="hint">This covers the listed sources and what people added, not every programme there is. Relevance and
-      eligibility are separate: a relevant programme may still be closed to us.</p>`, {
+    ${stepBar(['Company profile', 'Find programmes', 'Choose', 'Write and approve', 'Submit and report'], !c.found && missing > 5 ? 0 : grantStep(c))}
+    ${aiMissing(auto.ai)}${progress(auto.work, 'AI is reading funders\' pages', writer)}
+    ${panel('Find grants with AI', html`<p>AI searches the web, opens each funder's own page and guidelines, and reads the amount, dates, conditions and what the
+        application must contain. The platform checks the conditions against your company profile. AI only says how well it suits you.</p>
+      ${writer ? html`<div class="inline-actions">${ai ? button('findAi', 'Find grants with AI', {}, 'primary') : ''}
+        ${ai && unread ? button('readAll', `Read ${unread} already listed`) : ''}
+        ${c.preparing || c.approval ? html`<a class="btn" href="#/grants/applications">Applications in progress: ${String(c.preparing + c.approval)}</a>` : ''}
+        ${button('read', 'Paste a page')}${button('pdf', 'Read a PDF')}</div>` : ''}
+      ${checklist(auto.ready, 'Company facts that decide whether you may apply')}${aiUse(auto.ai)}`)}
+    ${writer ? plan.markup : ''}
+    ${panel(`Programmes (${total})`, html`
+      <div class="chips">${FILTERS.map(([k, label, test]) => button('filter', `${label} (${items.filter(test).length})`, { k }, k === filter[0] ? 'chip on' : 'chip'))}</div>
+      <div class="chips">${Object.entries(ORDERS).map(([k, label]) => html`<a class="btn" href="#/grants/found/${k}" ${raw(k === order ? 'aria-current="true"' : '')}>${label}</a>`)}</div>
+      <form class="find" role="search"><input name="text" type="search" aria-label="Search programmes" placeholder="Name, funder or country" value="${view.text}"></form>`)}
+    ${shown.length ? html`<div class="cards">${shown.map((g) => grantCard(g, writer, ai))}</div>`
+    : html`<p class="empty">${items.length ? 'None fits this filter.' : 'Nothing found yet. Let AI search, or read a page now.'}</p>`}
+    <p class="hint">This covers the searches made, the listed sources and what people added, not every programme there is. "Suits us" and "May we apply" are
+      separate: a programme that suits us may still be closed to us. Always compare the amount, dates and conditions with the official page.</p>`, {
+    ...plan.actions,
     pdf,
+    filter: ({ k }) => { view.filter = k; return draw(); },
+    stop: busy ? stopWork(auto.work) : undefined,
+    findAi: () => ask('Find grants with AI', [...searchFields(auto.brief, auto.most, 'What are you looking for?'), ...siteFields, prepareField()], async (v) => {
+      await api.post(`${G}/find`, grantBrief(v));
+      reload();
+    }, 'Find them'),
+    readAll: async () => {
+      await api.post(`${G}/read`, {});
+      reload();
+    },
+    readOne: async ({ id }) => {
+      await api.post(`${G}/read`, { ids: [id] });
+      reload();
+    },
     read: () => ask('Read a funder\'s page', [
       { name: 'name', label: 'Programme', required: true },
       { name: 'source_url', label: 'Official page', type: 'url', required: true },
       { name: 'country', label: 'Funder\'s country', value: 'India' },
-      { name: 'text', label: 'Paste the page\'s text', type: 'textarea', required: true },
+      { name: 'text', label: 'Paste the page\'s text', type: 'textarea', required: true, hint: 'For pages that need a sign-in. Public pages are read by Find grants with AI.' },
     ], async (v) => {
       await api.post(`${G}/found`, v);
       reload();
@@ -73,6 +163,12 @@ async function renderFound(host, nav, order = 'relevance') {
       reload();
     },
   });
+  host.querySelector('form.find').addEventListener('submit', (event) => {
+    event.preventDefault();
+    view.text = event.target.elements.text.value.trim();
+    draw();
+  });
+  if (busy) followWork(host, auto.work);
 }
 
 const RULES = {
@@ -107,7 +203,7 @@ async function renderProgramme(host, nav, id) {
       ['Page read', sourceLink(g)], ['Apply at', sourceLink({ source_url: d.apply_url })], ['Guidelines', sourceLink({ source_url: d.guidelines_url })],
       ['Pays for', d.eligible_expenses], ['Does not pay for', d.excluded_expenses], ['Documents needed', d.required_documents], ['Contact', d.contact],
       ['Last checked', d.last_verified_on ? `${d.last_verified_on} by ${d.verified_by}` : pill('unverified')], ['How it was checked', d.evidence],
-    ])}`, writer ? html`<div class="inline-actions">${button('edit', 'Edit')}${button('verify', 'I checked this today')}${button('start', 'Apply', { id: g.id }, 'small primary')}</div>` : '')}
+    ])}${doubtsOf(d)}`, writer ? html`<div class="inline-actions">${button('edit', 'Edit')}${g.source_url ? button('readOne', 'Read with AI') : ''}${button('verify', 'I checked this today')}${button('start', 'Apply', { id: g.id }, 'small primary')}</div>` : '')}
     ${panel(html`May we apply? ${pill(e.outcome)}`, html`<p>${e.summary}</p>
       ${e.disclosures.length ? html`<h3>Earlier support to disclose</h3><ul>${e.disclosures.map((x) => html`<li>${x}</li>`)}</ul>` : ''}
       ${table([
@@ -119,8 +215,20 @@ async function renderProgramme(host, nav, id) {
         ['', (r) => writer && html`<div class="inline-actions">${r.confirmed_on ? '' : button('confirm', 'Confirm', { id: r.id })}
           ${person(r.kind) ? button('ruling', 'Decide', { id: r.id }) : ''}${button('drop', 'Remove', { id: r.id })}</div>`],
       ], rows, 'No condition recorded yet. Add them from the funder\'s page.')}`, writer ? button('rule', 'Add condition') : '')}
+    ${d.fit ? panel('How well it suits us', html`${meter(d.fit)}<p>${d.fit.summary}</p>${weighed(d.fit)}
+      <p class="hint">AI chose the words, the platform did the arithmetic. It says nothing about whether we may apply.</p>`) : ''}
+    ${d.asks?.sections?.length || d.asks?.criteria?.length ? panel('What the application must contain', html`${table([
+      ['Part', (x) => x.title], ['In the funder\'s words', (x) => html`${x.asks} ${sourceLink(x)}`],
+      ['Limit', (x) => (x.words ? `${x.words} words` : x.characters ? `${x.characters} characters` : '')],
+    ], d.asks.sections, 'The page does not list the parts.')}
+      ${d.asks.criteria.length ? html`<h3>How it is judged</h3><ul>${d.asks.criteria.map((x) => html`<li>${x.quote} ${sourceLink(x)}</li>`)}</ul>` : ''}`) : ''}
     ${panel('Relevance', html`<p>${`${g.assessment.score}/100`}</p><ul>${[...g.assessment.blockers, ...g.assessment.warnings].map((w) => html`<li>${w}</li>`)}</ul>`)}`, {
     start: ({ id: n }) => start(n),
+    readOne: async () => {
+      await api.post(`${G}/read`, { ids: [Number(id)] });
+      toast('AI is reading the page. This takes about a minute.');
+      window.location.hash = '#/grants/found';
+    },
     edit: () => ask('Edit programme', clearable([
       { name: 'name', label: 'Programme', required: true, value: g.name },
       { name: 'funder', label: 'Funder', value: d.funder },
@@ -225,9 +333,19 @@ async function renderApplications(host, nav) {
 
 async function renderApplication(host, nav, id) {
   const url = `${G}/applications/${id}`;
-  const [a, owners] = await Promise.all([api.get(url), people()]);
+  const [a, owners, w] = await Promise.all([api.get(url), people(), api.get(`${url}/writing`)]);
   const writer = can('fundraising.write');
   const draft = writer && a.state === 'preparing';
+  const busy = w.work?.is_working;
+  const ai = draft && w.ai.ready && !busy;
+  const must = (w.review?.findings ?? []).filter((f) => f.level === 'blocking').length;
+  const byHand = a.draft && !w.sections.length;
+  const hints = Object.fromEntries((w.review?.evidence ?? []).map((e) => [e.requirement_id, e]));
+  const at = { preparing: !w.sections.length && !a.draft ? 0 : a.gaps.length ? 1 : 2, pending_approval: 2, submitted: 3, clarification: 3 }[a.state] ?? 4;
+  const write = async (body) => {
+    await api.post(`${url}/write`, body);
+    reload();
+  };
   const awarded = writer && a.state === 'awarded';
   const send = async (method, path, body, done) => {
     await api[method](`${url}${path}`, body);
@@ -249,6 +367,8 @@ async function renderApplication(host, nav, id) {
 
   const u = a.utilisation;
   show(host, html`${nav}
+    ${['rejected', 'withdrawn'].includes(a.state) ? '' : stepBar(['Write', 'Fill the gaps', 'Approve', 'Submit', 'Outcome and money'], at)}
+    ${draft ? aiMissing(w.ai) : ''}${progress(w.work, 'AI is writing the application', draft)}
     ${panel(html`${a.programme} ${pill(a.state)}`, html`${facts([
       ['Funder', a.funder], ['Official page', sourceLink(a)], ['Rules last checked', a.last_verified_on], ['Closes', a.closes_on],
       ['Requested', cash(a.amount_requested)], ['Awarded', cash(a.amount_awarded)], ['Agreement', a.agreement],
@@ -256,11 +376,15 @@ async function renderApplication(host, nav, id) {
       ['Looked after by', Object.fromEntries(owners)[a.owner_id]], ['ERPNext project', a.project], ['Outcome', a.outcome_note],
     ])}${a.gaps.length ? html`<h3>Before it can be approved</h3><ul class="gaps">${a.gaps.map((g) => html`<li>${g}</li>`)}</ul>` : ''}
     ${a.state === 'pending_approval' ? html`<p class="muted">Once approved, a person submits it on the funder's portal and records the acknowledgement here.</p>` : ''}`, actions)}
-    ${panel('Conditions', table([
+    ${panel('Conditions', html`${table([
       ['Condition', (r) => html`${r.text}${r.is_mandatory ? '' : html`<div class="muted">optional</div>`}`],
       ['How it is met', (r) => (r.evidence ? html`${r.evidence}<div class="muted">${r.met_by}</div>` : pill('not shown'))],
       ['', (r) => draft && html`<div class="inline-actions">${button('meet', r.evidence ? 'Change' : 'Show', { id: r.id })}${button('drop', 'Remove', { id: r.id })}</div>`],
-    ], a.checklist, 'List the funder\'s conditions, in their words.'), draft ? button('condition', 'Add condition') : '')}
+    ], a.checklist, 'List the funder\'s conditions, in their words.')}
+      ${draft && Object.keys(hints).length ? html`<h3>AI found possible evidence</h3>${Object.values(hints).map((e) => html`<div class="company">
+        <p><b>${a.checklist.find((r) => r.id === e.requirement_id)?.text}</b></p>
+        <p>${e.fact} <span class="muted">from ${e.from}</span> ${pill(e.verified ? 'verified' : 'unverified')}</p>${button('accept', 'This shows it', { id: e.requirement_id })}</div>`)}` : ''}`,
+    draft ? button('condition', 'Add condition') : '')}
     ${panel('Budget', html`${table([
       ['Category', (b) => b.category], ['Budget', (b) => cash(b.budget), 'num'], ['Spent', (b) => cash(b.spent), 'num'], ['Left', (b) => cash(b.left), 'num'],
     ], u.lines, 'No budget yet.')}${a.amount_awarded ? facts([['Received', cash(u.received)], ['Spent', cash(u.spent)], ['Received and not spent', cash(u.unspent_of_received)]]) : ''}`,
@@ -277,8 +401,28 @@ async function renderApplication(host, nav, id) {
       ['Date', (e) => e.spent_on], ['Document', (e) => e.document], ['Category', (e) => u.lines.find((l) => l.id === e.budget_line_id)?.category],
       ['Amount', (e) => cash(e.amount), 'num'], ['Recorded by', (e) => e.recorded_by],
     ], a.expenses)) : ''}
-    ${panel('Application text', a.draft ? html`<pre class="output">${a.draft}</pre>` : html`<p class="empty">Not written yet.</p>`,
-    draft ? html`<div class="inline-actions">${a.draft ? '' : button('prepare', 'Prepare a first draft')}${button('write', 'Edit')}</div>` : '')}`, {
+    ${panel('Application text', html`
+      ${draft && !a.draft && !busy ? html`<p>AI writes each part the funder asks for, only from your company profile, verified statements and this page.
+        Whatever nobody has recorded becomes a question to you. A second AI pass then looks for reasons to reject it, and the weak parts are written again.</p>` : ''}
+      ${w.sections.length ? html`${w.review && !w.is_checked ? html`<p class="hint">Changed since the last check. Press Check again to have the whole text checked.</p>` : ''}
+        ${w.is_checked && draft ? html`<p class="hint">${must ? `${must} ${must === 1 ? 'thing' : 'things'} to fix before it can be approved.` : 'Checked: nothing blocks it.'}</p>` : ''}
+        ${w.criteria.length ? html`<details><summary>What it is judged by</summary><ul>${w.criteria.map((c) => html`<li>${c.quote}</li>`)}</ul></details>` : ''}
+        ${sections(w.sections, w.is_checked ? w.review.findings : w.review?.findings.filter((f) => f.by === 'ai'), draft && !busy, w.ai.ready)}`
+    : a.draft ? html`<pre class="output">${a.draft}</pre>` : html`<p class="empty">Not written yet.</p>`}`,
+    html`<div class="inline-actions">${a.draft ? button('pack', 'PDF') : ''}
+      ${ai && !byHand ? html`${w.sections.length ? button('again', 'Write AI parts afresh') : ''}${button('writeAi', w.sections.length ? 'Check again' : 'Write with AI', {}, w.sections.length ? 'small' : 'primary')}` : ''}
+      ${draft && !busy ? html`${a.draft ? '' : button('prepare', 'Simple outline')}${w.sections.length ? '' : button('write', 'Write by hand')}
+        ${a.draft ? button('clear', 'Start over') : ''}` : ''}</div>`)}`, {
+    stop: busy ? stopWork(w.work) : undefined,
+    writeAi: () => write({}),
+    again: () => write({ again: true }),
+    pack: () => download(`${url}/pack.pdf`, `${a.programme.slice(0, 80)}.pdf`),
+    clear: () => ask('Start the text over', [{ name: 'sure', label: 'Delete the whole text, your own wording included', type: 'checkbox' }], async (v) => {
+      if (!v.sure) throw new Error('Tick the box to delete it');
+      await send('patch', '', { draft: null });
+    }, 'Delete it'),
+    accept: ({ id: rid }) => send('post', '/evidence', { requirement_ids: [rid] }),
+    ...sectionActions(w.sections, (key, text) => send('put', `/sections/${key}`, { text }), write),
     edit: () => form('Edit application', clearable(fields(owners, a)), 'patch', ''),
     owner: () => form('Edit application', clearable(fields(owners, a).filter((f) => ['owner_id', 'project'].includes(f.name))), 'patch', ''),
     condition: () => form('Add condition', [
@@ -338,4 +482,5 @@ async function renderApplication(host, nav, id) {
       { name: 'document', label: 'Purchase invoice number', required: true, hint: 'Each invoice can be charged once.' },
     ], 'post', '/expenses'),
   });
+  if (busy) followWork(host, w.work);
 }
