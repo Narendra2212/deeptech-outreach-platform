@@ -22,6 +22,7 @@ flowchart LR
 | `src/finance` | Monthly figures, runway, round modelling |
 | `src/crm` | Directory, tags, duplicates, erasure, follow-ups, next actions |
 | `src/marketing` | Content briefs, drafts, checks, slides, plans and results |
+| `src/content_studio` | The content studio: news, posts, carousels, videos, articles, review, posting |
 | `src/projects` | Projects of any kind, their people, milestones, their order and proof |
 | `src/spending` | Budgets, purchases, bills, payments made, cash and runway |
 | `src/banking` | Bank lines from files or a read-only feed, matched to payments |
@@ -35,6 +36,22 @@ flowchart LR
 | `src/ai_engine` | Model provider, finance agents and skill packs |
 | `src/scheduler` | Background jobs |
 | `src/dashboard` | HTTP routes and the interface |
+
+## Content studio
+
+An application of its own inside the platform, at `/admin/*`, with its own server-made pages.
+`gateway.py` stands in front: it answers studio addresses only to a person who is signed in to
+the platform, checks that session on every request, and ends the studio session with it. Only
+people who may see Marketing get in; a founder is its owner, Marketing its administrator.
+
+Its tables are in the PostgreSQL schema `content_studio`, set up by `migrate.py` when the SQL
+changes, not by Alembic. Slow work is in its own `jobs` table. Celery runs that list each
+minute: `studio_tick` publishes and writes, `studio_media` renders one video or carousel at a
+time. A job whose process died goes back on the list.
+
+A post passes the wording gate when it is made, when it is approved and again just before it
+goes out. Each destination has its own rule for approval. Plans run only after the owner turns
+them on, and file their work for review unless the owner sets that plan to approve itself.
 
 ## A request
 

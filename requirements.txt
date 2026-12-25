@@ -76,6 +76,15 @@ reportlab>=4.0.0
 pillow>=10.1
 segno>=1.6,<2
 
+# Content studio
+psycopg[binary]>=3.2,<4
+python-multipart>=0.0.18
+boto3>=1.34,<2
+google-api-python-client>=2.140,<3
+google-auth-oauthlib>=1.2,<2
+opencv-python-headless>=4.9,<6
+faster-whisper>=1.0,<2
+
 # Monitoring
 structlog>=23.2.0
 prometheus-client>=0.19.0

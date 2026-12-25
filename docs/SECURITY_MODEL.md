@@ -42,15 +42,17 @@ not exist yet.
 | Giving oneself power | A person can only grant permissions they hold |
 | Approving one's own request | Refused unless a founder's rule allows it for that action |
 | Changing something after approval | The approval is bound to a hash of the content |
-| The shared key | Cannot decide approvals; switch off with `ALLOW_SHARED_API_KEY=false` |
+| The shared key | Switched off on the live server. Where it is on, it cannot decide approvals or open the content studio |
+| Content studio: a post in the company's name that nobody read | Review by default, a wording gate checked again before posting, and automatic approval only by an owner, per schedule |
+| Content studio: keys | Kept encrypted, shown only as set or not set, removed from logs, and not given to the video renderer |
 | Reviewing one's own compliance work | Refused, also for a founder. A recorded outside opinion names the professional and who recorded it |
 | Uploaded files | Sent only as downloads with a generic type; never opened on this address |
 | Editing history | The audit table refuses updates and deletes |
 | Keeping personal data for ever | An approver can erase a person; the address stays blocked |
 | Leaked credentials | Encrypted at rest; the API returns only the last four characters |
 | Markup in names | Interface values are escaped; the content policy blocks inline scripts |
-| Passwords read on the way | HTTPS, once switched on; port 8000 then answers only on the server. **Not on yet** |
-| Losing the data, or an intruder deleting the backups | Nightly backup that is restored as a check; the server cannot read or delete those in the bucket. **Not on yet** |
+| Passwords read on the way | HTTPS, on since 2026-12-24; port 8000 answers only on the server |
+| Losing the data, or an intruder deleting the backups | Nightly backup that is restored as a check; the server cannot read or delete those in the bucket. On since 2026-12-24 |
 | New vulnerable dependency | `pip-audit` fails the build |
 
 ## AI
@@ -66,6 +68,5 @@ approved records, and a missing model key raises an error rather than producing 
 
 Uploaded files are not scanned for viruses. No single sign-on, no request limit beyond the sign-in pages, or outside
 penetration test. The master encryption key has no rotation path.
-The second step works by code, which a convincing fake page could still ask for; passkeys are not built. Until HTTPS is on, passwords and
-codes travel unprotected. ERPNext logins
+The second step works by code, which a convincing fake page could still ask for; passkeys are not built. ERPNext logins
 bypass platform approvals (see the status file).

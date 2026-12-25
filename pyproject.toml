@@ -111,6 +111,16 @@ dependencies = [
     "pillow>=10.1",
     "segno>=1.6,<2",
 
+    # Content studio (src/content_studio): its own plain-SQL driver, form posts, media in
+    # S3, YouTube uploads, reading a finished QR code back, and caption timing.
+    "psycopg[binary]>=3.2,<4",
+    "python-multipart>=0.0.18",
+    "boto3>=1.34,<2",
+    "google-api-python-client>=2.140,<3",
+    "google-auth-oauthlib>=1.2,<2",
+    "opencv-python-headless>=4.9,<6",
+    "faster-whisper>=1.0,<2",
+
     # Monitoring
     "structlog>=23.2.0",
     "prometheus-client>=0.19.0",
@@ -196,6 +206,13 @@ target-version = "py311"
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "W", "UP", "B", "C4", "SIM"]
 ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# The content studio came over from the company's own Growth OS repository. Its
+# names and phrasing are kept so the two can still be compared; errors are not.
+"src/content_studio/*" = ["N818", "B904", "B905", "B007", "C4", "E741", "F841", "SIM", "UP031", "UP042", "B008"]
+# Fixtures there are imported from one test file into another, in a set order.
+"tests/content_studio/*" = ["F401", "I001", "N80", "N818", "B0", "B905", "C4", "F811", "F841", "SIM", "UP031", "E741"]
 
 [tool.ruff.lint.isort]
 # Must match [tool.isort] above, or the two gates fight over aliased imports.

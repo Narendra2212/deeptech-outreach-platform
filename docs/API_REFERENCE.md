@@ -384,6 +384,7 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | GET | `/api/marketing/plans` | marketing.read | List Plans |
 | POST | `/api/marketing/plans` | marketing.write | Add Plan |
 | PATCH | `/api/marketing/plans/{plan_id}` | marketing.write | Change Plan |
+| POST | `/api/marketing/studio/open` | marketing.read | Sign the caller in to the content studio, whose pages use a cookie. |
 | GET | `/api/marketing/summary` | marketing.read | Show Summary |
 
 ## meetings

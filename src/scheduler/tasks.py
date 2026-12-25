@@ -7,6 +7,7 @@ effect without restarting anything. The history there also shows what ran.
 
 import asyncio
 from datetime import timedelta
+from functools import cache
 
 from celery import shared_task
 
@@ -52,11 +53,43 @@ def run_automation(run_id: int):
     return _alone(lambda: execute(AsyncSessionLocal, get_settings(), run_id))
 
 
+@cache
+def _studio():
+    """The content studio, made ready once in each worker process."""
+    from src.content_studio import worker
+    from src.content_studio.app import prepare
+
+    prepare()
+    return worker
+
+
+@shared_task(ignore_result=True)
+def studio_tick():
+    """Publish what is due in the content studio and run its light work."""
+    return _studio().tick()
+
+
+@shared_task(ignore_result=True)
+def studio_media():
+    """Render the content studio's videos and carousels, one at a time."""
+    return _studio().media()
+
+
 celery_app.conf.beat_schedule = {
     "automation-tick": {
         "task": "src.scheduler.tasks.automation_tick",
         "schedule": timedelta(minutes=1),
         # A backlog of ticks is worth no more than one.
+        "options": {"expires": 55},
+    },
+    "studio-tick": {
+        "task": "src.scheduler.tasks.studio_tick",
+        "schedule": timedelta(minutes=1),
+        "options": {"expires": 55},
+    },
+    "studio-media": {
+        "task": "src.scheduler.tasks.studio_media",
+        "schedule": timedelta(minutes=1),
         "options": {"expires": 55},
     },
 }

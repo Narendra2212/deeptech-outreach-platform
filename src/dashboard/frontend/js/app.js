@@ -26,6 +26,7 @@ import { renderPapers } from './views/papers.js';
 import { renderProjects } from './views/projects.js';
 import { renderSkills } from './views/skills.js';
 import { renderSpending } from './views/spending.js';
+import { renderStudio } from './views/studio.js';
 import { renderSettings } from './views/settings.js';
 import { renderTasks } from './views/tasks.js';
 import { renderTeam } from './views/team.js';
@@ -52,6 +53,7 @@ const views = {
   papers: renderPapers,
   projects: renderProjects,
   spending: renderSpending,
+  studio: renderStudio,
   banking: renderBanking,
   tax: renderTax,
   documents: renderDocuments,
@@ -119,7 +121,7 @@ export function featureNote(key) {
 
 /** `#/sales/accounts/12` is the view "sales" with the arguments "accounts", "12". */
 function currentView() {
-  const [name, ...args] = window.location.hash.replace(/^#\//, '').split('/').map(decodeURIComponent);
+  const [name, ...args] = window.location.hash.replace(/^#\//, '').replace(/\?.*/s, '').split('/').map(decodeURIComponent);
   // Until the second sign-in step is set up, nothing else opens.
   if (state.me?.must_add_second_step) return ['account', []];
   return Object.hasOwn(views, name) ? [name, args] : ['overview', []];

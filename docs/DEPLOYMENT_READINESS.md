@@ -8,8 +8,7 @@ Branch: `feat/upstream-integration` · Reviewed: **2026-12-19**
 > production database. **Release 1 was deployed on 2026-12-23 at 13:09 UTC**: every
 > service is up and the database upgraded to `20261231_15`. The run was marked failed
 > because the scheduler had its health check switched off, which `up --wait` refuses;
-> that is corrected. Steps 1 and 2 below are done. The verdict is still **not ready
-> for daily use** until 3 to 5 are:
+> that is corrected. Steps 1 to 5 below are done:
 >
 > 1. Back up the production database and rehearse the upgrade on a copy.
 > 2. Copy the changed `docker-compose.prod.yml` and `deploy.sh` to the server;
@@ -18,8 +17,8 @@ Branch: `feat/upstream-integration` · Reviewed: **2026-12-19**
 >    `allow_shared_api_key` to `false` in the app secret.
 > 4. If staff will reach it other than through the SSM tunnel, put HTTPS in
 >    front. Port 8000 is plain HTTP and people now send passwords.
->    Prepared, not applied: [HTTPS_AND_BACKUPS.md](HTTPS_AND_BACKUPS.md).
-> 5. Schedule backups. Prepared, not applied: the same guide.
+>    **Done 2026-12-24**: [HTTPS_AND_BACKUPS.md](HTTPS_AND_BACKUPS.md).
+> 5. Schedule backups. **Done 2026-12-24**.
 > 6. Decide where ERPNext runs. It does not fit beside the platform on a t3.medium.
 >
 > A deploy that fails on the server now fails in GitHub too, and the last healthy
@@ -285,7 +284,7 @@ through the API.
 | `SECRET_ENCRYPTION_KEY` set in the deployment environment | Required before any credential can be saved |
 | Per-caller authentication | Deployed 2026-12-23 |
 | Baseline migration, `create_all` removed | Deployed 2026-12-23 |
-| Database backups and restore drill | Not configured |
+| Database backups and restore drill | On since 2026-12-24, nightly, restored as a check |
 | Migration rollback rehearsal | Downgrade verified in test; never rehearsed on real data |
 | Structured log aggregation | `structlog` emits JSON; no sink configured |
 | Error tracking | None |

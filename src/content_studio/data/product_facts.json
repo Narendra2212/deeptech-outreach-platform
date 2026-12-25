@@ -1,0 +1,34 @@
+{
+  "name": "Aerora Dynamics",
+  "url": "https://aeroradynamics.in",
+  "one_liner": "Developing AI-enabled drones for industrial painting.",
+  "description": "developing AI-enabled drones for industrial painting, now at the prototype stage",
+  "positioning": "An Indian deep-tech startup working in the open on one hard problem: painting large industrial structures. Teach the industry's real problems first; say what is being built second; say plainly that it is a prototype.",
+  "stage": "Prototype. Not in commercial service.",
+  "notice_full": "This product is a prototype in development. Plans may change, and nothing here is a promise of performance or availability.",
+  "notice_short": "Prototype in development.",
+  "capabilities": [
+    "In development: AI-enabled drones for industrial painting and protective coating work",
+    "Intended use: large structures that are hard to reach, where painting today needs scaffolding, ropes or lifts and people working at height",
+    "Prototype stage: the design is being built and tested, and may change",
+    "Site conversations: owners, plant teams and painting contractors can describe a structure, its access and its existing coating to the team",
+    "Build in public: progress and lessons are shared as they happen, and a test result only once it is recorded"
+  ],
+  "do_not_claim": [
+    "Any customer, pilot, deployment, order or partnership that the verified company facts do not list",
+    "Any performance figure: speed, area per hour, savings, flight time, payload, height, coverage or finish quality",
+    "Any certificate, type approval, licence, patent or award that the verified company facts do not list",
+    "Revenue, funding raised, valuation or manufacturing capacity",
+    "That the drone is on sale, ready, proven, or available on a date",
+    "That it is accident-free, removes all risk, or replaces painters",
+    "That any flight, spray or paint job already happened, unless the verified company facts list it"
+  ],
+  "india_note": "Civil drones in India fly under the Drone Rules, 2021 and DGCA requirements. State a rule only from the reference knowledge, name it, and tell readers to check the current text. General information, never legal advice.",
+  "feature_topics": [
+    "Why we are building a drone that paints",
+    "Which structures we want to reach first",
+    "What an AI-enabled painting drone has to get right",
+    "What a prototype can and cannot show yet",
+    "What we ask before looking at a site"
+  ]
+}

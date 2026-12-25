@@ -249,7 +249,10 @@ class IdentityService:
             .where(UserRole.role == "founder", User.is_active.is_(True), User.id != user.id)
         )
         if not others:
-            raise IdentityError("This is the only active founder account")
+            raise IdentityError(
+                "This is the only active founder account, so it must stay a founder, stay on and "
+                "have no last day of access"
+            )
 
     async def change_password(self, user: User, *, current: str, new: str, by: Principal) -> None:
         if not verify_password(current, user.password_hash):
@@ -311,14 +314,19 @@ class IdentityService:
         return token
 
     async def resolve(self, token: str) -> Principal | None:
-        """The principal for a bearer token, or ``None`` if it is not live.
+        """The principal for a bearer token, or ``None`` if it is not live."""
+        return await self._live(UserSession.token_sha256 == token_hash(token))
 
-        Commits when it notes that the session is still in use.
-        """
+    async def resolve_session(self, session_id: int) -> Principal | None:
+        """The same for a session known by its number, as the content studio keeps it."""
+        return await self._live(UserSession.id == session_id)
+
+    async def _live(self, which) -> Principal | None:
+        """Commits when it notes that the session is still in use."""
         now = utcnow()
         held = await self.session.scalar(
             select(UserSession).where(
-                UserSession.token_sha256 == token_hash(token),
+                which,
                 UserSession.revoked_at.is_(None),
                 UserSession.expires_at > now,
             )

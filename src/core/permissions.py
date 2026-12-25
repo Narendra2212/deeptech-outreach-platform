@@ -160,6 +160,7 @@ _RULES: list[tuple[str, str, str]] = [
     (r"GET", r"/api/sales(/.*)?", "sales.read"),
     (r".*", r"/api/sales(/.*)?", "sales.write"),
     (r"GET", r"/api/marketing(/.*)?", "marketing.read"),
+    (r"POST", r"/api/marketing/studio/open", "marketing.read"),
     (r".*", r"/api/marketing(/.*)?", "marketing.write"),
     # Cash, salaries and other monthly costs are for finance alone.
     (r"GET", r"/api/spending/(outlook|balances|monthly-costs)(/.*)?", "finance.read"),

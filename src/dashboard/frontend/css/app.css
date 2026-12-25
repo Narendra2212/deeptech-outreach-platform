@@ -156,7 +156,8 @@ button {
 button:hover:not(:disabled) { border-color: var(--muted); }
 button:disabled { opacity: 0.5; cursor: not-allowed; }
 
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+a.btn { display: inline-block; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--line); text-decoration: none; }
+button.primary, a.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 button.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
 button.link { border: 0; background: none; color: var(--accent); padding: 4px; }
 button.small { padding: 4px 9px; font-size: 13px; }

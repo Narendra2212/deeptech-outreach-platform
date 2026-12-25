@@ -8,11 +8,14 @@ from typing import Annotated, Any
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import Field, StringConstraints
 from sqlalchemy import select
+from starlette.concurrency import run_in_threadpool
 
 from src.ai_engine.agents.providers import get_default_model
 from src.compliance.service import today
 from src.config.settings import get_settings
+from src.content_studio import auth as studio_auth, gateway
 from src.core.enums import ApprovalState
+from src.core.models import User
 from src.dashboard.backend.deps import Caller, Session
 from src.dashboard.backend.routers.common import (
     In,
@@ -389,3 +392,16 @@ async def change_plan(
         await _studio(session, caller).change_plan(plan, values)
         await session.commit()
     return out(plan)
+
+
+@router.post("/studio/open", status_code=204)
+async def open_studio(request: Request, caller: Caller, session: Session) -> Response:
+    """Sign the caller in to the content studio, whose pages use a cookie."""
+    known = caller.user_id is not None
+    if not known and (get_settings().api_key or not get_settings().is_development):
+        raise HTTPException(403, "Sign in with your own account to use the content studio")
+    name = (await session.get(User, caller.user_id)).full_name if known else caller.name
+    token = await run_in_threadpool(gateway.open_for, caller, name, request)
+    response = Response(status_code=204)
+    studio_auth.set_session_cookie(response, token, request)
+    return response

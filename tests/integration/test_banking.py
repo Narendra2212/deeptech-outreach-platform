@@ -1,7 +1,7 @@
 """From a bank statement to matched payments, receipts and a current cash balance."""
 
 import json
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -9,6 +9,7 @@ import pytest
 from src.banking.models import BankAccount
 from src.banking.service import run
 from src.banking.statements import Line
+from src.compliance.service import today
 from src.config.settings import get_settings
 from tests.integration.conftest import requires_db
 from tests.integration.helpers import TODAY, ok, refused
@@ -18,7 +19,7 @@ from tests.integration.test_spending import bill, pay, settle
 pytestmark = [pytest.mark.integration, requires_db]
 
 API = "/api/banking"
-ON = date.today()
+ON = today()
 
 
 def day(back):
