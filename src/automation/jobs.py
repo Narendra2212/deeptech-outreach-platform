@@ -223,21 +223,6 @@ async def grant_deadlines(ctx: Context) -> dict[str, Any]:
     }
 
 
-async def crawl(ctx: Context) -> dict[str, Any]:
-    from src.crawler.engine import CrawlerEngine
-
-    return await CrawlerEngine().run_full_crawl()
-
-
-async def deep_crawl(ctx: Context) -> dict[str, Any]:
-    from src.crawler.engine import CrawlerEngine
-
-    return await CrawlerEngine().crawl_opportunities(
-        sectors=["ai", "drone", "robotics", "aerospace", "defence"],
-        countries=["india", "usa", "uk", "israel", "singapore"],
-    )
-
-
 async def check_addresses(ctx: Context) -> dict[str, Any]:
     from src.database.models import Contact
     from src.database.types import utcnow
@@ -497,23 +482,13 @@ _ALL = (
         retries=0, minutes=60,
     ),
     Job(
-        "crawl-opportunities", "Crawl funding opportunities",
-        "Reads the configured opportunity sources.",
-        "fundraising", "30 2 * * *", crawl, None, minutes=60,
-    ),
-    Job(
-        "deep-crawl", "Crawl funding opportunities in depth",
-        "A wider weekly search across sectors and countries.",
-        "fundraising", "30 3 * * 0", deep_crawl, None, minutes=60,
-    ),
-    Job(
         "check-addresses", "Check email addresses",
         "Checks up to 100 imported addresses that were never verified. Sends nothing.",
         "fundraising", "30 4 * * *", check_addresses,
     ),
     Job(
         "deduplicate", "Remove duplicate records",
-        "Merges exact duplicates among crawled opportunities, investors and contacts.",
+        "Merges exact duplicates among opportunities, investors and contacts.",
         "fundraising", "30 5 * * 1", deduplicate, None,
     ),
     Job(

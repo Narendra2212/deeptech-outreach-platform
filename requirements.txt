@@ -2,7 +2,6 @@
 # Install with: pip install -e .
 
 # Web Crawling
-scrapy>=2.11.0
 playwright>=1.40.0
 beautifulsoup4>=4.12.0
 trafilatura>=2.0,<3
@@ -37,8 +36,7 @@ pydantic>=2.5.0
 pydantic-settings>=2.1.0
 
 # Credential encryption. src/config/secrets.py imports cryptography.fernet
-# directly. It was previously present only transitively (via scrapy and
-# pyOpenSSL); declaring it explicitly means the module that encrypts every
+# directly; declaring it explicitly means the module that encrypts every
 # stored credential does not depend on another package's dependency choices.
 cryptography>=42.0.0
 tzdata>=2024.1

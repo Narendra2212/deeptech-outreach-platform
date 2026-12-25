@@ -367,45 +367,6 @@ TARGET_COUNTRIES: frozenset[str] = frozenset(
     }
 )
 
-# Search queries for each sector
-SEARCH_QUERIES: dict[str, list[str]] = {
-    "accelerator": [
-        "drone accelerator",
-        "deeptech accelerator",
-        "AI accelerator",
-        "robotics accelerator",
-        "hardware accelerator",
-        "aerospace accelerator",
-        "defence accelerator",
-        "manufacturing accelerator",
-        "industrial AI accelerator",
-    ],
-    "grant": [
-        "prototype grant",
-        "prototype funding",
-        "deeptech grant",
-        "startup grant",
-        "innovation grant",
-        "technology grant",
-        "R&D grant",
-    ],
-    "program": [
-        "government innovation program",
-        "university accelerator",
-        "startup challenge",
-        "innovation competition",
-        "incubator",
-        "innovation hub",
-    ],
-    "investor": [
-        "VC firm",
-        "angel network",
-        "corporate venture fund",
-        "family office",
-        "government fund",
-    ],
-}
-
 # Government portals by country
 GOVERNMENT_PORTALS: dict[str, list[str]] = {
     "india": [
