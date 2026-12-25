@@ -135,6 +135,10 @@ of this version, load, and use by actual staff.
   account. Tests use stand-ins. Its default news feeds and the Hindi voice are unconfirmed.
 - Drawing a video needs about 650 MB of memory and most of the worker for some minutes. This
   has not been measured on the server.
+- On 2026-12-25 the website's container was found using 542 MB of its own memory and touching
+  its 768 MB limit. The cause was a machine-learning model that lead ranking loaded and never
+  used. It and its libraries (PyTorch, transformers, scikit-learn) are removed; the website
+  starts at about 250 MB, measured outside the server. `test_startup_weight.py` guards it.
 
 ## Next for release 1
 

@@ -17,7 +17,7 @@ variable "project_name" {
 }
 
 variable "instance_type" {
-  description = "EC2 instance type for the single-host deployment. t3.medium (2 vCPU / 4 GiB) is the practical minimum -- the Celery worker loads torch/sentence-transformers, and t3.small (2 GiB) does not have enough headroom alongside Postgres + Redis + API on the same box."
+  description = "EC2 instance type for the single-host deployment. t3.medium (2 vCPU / 4 GiB) is the practical minimum -- the Celery worker renders videos, and t3.small (2 GiB) does not have enough headroom alongside Postgres + Redis + API on the same box."
   type        = string
   default     = "t3.medium"
 }

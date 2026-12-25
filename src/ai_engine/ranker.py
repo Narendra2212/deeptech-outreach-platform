@@ -1,20 +1,12 @@
-"""AI-powered opportunity ranking using embeddings and similarity."""
+"""Opportunity ranking by fixed rules: sector, stage, TRL, place, size and deadline.
+
+No machine-learning model takes part. One used to be loaded here and never read,
+which cost every process that imported this module about 500 MB of memory.
+"""
 
 from dataclasses import dataclass
 
-# sentence-transformers pulls in PyTorch (~2.5 GB). Importing it eagerly made the
-# whole FastAPI app unimportable wherever it was absent, including CI and any
-# slim container, even though ranking itself is deterministic and does not use
-# the model. Keep it optional so the API starts without the ML stack installed.
-try:
-    from sentence_transformers import SentenceTransformer
-except ImportError:  # pragma: no cover - exercised only where the extra is absent
-    SentenceTransformer = None
-
 from src.config.constants import Priority
-from src.utils.logging import get_logger
-
-logger = get_logger(__name__)
 
 
 @dataclass
@@ -32,21 +24,6 @@ class StartupProfile:
 
 class OpportunityRanker:
     """Ranks opportunities based on startup profile similarity."""
-
-    def __init__(self, model_name: str = "all-MiniLM-L6-v2"):
-        if SentenceTransformer is None:
-            logger.warning(
-                "sentence-transformers not installed, using rule-based scoring only",
-                model=model_name,
-            )
-            self.model = None
-            return
-
-        try:
-            self.model = SentenceTransformer(model_name)
-        except Exception as e:
-            logger.warning("Failed to load sentence transformer, using fallback", error=str(e))
-            self.model = None
 
     def rank_opportunities(
         self, opportunities: list[dict], startup: StartupProfile, top_k: int = 50

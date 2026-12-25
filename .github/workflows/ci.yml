@@ -39,14 +39,6 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          # Install CPU-only torch first. PyPI's default Linux wheel for
-          # torch pulls several GB of unused NVIDIA/CUDA libraries (this
-          # runner and the production host both have no GPU), which
-          # exhausted the runner's disk ("No space left on device") before
-          # the rest of the deps even got installed. Installing the CPU
-          # wheel first satisfies the torch>=2.1.0 requirement so the
-          # later install doesn't try to pull in the CUDA build.
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[dev]"
 
       - name: Run linting

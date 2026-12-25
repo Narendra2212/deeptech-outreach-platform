@@ -8,11 +8,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends     build-essen
 
 # Install Python dependencies
 COPY pyproject.toml requirements.txt ./
-# CPU-only torch first: the default PyPI Linux wheel bundles several GB of
-# unused NVIDIA/CUDA libraries (no GPU exists anywhere in this deployment),
-# which bloats the image and burns disk/build time for nothing.
-RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu \
-    && pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
 
 # The content studio draws its video scenes and carousel slides as web pages with
 # HyperFrames (Apache-2.0) and GSAP (GreenSock's own no-charge licence), both
