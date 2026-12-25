@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import secrets
+import time
 from datetime import UTC, datetime
 
 import pytest
@@ -100,7 +101,11 @@ def _now_rfc() -> str:
 
 
 class TestIngestionClusteringAndScoring:
-    def test_idempotent_ingest_clustering_syndication_and_failures(self, world):
+    # Feeds are fetched side by side, so the repost can arrive before the original.
+    @pytest.mark.parametrize("arrival", [(2, 0, 1), (0, 1, 2)])
+    def test_idempotent_ingest_clustering_syndication_and_failures(self, world, arrival):
+        q("DELETE FROM industry_news_stories WHERE org_id = %s", (world["org_a"],))
+        q("DELETE FROM industry_news_sources WHERE org_id = %s", (world["org_a"],))
         org_a = world["org_a"]
         pub = _now_rfc()
 
@@ -213,7 +218,10 @@ class TestIngestionClusteringAndScoring:
             s_bad["feed_url"]: ingestion.FetchResult(status=200, body=b"<rss><broken"),
         }
 
+        wait = dict(zip((s["feed_url"] for s in (s1, s2, s3)), arrival, strict=True))
+
         def fake_fetch(url, etag=None, last_modified=None, resolve_dns=True, **kwargs):
+            time.sleep(wait.get(url, 0) * 0.4)
             if url == s_429["feed_url"]:
                 raise ingestion.FetchError("Rate limited (HTTP 429)", status=429, retry_after_s=300)
             if url == s_down["feed_url"]:
