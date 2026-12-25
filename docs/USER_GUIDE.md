@@ -93,6 +93,31 @@ Runway uses approved months only, and needs the opening cash to be set.
 
 ## Email campaigns
 
+### Find new people and write to them with AI
+
+1. **Email & communications › Find customers** (or **Find investors**). Say what kind
+   of company, where, how many, and what the emails are about. You can also give
+   websites you already know.
+2. AI searches the web and opens each company's own website. A company whose site
+   cannot be opened, or is not its own, is left out and the reason is listed. You can
+   leave the page while it works, or press **Stop**.
+3. Look at the companies. The quotations are the exact words of their website. Tick
+   the addresses to use and confirm that they are published for business enquiries.
+   Only addresses on their own site are listed. For one person's address, give the name.
+4. AI writes the emails. Read them. **Change text** lets you edit, **Write again** takes
+   an instruction such as "shorter", and **Send me a test** sends one to your own
+   Gmail only.
+5. **Approve and start.** If you work alone, first press **I work alone: let me approve
+   my own** once. Otherwise **Request approval** asks a second person.
+
+AI may use only what their website says and what is recorded about us. An email that
+gives another figure, a link, a customer, a promise or a saving is refused, and the
+first one must say the product is still being developed. After three refusals the
+standard text is shown instead, with the reason. These checks catch common mistakes,
+not every one, so read each email before you approve it.
+
+### Write to people already in the pipeline
+
 1. **Campaigns › New campaign**, for customers or for investors. **Edit** the text.
    `{{organisation}}` and the other listed fields are filled in for each person.
 2. **Add people.** Those who cannot be written to are listed with the reason.

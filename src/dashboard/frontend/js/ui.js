@@ -36,7 +36,7 @@ export const can = (permission) => state.me?.permissions.includes(permission) ??
 
 const TONES = {
   bad: ['gave_up', 'expired', 'lost', 'rejected', 'declined', 'cancelled', 'overdue', 'no_bid', 'not_awarded', 'no', 'unverified', 'blocked', 'withdrawn', 'passed', 'negative', 'late', 'bounce', 'unsubscribe', 'critical', 'over_budget', 'run_out', 'void', 'ineligible', 'not_met', 'no_bill', 'differs', 'over_the_limit'],
-  warn: ['failed', 'off', 'running', 'to_check', 'suitable_with_conditions', 'to_review', 'due_soon', 'renewal_due', 'submitted_for_check', 'recorded', 'confidential', 'pending', 'paused', 'soft_circled', 'verbal', 'hard', 'soft_circle', 'preparing', 'clarification', 'in_gmail_drafts', 'sending_unclear', 'queued', 'pending_approval', 'nurture', 'undetermined', 'unknown', 'reserved', 'draft', 'review', 'low', 'potentially_eligible', 'requires_manual_verification', 'insufficient_information', 'assumption', 'plan', 'check', 'forthcoming', 'closed', 'draft_only', 'controlled', 'suggested', 'undecided', 'not_in_use'],
+  warn: ['failed', 'off', 'running', 'to_check', 'suitable_with_conditions', 'to_review', 'due_soon', 'renewal_due', 'submitted_for_check', 'recorded', 'confidential', 'pending', 'paused', 'soft_circled', 'verbal', 'hard', 'soft_circle', 'preparing', 'clarification', 'in_gmail_drafts', 'sending_unclear', 'queued', 'pending_approval', 'nurture', 'undetermined', 'unknown', 'reserved', 'draft', 'review', 'low', 'potentially_eligible', 'requires_manual_verification', 'insufficient_information', 'assumption', 'plan', 'check', 'forthcoming', 'closed', 'stopping', 'draft_only', 'controlled', 'suggested', 'undecided', 'not_in_use'],
   ok: ['on', 'succeeded', 'suitable', 'reviewed', 'applies', 'won', 'issued', 'published', 'accepted', 'approved', 'executed', 'completed', 'can_bid', 'yes', 'awarded', 'sent', 'qualified', 'engaged', 'confirmed', 'high', 'converted', 'active', 'replied', 'positive', 'meeting_requested', 'deck_requested', 'approval', 'signed', 'in_force', 'paid', 'finished', 'received', 'wired', 'committed', 'investors', 'verified', 'eligible', 'met', 'open', 'matched', 'final', 'likely', 'fed'],
 };
 
@@ -92,7 +92,7 @@ export function show(host, markup, actions = {}) {
   }
 }
 
-function field({ name, label, type = 'text', value, options, required, hint, step }) {
+function field({ name, label, type = 'text', value, options, required, hint, step, ideas }) {
   const id = `f-${name}`;
   const attrs = raw(required ? 'required' : '');
   let input;
@@ -115,7 +115,8 @@ function field({ name, label, type = 'text', value, options, required, hint, ste
     input = html`<input id="${id}" name="${name}" type="checkbox" ${raw(value ? 'checked' : '')}>`;
   } else {
     input = html`<input id="${id}" name="${name}" type="${type}" value="${value ?? ''}"
-      ${step ? html`step="${step}"` : ''} ${attrs} autocomplete="off">`;
+      ${step ? html`step="${step}"` : ''} ${ideas ? html`list="${id}-ideas"` : ''} ${attrs} autocomplete="off">
+      ${ideas ? html`<datalist id="${id}-ideas">${ideas.map((i) => html`<option value="${i}"></option>`)}</datalist>` : ''}`;
   }
   return html`<div class="field"><label for="${id}">${label}</label>${input}
     ${hint ? html`<p class="hint">${hint}</p>` : ''}</div>`;

@@ -282,8 +282,8 @@ async def sync_sent(session: AsyncSession) -> int:
             occurred_at=entry.completed_at or utcnow(),
         )
         lead = await session.get(SalesLead, message.sales_lead_id or 0)
-        if lead and lead.stage == LeadStage.QUALIFIED:
-            await pipeline.move_lead(lead, LeadStage.CONTACTED)
+        if lead and lead.stage in (LeadStage.DISCOVERED, LeadStage.ENRICHED, LeadStage.QUALIFIED):
+            await pipeline.wrote_to(lead)
         count += 1
     await session.flush()
     return count

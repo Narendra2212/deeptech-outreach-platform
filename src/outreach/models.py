@@ -94,6 +94,11 @@ class Campaign(Base, Stamped):
     enrol_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
     enrol_until: Mapped[date | None] = mapped_column(Date, nullable=True)
 
+    #: Who to look for and what to ask, when AI finds the people and writes the emails.
+    brief: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    #: How far the background work has come; see :mod:`src.outreach.assistant`.
+    work: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
     steps: Mapped[list["CampaignStep"]] = relationship(
         cascade="all, delete-orphan", lazy="selectin", order_by="CampaignStep.position"
     )
@@ -143,6 +148,12 @@ class CampaignRecipient(Base, Stamped):
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     #: "ai" when a model suggested it, so the approver can look harder.
     note_by: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    #: This person's own subjects and texts, in the order of the steps. Empty: the campaign's.
+    own_text: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    #: "ai", or whoever edited it last.
+    own_text_by: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    #: Why what the model wrote could not be used.
+    own_text_problem: Mapped[str | None] = mapped_column(Text, nullable=True)
     #: Added by the campaign itself, under its standing approval.
     is_automatic: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
@@ -152,6 +163,41 @@ class CampaignRecipient(Base, Stamped):
         UniqueConstraint("campaign_id", "contact_id", name="uq_campaign_contact"),
         UniqueConstraint("campaign_id", "person_id", name="uq_campaign_person"),
         CheckConstraint("(contact_id IS NULL) <> (person_id IS NULL)", name="ck_recipient_one"),
+    )
+
+
+class CampaignProspect(Base, Stamped):
+    """An organisation being looked at for a campaign, and what its own website says."""
+
+    __tablename__ = "campaign_prospects"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    campaign_id: Mapped[int] = mapped_column(
+        ForeignKey("campaigns.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sales_accounts.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    lead_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sales_leads.id", ondelete="CASCADE"), nullable=True
+    )
+    firm_id: Mapped[int | None] = mapped_column(
+        ForeignKey("investor_firms.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    target_id: Mapped[int | None] = mapped_column(
+        ForeignKey("investor_targets.id", ondelete="CASCADE"), nullable=True
+    )
+    #: Word for word from their pages: ``[{"quote", "url"}]``. Nothing the model said itself.
+    facts: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    #: Published at their own domain: ``[{"address", "page_url", "context", "shared"}]``.
+    addresses: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    #: Why it may not suit, or why it could not be read.
+    doubt: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("campaign_id", "account_id", name="uq_prospect_account"),
+        UniqueConstraint("campaign_id", "firm_id", name="uq_prospect_firm"),
+        CheckConstraint("(account_id IS NULL) <> (firm_id IS NULL)", name="ck_prospect_one"),
     )
 
 

@@ -304,6 +304,10 @@ class Pipeline:
                 )
         return await self._move(lead, stage, reason, "lead", lead_id=lead.id)
 
+    async def wrote_to(self, lead: SalesLead) -> SalesLead:
+        """A message did go out, so the lead is contacted whether or not it was scored."""
+        return await self._move(lead, LeadStage.CONTACTED, None, "lead", lead_id=lead.id)
+
     async def convert(self, lead: SalesLead, name: str | None = None) -> SalesOpportunity:
         """Open an opportunity for a lead that has engaged."""
         if lead.stage != LeadStage.ENGAGED:

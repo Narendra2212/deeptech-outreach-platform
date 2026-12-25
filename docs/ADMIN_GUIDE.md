@@ -83,7 +83,11 @@ rest keeps working.
    `gmail.compose` for Gmail drafts and `gmail.readonly` for automatic replies.
 3. Enter one search provider's key. A search happens only when someone asks for it,
    unless `LEAD_DISCOVERY_NIGHTLY` or `INVESTOR_DISCOVERY_WEEKLY` is `true`.
-4. Keep the worker and beat running: the worker sends, never the web server.
+4. For AI campaigns, enter the xAI key in the content studio's Setup. The same key
+   finds companies on the web and writes the emails, and xAI charges for both.
+   Without it the OpenAI key from Settings is used (`OPENAI_SEARCH_MODEL`).
+   `OUTREACH_TOKENS_A_DAY` limits the use in any 24 hours.
+5. Keep the worker and beat running: the worker sends, never the web server.
 
 Before the first campaign, check that the sending domain has SPF, DKIM and DMARC,
 and start with a small daily limit.

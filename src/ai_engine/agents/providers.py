@@ -24,7 +24,9 @@ __all__ = [
     "ModelCallError",
     "OpenAIModel",
     "RefusingModel",
+    "SearchingModel",
     "get_default_model",
+    "get_outreach_model",
 ]
 
 
@@ -154,3 +156,126 @@ def get_default_model() -> OpenAIModel | RefusingModel:
     except ModelNotConfiguredError as exc:
         logger.warning("No language model configured", reason=str(exc))
         return RefusingModel(str(exc))
+
+
+class SearchingModel:
+    """A provider reached through the Responses API, which can also search the web.
+
+    xAI and OpenAI both offer it. The search runs at the provider: the model
+    never reaches our network, our records or any other tool.
+    """
+
+    XAI_MODEL = "grok-4.7"
+    #: Used when xAI refuses the model or its effort setting, as the content studio does.
+    XAI_FALLBACK = "grok-4.20-0309-non-reasoning"
+
+    def __init__(
+        self,
+        provider: str,
+        *,
+        api_key: str,
+        base_url: str | None = None,
+        model: str,
+        search_model: str | None = None,
+        fallback: str | None = None,
+        effort: str | None = None,
+        timeout: float = 300.0,
+    ):
+        from openai import AsyncOpenAI
+
+        self.provider = provider
+        self.model = model
+        self.search_model = search_model or model
+        self.fallback = fallback
+        self.effort = effort
+        self.last_usage: dict[str, int] | None = None
+        self._client = AsyncOpenAI(
+            api_key=api_key, base_url=base_url, timeout=timeout, max_retries=1
+        )
+
+    async def complete(self, prompt: str, *, system: str | None = None) -> str:
+        return await self._ask(self.model, prompt, system, max_output_tokens=4000)
+
+    async def search(self, prompt: str, *, system: str | None = None) -> str:
+        """Answer after searching the web. What comes back still needs checking."""
+        return await self._ask(
+            self.search_model,
+            prompt,
+            system,
+            max_output_tokens=8000,
+            tools=[{"type": "web_search"}],
+        )
+
+    async def _ask(self, model: str, prompt: str, system: str | None, **options) -> str:
+        from openai import APIError, APIStatusError
+
+        request = {"input": prompt, "instructions": system, "store": False, **options}
+        effort = {"reasoning": {"effort": self.effort}} if self.effort else {}
+        try:
+            try:
+                response = await self._client.responses.create(model=model, **request, **effort)
+            except APIStatusError as exc:
+                if not self.fallback or exc.status_code not in (400, 404, 422):
+                    raise
+                logger.warning("Model refused the request", model=model, status=exc.status_code)
+                model = self.fallback
+                response = await self._client.responses.create(model=model, **request)
+        except APIError as exc:
+            status = getattr(exc, "status_code", None)
+            logger.error("Model call failed", provider=self.provider, model=model, status=status)
+            raise ModelCallError(_in_words(self.provider, status)) from exc
+        usage = getattr(response, "usage", None)
+        self.last_usage = {"in": usage.input_tokens, "out": usage.output_tokens} if usage else None
+        text = (response.output_text or "").strip()
+        if not text:
+            raise ModelCallError(f"{self.provider} returned an empty answer")
+        return text
+
+
+def _in_words(provider: str, status: int | None) -> str:
+    """Why a call failed, without repeating the provider's text, which can quote the key."""
+    if status in (401, 403):
+        return f"{provider} refused the API key. Check it, and that the account has credit."
+    if status == 402:
+        return f"The {provider} account has no credit left"
+    if status == 429:
+        return f"{provider} says there were too many requests, or the credit has run out"
+    return f"{provider} did not answer" + (f" (error {status})" if status else "")
+
+
+def studio_key() -> str:
+    """The xAI key entered in the content studio, so that one key serves both."""
+    import os
+
+    from src.content_studio import settings as studio
+
+    studio.refresh()
+    return os.getenv("XAI_API_KEY", "").strip()
+
+
+async def get_outreach_model() -> SearchingModel | RefusingModel:
+    """The model that finds companies and writes campaign emails."""
+    import asyncio
+    import os
+
+    if key := await asyncio.to_thread(studio_key):
+        return SearchingModel(
+            "xAI",
+            api_key=key,
+            base_url=os.getenv("XAI_BASE_URL", "https://api.x.ai/v1"),
+            model=os.getenv("XAI_MODEL_TEXT", "").strip() or SearchingModel.XAI_MODEL,
+            fallback=SearchingModel.XAI_FALLBACK,
+            effort="low",
+        )
+    settings = get_settings()
+    if settings.openai_api_key:
+        return SearchingModel(
+            "OpenAI",
+            api_key=settings.openai_api_key,
+            model=settings.openai_model,
+            search_model=settings.openai_search_model,
+        )
+    return RefusingModel(
+        "No AI key is set. Add the xAI key in the content studio's Setup, or an OpenAI key in "
+        "Settings."
+    )

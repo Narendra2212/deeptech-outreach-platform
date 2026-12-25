@@ -346,12 +346,19 @@ async def test_a_suggested_sentence_may_not_add_facts(company, monkeypatch):
     url = f"/api/campaigns/{campaign['id']}"
     person = (await ok(sales.get(url)))["people"][0]["id"]
     ask = f"{url}/people/{person}/suggest-note"
-    where = "src.ai_engine.agents.providers.get_default_model"
-    monkeypatch.setattr(where, lambda: Model("You saved 40% last year."))
+    where = "src.dashboard.backend.routers.campaigns.get_outreach_model"
+
+    def says(text):
+        async def model():
+            return Model(text)
+
+        monkeypatch.setattr(where, model)
+
+    says("You saved 40% last year.")
     await refused(sales.post(ask), "not in our records")
-    monkeypatch.setattr(where, lambda: Model("NONE"))
+    says("NONE")
     await refused(sales.post(ask), "Not enough is recorded")
-    monkeypatch.setattr(where, lambda: Model("Your silo coating work is why I am writing."))
+    says("Your silo coating work is why I am writing.")
     assert (await ok(sales.post(ask)))["note_by"] == "ai"
     request = await ok(sales.post(f"{url}/submit"))
     assert "suggested by AI" in request["summary"]
@@ -374,7 +381,7 @@ async def test_a_draft_left_in_gmail_is_not_sent_by_the_worker(company, maker, m
     assert (len(mailbox.drafts), len(mailbox.sent)) == (1, 0)
     await ok(sales.post(f"{url}/settle", json={"sent": True, "note": "Sent by hand"}))
     shown = await ok(sales.get(f"/api/sales/accounts/{account['id']}"))
-    assert shown["activities"][0]["kind"] == "email_sent"
+    assert "email_sent" in [a["kind"] for a in shown["activities"]]
 
 
 # -- investors -------------------------------------------------------------------------
