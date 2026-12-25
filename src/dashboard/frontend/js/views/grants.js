@@ -405,13 +405,13 @@ async function renderApplication(host, nav, id) {
       ${draft && !a.draft && !busy ? html`<p>AI writes each part the funder asks for, only from your company profile, verified statements and this page.
         Whatever nobody has recorded becomes a question to you. A second AI pass then looks for reasons to reject it, and the weak parts are written again.</p>` : ''}
       ${w.sections.length ? html`${w.review && !w.is_checked ? html`<p class="hint">Changed since the last check. Press Check again to have the whole text checked.</p>` : ''}
-        ${w.is_checked && draft ? html`<p class="hint">${must ? `${must} ${must === 1 ? 'thing' : 'things'} to fix before it can be approved.` : 'Checked: nothing blocks it.'}</p>` : ''}
+        ${w.is_checked && draft ? html`<p class="hint">${must ? `${must} ${must === 1 ? 'thing' : 'things'} in the text to fix before approval.` : 'Checked: nothing in the text blocks approval.'}</p>` : ''}
         ${w.criteria.length ? html`<details><summary>What it is judged by</summary><ul>${w.criteria.map((c) => html`<li>${c.quote}</li>`)}</ul></details>` : ''}
         ${sections(w.sections, w.is_checked ? w.review.findings : w.review?.findings.filter((f) => f.by === 'ai'), draft && !busy, w.ai.ready)}`
     : a.draft ? html`<pre class="output">${a.draft}</pre>` : html`<p class="empty">Not written yet.</p>`}`,
     html`<div class="inline-actions">${a.draft ? button('pack', 'PDF') : ''}
       ${ai && !byHand ? html`${w.sections.length ? button('again', 'Write AI parts afresh') : ''}${button('writeAi', w.sections.length ? 'Check again' : 'Write with AI', {}, w.sections.length ? 'small' : 'primary')}` : ''}
-      ${draft && !busy ? html`${a.draft ? '' : button('prepare', 'Simple outline')}${w.sections.length ? '' : button('write', 'Write by hand')}
+      ${draft && !busy ? html`${a.draft ? '' : button('prepare', 'Simple outline')}${w.sections.length ? '' : button('write', a.draft ? 'Edit text' : 'Write by hand')}
         ${a.draft ? button('clear', 'Start over') : ''}` : ''}</div>`)}`, {
     stop: busy ? stopWork(w.work) : undefined,
     writeAi: () => write({}),

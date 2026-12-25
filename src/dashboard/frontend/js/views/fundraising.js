@@ -396,6 +396,9 @@ const opinion = (a) => html`${a.why.map((w) => html`<p>${w.text}</p><blockquote>
 function investorCard(c, kinds, round, writer) {
   const t = c.target;
   const a = t?.analysis;
+  // The most telling sentence: for a poor match, what speaks against it.
+  const good = FILTERS[1][2](c);
+  const lead = good ? a?.why[0]?.text ?? a?.concerns[0] : a?.concerns[0] ?? a?.why[0]?.text;
   const known = (name) => (c.facts[name] ? factText(c.facts[name]) : '');
   const size = c.cheque ? c.cheque.quote : [known('cheque_min'), known('cheque_max')].filter(Boolean).map((v) => money(v, round?.currency ?? 'INR')).join(' to ');
   return html`<article class="tile"><div class="panel-head"><h3>
@@ -407,7 +410,7 @@ function investorCard(c, kinds, round, writer) {
     ${facts([['Sectors', known('sectors')], ['Stages', known('stages')], ['Invests', size], ['Related companies', known('related_portfolio')],
       ['Email', c.best_address ?? (c.addresses.length ? `${c.addresses.length} personal addresses` : c.people ? `${c.people} people recorded` : 'none published')]])}
     ${c.research_note ? html`<p class="error">${c.research_note}</p>` : ''}
-    ${a?.why[0] ? html`<p>${a.why[0].text}</p>` : a?.concerns[0] ? html`<p>${a.concerns[0]}</p>` : ''}
+    ${lead ? html`<p>${lead}</p>` : ''}
     <details><summary>Why, and where it says so</summary>${a ? opinion(a) : ''}
       ${Object.entries(c.facts).filter(([, f]) => f.quote).map(([name, f]) => html`<h4>${Object.fromEntries(FACTS)[name] ?? words(name)} ${f.verified ? pill('verified') : ''}</h4>
         <blockquote>${f.quote} ${sourceLink(f)}</blockquote>`)}
