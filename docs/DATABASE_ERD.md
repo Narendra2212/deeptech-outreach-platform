@@ -85,6 +85,11 @@ erDiagram
 
 ```mermaid
 erDiagram
+  sales_accounts |o--o{ campaign_prospects : account_id
+  campaigns ||--o{ campaign_prospects : campaign_id
+  investor_firms |o--o{ campaign_prospects : firm_id
+  sales_leads |o--o{ campaign_prospects : lead_id
+  investor_targets |o--o{ campaign_prospects : target_id
   campaigns ||--o{ campaign_recipients : campaign_id
   sales_contacts |o--o{ campaign_recipients : contact_id
   sales_leads |o--o{ campaign_recipients : lead_id
@@ -96,9 +101,10 @@ erDiagram
 
 | Table | Columns |
 |---|---|
-| campaign_recipients | `id`, `campaign_id`, `contact_id`, `lead_id`, `person_id`, `target_id`, `state`, `stopped_reason`, `note`, `note_by`, `is_automatic`, `created_at`, `updated_at` |
+| campaign_prospects | `id`, `campaign_id`, `account_id`, `lead_id`, `firm_id`, `target_id`, `facts`, `addresses`, `doubt`, `created_at`, `updated_at` |
+| campaign_recipients | `id`, `campaign_id`, `contact_id`, `lead_id`, `person_id`, `target_id`, `state`, `stopped_reason`, `note`, `note_by`, `own_text`, `own_text_by`, `own_text_problem`, `is_automatic`, `created_at`, `updated_at` |
 | campaign_steps | `id`, `campaign_id`, `position`, `wait_days`, `subject`, `body` |
-| campaigns | `id`, `name`, `audience`, `round_id`, `state`, `sender_name`, `daily_limit`, `paused_reason`, `created_by`, `started_at`, `approved_by`, `then_nurture`, `auto_enrol`, `enrol_stages`, `enrol_kinds`, `enrol_min_score`, `enrol_limit`, `enrol_until`, `created_at`, `updated_at` |
+| campaigns | `id`, `name`, `audience`, `round_id`, `state`, `sender_name`, `daily_limit`, `paused_reason`, `created_by`, `started_at`, `approved_by`, `then_nurture`, `auto_enrol`, `enrol_stages`, `enrol_kinds`, `enrol_min_score`, `enrol_limit`, `enrol_until`, `brief`, `work`, `created_at`, `updated_at` |
 
 ## Grants
 

@@ -53,6 +53,23 @@ def run_automation(run_id: int):
     return _alone(lambda: execute(AsyncSessionLocal, get_settings(), run_id))
 
 
+@shared_task(max_retries=0, ignore_result=True)
+def prepare_campaign(campaign_id: int):
+    """Find companies or write emails for a campaign. Sends nothing."""
+    from src.ai_engine.agents.providers import get_outreach_model
+    from src.database.connection import AsyncSessionLocal
+    from src.outreach.assistant import prepare
+    from src.search_engines.manager import licensed_search
+
+    async def work():
+        model = await get_outreach_model()
+        return await prepare(
+            AsyncSessionLocal, get_settings(), campaign_id, model, search=licensed_search()
+        )
+
+    return _alone(work)
+
+
 @cache
 def _studio():
     """The content studio, made ready once in each worker process."""

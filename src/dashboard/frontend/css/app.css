@@ -402,3 +402,32 @@ dialog textarea[name="body"] { min-height: 45vh; }
 .crowd td, .crowd th { padding: 6px; }
 .board h2::first-letter { text-transform: uppercase; }
 .legend i.today { width: 0; height: 12px; border-radius: 0; background: none; border-left: 1px solid var(--muted); }
+
+/* -- email campaigns, step by step ----------------------------------------- */
+
+.steps { margin: 0 0 14px; padding-left: 20px; }
+.steps li { margin-bottom: 4px; }
+.stepbar { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0 0 14px; padding: 0; counter-reset: step; }
+.stepbar li {
+  counter-increment: step; flex: 1 1 130px; padding: 8px 12px; font-size: 13px; font-weight: 600;
+  color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.stepbar li::before { content: counter(step) ". "; }
+.stepbar li.done { color: var(--ok); }
+.stepbar li.done::before { content: "✓ "; }
+.stepbar li.now { color: #fff; background: var(--accent); border-color: var(--accent); }
+.banner ul { margin: 6px 0 0; padding-left: 20px; }
+.working progress { width: 100%; margin: 8px 0; accent-color: var(--accent); }
+.company { padding: 12px 0; border-top: 1px solid var(--line); }
+.company:first-of-type { border-top: 0; }
+.company .panel-head { margin-bottom: 6px; }
+.company h3 { margin: 0; }
+.company h3 .muted { font-weight: 400; font-size: 13px; margin-left: 6px; }
+.company blockquote { margin: 6px 0; padding: 2px 0 2px 12px; border-left: 3px solid var(--line); font-size: 14px; }
+.company .check { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; }
+.company .check a { font-size: 13px; }
+.company a { color: var(--accent); }
+.company details { margin: 6px 0; }
+.company .inline-actions { margin-top: 10px; }
+.inline-actions + .banner, .inline-actions + .hint { margin-top: 14px; }
+.email { font-family: inherit; font-size: 14px; }

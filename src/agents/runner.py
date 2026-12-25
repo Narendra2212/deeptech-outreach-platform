@@ -143,7 +143,9 @@ def _said(error: BaseException) -> str:
 async def _tokens_today(session: AsyncSession) -> int:
     return await session.scalar(
         select(func.coalesce(func.sum(AgentRun.tokens_in + AgentRun.tokens_out), 0)).where(
-            AgentRun.created_at > utcnow() - timedelta(days=1)
+            AgentRun.created_at > utcnow() - timedelta(days=1),
+            # Campaigns have a limit of their own.
+            AgentRun.agent_name != "outreach",
         )
     )
 

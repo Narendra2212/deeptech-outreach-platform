@@ -122,20 +122,32 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 |---|---|---|---|
 | GET | `/api/campaigns` | signed in | List Campaigns |
 | POST | `/api/campaigns` | signed in | Add Campaign |
+| GET | `/api/campaigns/ready` | signed in | What is in place for finding, writing and sending. Never a key, only whether it is there. |
 | GET | `/api/campaigns/templates` | signed in | Starting texts, and the fields each audience's text can use. |
+| POST | `/api/campaigns/with-ai` | signed in | Start a campaign by saying who to reach. A worker then finds and reads them. |
 | GET | `/api/campaigns/{campaign_id}` | signed in | The campaign, each person with their exact messages, and the results. |
 | PATCH | `/api/campaigns/{campaign_id}` | signed in | Change Campaign |
+| POST | `/api/campaigns/{campaign_id}/addresses` | signed in | Add the confirmed addresses as people, then have their emails written. |
+| POST | `/api/campaigns/{campaign_id}/approve-and-start` | signed in | Approve exactly the texts just read, and start. Only where the rules allow one person. |
 | POST | `/api/campaigns/{campaign_id}/cancel` | signed in | Cancel |
 | GET | `/api/campaigns/{campaign_id}/candidates` | signed in | Who could be added, and what stands in the way for the others. |
+| DELETE | `/api/campaigns/{campaign_id}/companies/{prospect_id}` | signed in | Leave a company out of this campaign. It stays in Sales or Fundraising. |
+| POST | `/api/campaigns/{campaign_id}/find` | signed in | Look for companies, or for more of them. Those already found stay. |
 | POST | `/api/campaigns/{campaign_id}/pause` | signed in | Pause |
 | POST | `/api/campaigns/{campaign_id}/people` | signed in | Add People |
 | DELETE | `/api/campaigns/{campaign_id}/people/{recipient_id}` | signed in | Remove Person |
 | PUT | `/api/campaigns/{campaign_id}/people/{recipient_id}/note` | signed in | Set Note |
+| POST | `/api/campaigns/{campaign_id}/people/{recipient_id}/rewrite` | signed in | Have AI write one person's emails again, following an instruction if there is one. |
 | POST | `/api/campaigns/{campaign_id}/people/{recipient_id}/suggest-note` | signed in | One sentence from the language model, using recorded facts only. |
+| PUT | `/api/campaigns/{campaign_id}/people/{recipient_id}/text` | signed in | Change the emails to one person. An empty list goes back to the campaign's text. |
 | POST | `/api/campaigns/{campaign_id}/reopen` | signed in | Reopen |
 | POST | `/api/campaigns/{campaign_id}/resume` | signed in | Resume |
 | POST | `/api/campaigns/{campaign_id}/start` | signed in | Begin an approved campaign. The worker sends a few messages each day. |
+| POST | `/api/campaigns/{campaign_id}/stop-work` | signed in | Stop finding or writing. What is finished stays. |
 | POST | `/api/campaigns/{campaign_id}/submit` | signed in | Write out every message and ask for approval of exactly those. |
+| POST | `/api/campaigns/{campaign_id}/test` | signed in | Send one of the emails to our own mailbox, to see how it arrives. |
+| GET | `/api/campaigns/{campaign_id}/work` | signed in | How far the background work has come. Small, because the page asks often. |
+| POST | `/api/campaigns/{campaign_id}/write` | signed in | Write to everyone in the campaign who has no email of their own yet. |
 
 ## company
 

@@ -285,6 +285,18 @@ class CampaignError(OutreachGuardError):
     """The campaign is not in a state that allows this."""
 
 
+#: Background work that has said nothing for this long is taken to have died.
+WORK_LOST_AFTER = timedelta(minutes=20)
+
+
+def is_working(campaign: Campaign) -> bool:
+    """Whether a worker is finding people or writing for this campaign now."""
+    work = campaign.work or {}
+    return work.get("state") in ("queued", "running", "stopping") and (
+        datetime.fromisoformat(work["at"]) > utcnow() - WORK_LOST_AFTER
+    )
+
+
 def _check_text(audience: Audience, *texts: str | None) -> None:
     for text in texts:
         for name in _FIELD_RE.findall(text or ""):
@@ -380,6 +392,8 @@ class Campaigns:
         self.require(campaign.audience, "write")
         if campaign.state != CampaignState.DRAFT:
             raise CampaignError(f"This campaign is {campaign.state.value.replace('_', ' ')}")
+        if is_working(campaign):
+            raise CampaignError("AI is still working on this campaign. Wait for it, or stop it.")
 
     async def update(
         self, campaign: Campaign, values: dict, steps: list[dict] | None = None
@@ -388,6 +402,10 @@ class Campaigns:
         changes = apply_changes(campaign, values)
         if steps is not None:
             made = self._steps(campaign.audience, steps)
+            if len(made) != len(campaign.steps):
+                # A person's own texts follow the steps one for one.
+                for recipient in await self.recipients(campaign):
+                    recipient.own_text = recipient.own_text_by = None
             campaign.steps = made
             changes["steps"] = {"to": len(made)}
         self._check_enrolment(campaign)
@@ -595,19 +613,26 @@ class Campaigns:
             values["focus"] = ", ".join(focus.value) if focus and focus.is_verified else None
         return values
 
-    async def write(self, campaign: Campaign, recipient: CampaignRecipient) -> list[dict]:
+    async def write(
+        self, campaign: Campaign, recipient: CampaignRecipient, *, email: str | None = None
+    ) -> list[dict]:
         """Every message this person would get, exactly."""
         person, _, _ = await self.who(recipient)
         values = await self.values(campaign, recipient)
-        email = self.side(campaign.audience).email_of(person)
+        email = email or self.side(campaign.audience).email_of(person)
         written, first = [], None
         for step in campaign.steps:
-            subject = _fill(step.subject, values) if step.subject else f"Re: {first}"
+            if own := (recipient.own_text or [])[step.position - 1 : step.position]:
+                subject, text = own[0].get("subject"), own[0]["body"]
+            else:
+                subject = _fill(step.subject, values) if step.subject else None
+                text = _fill(step.body, values)
+            subject = subject or f"Re: {first}"
             first = first or subject
             body = "\n\n".join(
                 [
                     f"Dear {person.full_name},",
-                    _fill(step.body, values),
+                    text,
                     f"Regards,\n{campaign.sender_name}\n{self.settings.company_name}",
                     footer(email, self.settings),
                 ]
@@ -618,6 +643,7 @@ class Campaigns:
                     "wait_days": step.wait_days,
                     "subject": " ".join(subject.split())[:500],
                     "body": body,
+                    "text": text,
                 }
             )
         return written
@@ -671,6 +697,9 @@ class Campaigns:
                     "is_automatic": recipient.is_automatic,
                     "note": recipient.note,
                     "note_by": recipient.note_by,
+                    "own_text": recipient.own_text,
+                    "own_text_by": recipient.own_text_by,
+                    "own_text_problem": recipient.own_text_problem,
                     "problem": problem,
                     "messages": messages,
                 }
@@ -777,6 +806,8 @@ class Campaigns:
         suggested = sum(p["note_by"] == "ai" for p in shown)
         if suggested:
             notes.append(f"{suggested} personal notes were suggested by AI")
+        if by_ai := sum(p["own_text_by"] == "ai" for p in shown):
+            notes.append(f"the emails to {by_ai} of them were written by AI")
         request = await ApprovalService(self.session).request(
             action=START,
             permission=f"{AREA[campaign.audience]}.approve",
