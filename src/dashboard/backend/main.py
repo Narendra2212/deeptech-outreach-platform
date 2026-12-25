@@ -33,6 +33,7 @@ from src.dashboard.backend.routers import (
     documents as documents_router,
     erp as erp_router,
     finance as finance_router,
+    funding as funding_router,
     fundraising as fundraising_router,
     grants as grants_router,
     marketing as marketing_router,
@@ -109,6 +110,7 @@ app.include_router(agent_registry_router.router)
 app.include_router(directory_router.router)
 app.include_router(fundraising_router.router)
 app.include_router(fundraising_router.public_router)
+app.include_router(funding_router.router)
 app.include_router(grants_router.router)
 app.include_router(company_router.router)
 app.include_router(campaigns_router.router)

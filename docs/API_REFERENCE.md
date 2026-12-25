@@ -278,6 +278,7 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | POST | `/api/fundraising/files/{file_id}/withdraw` | fundraising.write | Withdraw File |
 | POST | `/api/fundraising/introductions/{intro_id}/answer` | fundraising.write | Answer Introduction |
 | POST | `/api/fundraising/introductions/{intro_id}/ask` | fundraising.write | Create the task to ask for the introduction by hand. |
+| GET | `/api/fundraising/investor-cards` | fundraising.read | Investors with what is known, how they score, and how far we are with each. |
 | GET | `/api/fundraising/investors` | fundraising.read | List Firms |
 | POST | `/api/fundraising/investors` | fundraising.write | Add Firm |
 | POST | `/api/fundraising/investors/imports` | fundraising.write | Preview a CSV of investors, or with ``commit`` add its valid rows. |
@@ -302,6 +303,7 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | POST | `/api/fundraising/messages/{message_id}/reserve-send` | fundraising.approve | Queue Message |
 | POST | `/api/fundraising/messages/{message_id}/settle` | fundraising.write | Settle Message |
 | POST | `/api/fundraising/messages/{message_id}/withdraw` | fundraising.write | Give up a message that has not gone out. |
+| GET | `/api/fundraising/outreach` | fundraising.read | Investor campaigns, what came back, and what waits for a person. |
 | PATCH | `/api/fundraising/people/{person_id}` | fundraising.write | Change Person |
 | POST | `/api/fundraising/people/{person_id}/replies` | fundraising.write | Record a reply that arrived outside the connected mailbox. |
 | POST | `/api/fundraising/replies/{reply_id}/answer` | fundraising.write | Draft an answer to finish. It needs approval like any other message. |
@@ -310,11 +312,19 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | POST | `/api/fundraising/rounds` | fundraising.write | Add Round |
 | GET | `/api/fundraising/rounds/{round_id}` | fundraising.read | Get Round |
 | PATCH | `/api/fundraising/rounds/{round_id}` | fundraising.write | Change Round |
+| GET | `/api/fundraising/rounds/{round_id}/autopilot` | fundraising.read | Everything the round's guided page needs: what is ready, running, found and next. |
+| POST | `/api/fundraising/rounds/{round_id}/campaign` | fundraising.write | A campaign draft with the chosen investors. Nobody is written to yet. |
 | GET | `/api/fundraising/rounds/{round_id}/commitments` | fundraising.read | List Commitments |
 | POST | `/api/fundraising/rounds/{round_id}/commitments` | fundraising.write | Record interest. It counts as money only once it is signed. |
 | POST | `/api/fundraising/rounds/{round_id}/discover` | fundraising.write | Search the web for firms that may suit this round. |
+| POST | `/api/fundraising/rounds/{round_id}/find` | fundraising.write | Search the web for investors, read each one's website, score and judge them. |
+| POST | `/api/fundraising/rounds/{round_id}/pitch` | fundraising.write | Have the round's summary written from the recorded facts. |
+| GET | `/api/fundraising/rounds/{round_id}/pitch.pdf` | fundraising.read | Pitch Pdf |
+| PUT | `/api/fundraising/rounds/{round_id}/pitch/{key}` | fundraising.write | Edit Pitch |
+| PUT | `/api/fundraising/rounds/{round_id}/plan` | fundraising.write | Repeat the search by itself, or stop repeating it. |
 | GET | `/api/fundraising/rounds/{round_id}/progress` | fundraising.read | Each step from interest to money received, on its own. Only signed money counts. |
 | POST | `/api/fundraising/rounds/{round_id}/rank` | fundraising.write | Rank |
+| POST | `/api/fundraising/rounds/{round_id}/read` | fundraising.write | Read investors already in the round. Without a choice, those not read lately. |
 | POST | `/api/fundraising/rounds/{round_id}/status` | fundraising.write | Move Round |
 | GET | `/api/fundraising/rounds/{round_id}/targets` | fundraising.read | List Targets |
 | POST | `/api/fundraising/rounds/{round_id}/targets` | fundraising.write | Add Target |
@@ -326,6 +336,8 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | POST | `/api/fundraising/targets/{target_id}/notes` | fundraising.write | Add Note |
 | POST | `/api/fundraising/targets/{target_id}/score` | fundraising.write | Score fit from the recorded facts, keeping the explanation. |
 | POST | `/api/fundraising/targets/{target_id}/transition` | fundraising.write | Transition |
+| GET | `/api/fundraising/work/{work_id}` | fundraising.read | How far it has come. Small, because the page asks often. |
+| POST | `/api/fundraising/work/{work_id}/stop` | fundraising.write | Stop after the item in hand. What is finished stays. |
 
 ## grants
 
@@ -339,18 +351,25 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | PUT | `/api/grants/applications/{application_id}/budget` | fundraising.write | Set Budget |
 | POST | `/api/grants/applications/{application_id}/close` | fundraising.write | Close |
 | POST | `/api/grants/applications/{application_id}/draft` | fundraising.write | Write a first draft from recorded facts, marking what is missing. |
+| POST | `/api/grants/applications/{application_id}/evidence` | fundraising.write | Use suggested facts as evidence. The person who accepts them is on record. |
 | POST | `/api/grants/applications/{application_id}/expenses` | fundraising.write | Spend |
 | POST | `/api/grants/applications/{application_id}/milestones` | fundraising.write | Add Milestone |
 | POST | `/api/grants/applications/{application_id}/milestones/{milestone_id}/complete` | fundraising.write | Complete Milestone |
 | POST | `/api/grants/applications/{application_id}/milestones/{milestone_id}/received` | fundraising.write | Receive |
 | POST | `/api/grants/applications/{application_id}/outcome` | fundraising.write | Decide |
+| GET | `/api/grants/applications/{application_id}/pack.pdf` | fundraising.read | The whole application to read or upload: text, budget and conditions. |
 | POST | `/api/grants/applications/{application_id}/questions` | fundraising.write | Ask |
 | POST | `/api/grants/applications/{application_id}/reopen` | fundraising.write | Reopen |
 | POST | `/api/grants/applications/{application_id}/request-approval` | fundraising.write | Request Approval |
 | POST | `/api/grants/applications/{application_id}/requirements` | fundraising.write | Add Requirement |
 | DELETE | `/api/grants/applications/{application_id}/requirements/{requirement_id}` | fundraising.write | Remove Requirement |
 | PUT | `/api/grants/applications/{application_id}/requirements/{requirement_id}` | fundraising.write | Meet Requirement |
+| PUT | `/api/grants/applications/{application_id}/sections/{key}` | fundraising.write | Edit Section |
 | POST | `/api/grants/applications/{application_id}/submission` | fundraising.write | Record that a person submitted it. The platform never submits. |
+| POST | `/api/grants/applications/{application_id}/write` | fundraising.write | Have the empty sections written from recorded facts, then checked and improved. |
+| GET | `/api/grants/applications/{application_id}/writing` | fundraising.read | The sections, the last check, and how far AI has come. |
+| GET | `/api/grants/autopilot` | fundraising.read | Grants Autopilot |
+| POST | `/api/grants/find` | fundraising.write | Search the web for programmes, read the funders' pages, and weigh them. |
 | GET | `/api/grants/found` | fundraising.read | Programmes found or added. The list covers the sources read, not everything. |
 | POST | `/api/grants/found` | fundraising.write | Read a pasted programme page the way the weekly search does. |
 | POST | `/api/grants/found/pdf` | fundraising.write | Read a funder's PDF guidelines, sent as the request body. |
@@ -362,6 +381,8 @@ Interactive schemas are at `/docs` on a running server. Send `Authorization: Bea
 | POST | `/api/grants/found/{opportunity_id}/rules/{rule_id}/remove` | fundraising.write | Drop Rule |
 | POST | `/api/grants/found/{opportunity_id}/rules/{rule_id}/ruling` | fundraising.write | Rule On |
 | POST | `/api/grants/found/{opportunity_id}/verify` | fundraising.write | Record that a person compared this with the funder's page today. |
+| PUT | `/api/grants/plan` | fundraising.write | Plan Grants |
+| POST | `/api/grants/read` | fundraising.write | Read recorded programmes with AI. Without a choice, those it has not read yet. |
 | GET | `/api/grants/sources` | fundraising.read | List Sources |
 | POST | `/api/grants/sources` | fundraising.write | Add Source |
 | PATCH | `/api/grants/sources/{source_id}` | fundraising.write | Change Source |

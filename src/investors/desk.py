@@ -65,6 +65,9 @@ FACTS = (
     | {"thesis", "strategic_value", "last_investment_on", "contact_route", "application_process"}
 )  # fmt: skip
 
+#: How sure a matched word makes us.
+WORD_MATCH = Decimal("0.40")
+
 _SECTOR_WORDS = (
     "drones", "drone", "robotics", "deep tech", "deeptech", "artificial intelligence", "hardware",
     "aerospace", "defence", "defense", "space", "manufacturing", "industrial", "climate",
@@ -140,6 +143,7 @@ class Fact:
     source_url: str | None
     excerpt: str | None
     observed_at: datetime | None
+    confidence: Decimal | None = None
 
     @property
     def is_verified(self) -> bool:
@@ -167,6 +171,7 @@ async def known_facts(session: AsyncSession, firm_id: int) -> dict[str, Fact]:
             source_url=source.canonical_url if source else None,
             excerpt=(claim.value_json or {}).get("excerpt"),
             observed_at=claim.observed_at,
+            confidence=claim.confidence,
         )
         held = best.get(claim.field)
         if held is None or fact.is_verified or not held.is_verified:
@@ -417,10 +422,12 @@ class InvestorDesk:
         held = await known_facts(self.session, firm.id)
         added = []
         for field, (values, url, excerpt) in found.items():
-            if field in held and (held[field].is_verified or held[field].value == values):
+            now = held.get(field)
+            # A passage that was read beats a word that was matched.
+            if now and (now.is_verified or now.value == values or now.confidence > WORD_MATCH):
                 continue
             await self.add_fact(
-                firm, field, values, source_url=url, excerpt=excerpt, confidence="0.40"
+                firm, field, values, source_url=url, excerpt=excerpt, confidence=str(WORD_MATCH)
             )
             added.append(field)
         emails = [

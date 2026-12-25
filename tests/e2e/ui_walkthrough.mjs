@@ -378,7 +378,7 @@ try {
 
   // A grant, from its page to its submission.
   await go(founder, 'grants');
-  await press(founder, 'Read a page');
+  await press(founder, 'Paste a page');
   await fill(founder, { name: `Challenge ${tag}`, source_url: 'https://funder.example/challenge',
     text: 'Funding up to Rs. 50 lakh for robotics.\nEligibility: 1. The applicant must be incorporated in India.\n\nApplication deadline: 15 March 2030' });
   await founder.getByText('2030-03-15').waitFor();
@@ -392,10 +392,10 @@ try {
   await fill(founder, { lines: 'Prototype parts 3,000,000\nTesting 1000000' });
   await press(founder, 'Edit');
   await fill(founder, { funder: 'Test Funder', amount_requested: '4000000', last_verified_on: new Date().toISOString().slice(0, 10) });
-  await press(founder, 'Prepare a first draft');
+  await press(founder, 'Simple outline');
   await founder.getByText('Fill in the parts of the text in square brackets').waitFor();
   await shot(founder, 'grant');
-  await founder.locator('.panel', { hasText: 'Application text' }).getByRole('button', { name: 'Edit', exact: true }).click();
+  await founder.locator('.panel', { hasText: 'Application text' }).getByRole('button', { name: 'Edit text', exact: true }).click();
   await fill(founder, { draft: 'What we will build.' });
   await press(founder, 'Request approval');
   await founder.getByRole('button', { name: 'Record submission', exact: true }).waitFor();

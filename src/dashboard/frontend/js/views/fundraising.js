@@ -1,13 +1,16 @@
 /* Fundraising: rounds, investors, messages and the data room. */
 
+import {
+  aiMissing, aiUse, autopilot, checklist, followWork, progress, searchFields, sectionActions, sections, siteFields, sitesOf, stepBar, stopWork,
+} from '../ai.js';
 import { api, dateTime, money } from '../api.js';
-import { toast } from '../app.js';
+import { state as app, toast } from '../app.js';
 import {
   basisFields, clearable, EMAIL_HINT, importCsv, mayApprove, draftMessage, messageList, replyActions, replyFields, sourceFields, timeline,
 } from '../outreach.js';
 import { addMeeting } from './meetings.js';
 import {
-  ask, button, can, download, facts, html, panel, people, pill, reload, show, sourceLink, subtabs, table, words,
+  ask, button, can, download, facts, html, panel, people, pill, raw, reload, show, sourceLink, subtabs, table, words,
 } from '../ui.js';
 
 const F = '/api/fundraising';
@@ -45,6 +48,44 @@ const link = (kind, id, text) => html`<a href="#/fundraising/${kind}/${String(id
 const list = (text) => (text ?? '').split(',').map((x) => x.trim()).filter(Boolean);
 const day = (value) => value?.slice(0, 10);
 
+/* -- AI for a round: searching, and writing to the best ------------------------------ */
+
+const LETTER = { topic: 'AI-enabled drones for industrial painting', ask: 'whether a short introductory call makes sense' };
+const letterFields = (b = {}) => [
+  { name: 'topic', label: 'What are the emails about?', required: true, value: b.topic ?? LETTER.topic },
+  { name: 'ask', label: 'What do you want to ask them?', required: true, value: b.ask ?? LETTER.ask },
+  { name: 'sender_name', label: 'Signed by', required: true, value: b.sender_name ?? app.me.full_name ?? app.me.name },
+];
+
+const investorFields = (state, brief) => [
+  ...searchFields(brief ?? state.brief, state.most, 'What kind of investor?'),
+  { name: 'kinds', label: 'Kinds, or none for all', type: 'checks', text: true, value: (brief ?? state.brief).kinds, options: Object.entries(state.kinds) },
+];
+const prepareFields = (brief) => [
+  { name: 'prepare', label: 'Also prepare emails to the good ones that publish an address', type: 'checkbox', value: brief ? Boolean(brief.prepare) : true,
+    hint: 'A campaign draft. You choose the addresses, read every email and approve before anything goes out.' },
+  ...letterFields(brief),
+];
+const investorBrief = (v) => ({
+  who: v.who, places: v.places, how_many: v.how_many, kinds: v.kinds, websites: sitesOf(v.websites), search: v.search ?? true,
+  prepare: v.prepare ? { topic: v.topic, ask: v.ask, sender_name: v.sender_name } : null,
+});
+
+const findInvestors = (roundId, state) => () => ask('Find investors with AI', [...investorFields(state), ...siteFields, ...prepareFields()], async (v) => {
+  await api.post(`${F}/rounds/${roundId}/find`, investorBrief(v));
+  reload();
+}, 'Find them');
+
+/** A campaign draft for the chosen investors, then its own page. */
+const writeTo = (roundId, ids) => ask(ids.length === 1 ? 'Write to this investor' : `Write to these ${ids.length} investors`, [
+  ...letterFields(),
+  { name: 'messages', label: 'Emails to each, if nobody answers', required: true, value: 3, whole: true, options: [[1, 'One'], [2, 'Two'], [3, 'Three']] },
+], async (v) => {
+  const made = await api.post(`${F}/rounds/${roundId}/campaign`, { ...v, target_ids: ids });
+  if (made.left_out.length) toast(`Left out: ${made.left_out.join('; ')}`, 'bad');
+  window.location.hash = `#/campaigns/${made.id}`;
+}, 'Choose addresses');
+
 /* -- rounds --------------------------------------------------------------------- */
 
 const roundFields = (r = {}) => [
@@ -71,7 +112,13 @@ const roundValues = (v) => ({ ...v, sectors: list(v.sectors), use_of_funds: uses
 
 async function renderRounds(host, nav) {
   const { items } = await api.get(`${F}/rounds`);
-  show(host, html`${nav}${panel('Rounds', table([
+  const guide = items.length ? '' : panel('Raise money with AI', html`<ol class="steps">
+      <li><b>Describe your round.</b> How much, what for, and which sectors.</li>
+      <li><b>AI finds investors.</b> It searches the web, reads each firm's own website and says why it fits or not.</li>
+      <li><b>Write to the best.</b> AI writes each email from what their website says. You approve every one.</li>
+      <li><b>Follow up.</b> Replies, meetings, due diligence and commitments are kept with the round.</li></ol>
+      ${can('fundraising.write') ? button('add', 'Add your round', {}, 'primary') : ''}`);
+  show(host, html`${nav}${guide}${panel('Rounds', table([
     ['Round', (r) => link('rounds', r.id, r.name)], ['Stage', (r) => words(r.stage)], ['State', (r) => pill(r.status)],
     ['Raising', (r) => r.target_amount && money(r.target_amount, r.currency), 'num'],
     ['Opened', (r) => r.opened_on], ['Closed', (r) => r.closed_on],
@@ -86,15 +133,32 @@ async function renderRounds(host, nav) {
 const ROUND_MOVES = { planning: ['active', 'closed'], active: ['paused', 'closed'], paused: ['active', 'closed'], closed: [] };
 
 async function renderRound(host, nav, id) {
-  const [r, p, targets, commitments] = await Promise.all([
-    api.get(`${F}/rounds/${id}`), api.get(`${F}/rounds/${id}/progress`),
+  const [auto, r, p, targets, commitments] = await Promise.all([
+    api.get(`${F}/rounds/${id}/autopilot`), api.get(`${F}/rounds/${id}`), api.get(`${F}/rounds/${id}/progress`),
     api.get(`${F}/rounds/${id}/targets`), api.get(`${F}/rounds/${id}/commitments`),
   ]);
   const writer = can('fundraising.write');
   const cash = (v) => v && money(v, r.currency);
   const names = targets.items.map((t) => [t.id, t.name]);
   const a = p.analytics;
+  const works = auto.work?.is_working || auto.pitch_work?.is_working;
+  const running = auto.pitch_work?.is_working ? auto.pitch_work : auto.work;
+  const pitch = r.pitch?.sections ?? [];
+  const plan = autopilot(auto.plan, {
+    url: `${F}/rounds/${id}/plan`, what: 'prepare emails to the best ones', last: auto.history,
+    fields: (brief) => [...investorFields(auto, brief), ...prepareFields(brief)], toBrief: investorBrief,
+  });
+  const open = writer && r.status !== 'closed';
+  const writePitch = async (body) => {
+    await api.post(`${F}/rounds/${id}/pitch`, body);
+    reload();
+  };
   show(host, html`${nav}
+    ${r.status === 'closed' ? '' : stepBar(['Describe the round', 'Find investors', 'Choose the best', 'Write to them', 'Meet and close'], roundStep(auto))}
+    ${aiMissing(auto.ai)}
+    ${auto.pitch_work?.is_working ? '' : progress(auto.work, 'AI is researching investors', writer)}
+    ${progress(auto.pitch_work, 'AI is writing the summary', writer)}
+    ${open ? nextStep(auto, works) : ''}
     ${panel(html`${r.name} ${pill(r.status)}`, facts([
       ['Stage', words(r.stage)], ['Raising', cash(r.target_amount)], ['Investment size', [cash(r.minimum_check), cash(r.maximum_check)].filter(Boolean).join(' to ')],
       ['Sectors', r.sectors?.join(', ')], ['Country', r.country], ['Instrument', Object.fromEntries(INSTRUMENTS)[r.instrument]],
@@ -115,16 +179,24 @@ async function renderRound(host, nav, id) {
       ['Days to a meeting', a.median_days_to_meeting === null ? '—' : String(a.median_days_to_meeting), 'median, from first contact'],
     ].map(([label, value, sub]) => html`<div class="metric"><div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub}</div></div>`)}</div>
     <div class="spaced"></div>
+    ${open ? plan.markup : ''}
     ${panel('Investors in this round', table([
       ['Investor', (t) => link('targets', t.id, t.name)], ['Stage', (t) => pill(t.stage)],
-      ['Fit', (t) => t.fit_score !== null && String(t.fit_score), 'num'],
+      ['Fit', (t) => t.fit_score !== null && String(t.fit_score), 'num'], ['AI says', (t) => pill(t.analysis?.verdict)],
       ['Asked for', (t) => t.amount_requested && cash(t.amount_requested), 'num'], ['Next step', (t) => day(t.next_action_at)], ['Note', (t) => t.owner_note],
-    ], targets.items, 'None yet. Find investors, import a list, or add one from Investors.'), writer ? html`<div class="inline-actions">
-      ${button('find', 'Find investors')}${button('import', 'Import CSV')}${button('rank', 'Score all')}
-      ${button('addTarget', 'Add investor', {}, 'primary')}</div>` : '')}
+    ], targets.items, 'None yet. Let AI find them, import a list, or add one you know.'), writer ? html`<div class="inline-actions">
+      ${targets.items.length ? html`<a class="btn" href="#/fundraising/investors">Compare them</a>` : ''}${auto.ai.ready ? '' : button('find', 'Search without AI')}${button('import', 'Import CSV')}${button('rank', 'Score all')}
+      ${button('addTarget', 'Add investor')}</div>` : '')}
+    ${panel('Summary for investors', html`<p class="hint">Written only from the company profile, verified statements and this round. What nobody has recorded
+        is marked as a question. The valuation is never mentioned.</p>
+      ${pitch.length ? html`${auto.pitch_is_checked ? '' : html`<p class="hint">Changed since the last check. Press Check again to have the whole text checked.</p>`}
+        ${sections(pitch, r.pitch.findings, writer && !works, auto.ai.ready)}` : html`<p class="empty">Not written yet.</p>`}`,
+    html`<div class="inline-actions">${pitch.length ? button('pitchPdf', 'PDF') : ''}
+      ${writer && auto.ai.ready && !works ? html`${pitch.length ? button('pitchAgain', 'Write AI parts afresh') : ''}
+        ${button('pitch', pitch.length ? 'Check again' : 'Write with AI', {}, pitch.length ? 'small' : 'primary')}` : ''}</div>`)}
     ${panel('How far they got', table([
       ['Reached', (s) => words(s.stage)], ['Investors', (s) => String(s.reached), 'num'],
-    ], funnel(a.funnel)))}
+    ], funnel(a.funnel).filter((x) => x.reached), 'No investor yet.'))}
     ${a.passed_reasons.length ? panel('Why investors passed', html`<ul class="plain">${a.passed_reasons.map((x) => html`<li>${x}</li>`)}</ul>`) : ''}
     ${panel('Commitments', table([
       ['Investor', (c) => c.investor_name], ['Amount', (c) => money(c.amount, c.currency), 'num'], ['State', (c) => pill(c.status)],
@@ -138,6 +210,14 @@ async function renderRound(host, nav, id) {
     ], commitments.items, 'None yet.'), writer && r.status !== 'closed' ? button('addCommitment', 'Add commitment') : '')}`, {
     edit: () => ask('Edit round', clearable(roundFields(r)).map((f) => (f.name === 'sectors' ? { ...f, clear: false } : f)),
       (v) => change('patch', `/rounds/${id}`, roundValues(v))),
+    ...plan.actions,
+    stop: running ? stopWork(running) : undefined,
+    findAi: findInvestors(id, auto),
+    readAi: () => change('post', `/rounds/${id}/read`, {}),
+    pitch: () => writePitch({}),
+    pitchAgain: () => writePitch({ again: true }),
+    pitchPdf: () => download(`${F}/rounds/${id}/pitch.pdf`, `${r.name} summary.pdf`),
+    ...sectionActions(pitch, (key, text) => change('put', `/rounds/${id}/pitch/${key}`, { text }), writePitch),
     move: ({ status }) => (status === 'closed'
       ? ask('Close this round', [{ name: 'reason', label: 'How it ended', required: true }], (v) => change('post', `/rounds/${id}/status`, { ...v, status }))
       : change('post', `/rounds/${id}/status`, { status })),
@@ -176,6 +256,38 @@ async function renderRound(host, nav, id) {
       ...(['hard', 'signed'].includes(status) ? [{ name: 'amount', label: 'Amount, if different' }] : []),
     ], (v) => change('post', `/commitments/${cid}/status`, { ...v, status })),
   });
+  if (works) followWork(host, running);
+}
+
+const lacks = (auto, ...keys) => auto.ready.some((x) => keys.includes(x.key) && !x.done);
+
+function roundStep(auto) {
+  const c = auto.counts;
+  if (c.sending) return 4;
+  if (c.campaigns) return 3;
+  if (c.found) return 2;
+  return lacks(auto, 'amount', 'sectors', 'thesis') ? 0 : 1;
+}
+
+/** One thing to do now, and why. */
+function nextStep(auto, works) {
+  const c = auto.counts;
+  const draft = auto.campaigns.find((x) => ['draft', 'pending_approval'].includes(x.state));
+  const at = roundStep(auto);
+  const find = auto.ai.ready && !works;
+  const [title, text, action] = [
+    ['Describe the round', 'Fill in the amount, the sectors and why now. AI compares investors with exactly this.', button('edit', 'Fill it in', {}, 'primary')],
+    ['Find investors', 'AI searches the web, reads each firm\'s own website, scores it against this round and says why it fits or not.', find ? button('findAi', 'Find investors with AI', {}, 'primary') : ''],
+    ['Choose the best', html`${c.found} investors found, ${c.good} fit well. Compare them and choose who to write to.`, html`<a class="btn primary" href="#/fundraising/investors">Choose investors</a>`],
+    ['Write to them', draft ? 'A campaign draft is waiting: choose the addresses, read the emails, approve.' : 'Your campaign is ready to continue.',
+      html`<a class="btn primary" href="#/campaigns/${String((draft ?? auto.campaigns[0])?.id)}">Open the campaign</a>`],
+    ['Meet and close', 'Emails are going out. Watch the replies, prepare meetings and record commitments below.', html`<a class="btn primary" href="#/fundraising/messages">See replies</a>`],
+  ][at];
+  return panel(`Next: ${title}`, html`<p>${text}</p>
+    <div class="inline-actions">${action}
+      ${at > 1 && find ? button('findAi', 'Find more with AI') : ''}
+      ${c.found > c.read && find ? button('readAi', `Read ${c.found - c.read} not yet read`) : ''}</div>
+    ${checklist(auto.ready, 'Ready to raise')}${aiUse(auto.ai)}`);
 }
 
 const funnel = (counts) => (Array.isArray(counts) ? counts : Object.entries(counts).map(([stage, reached]) => ({ stage, reached })));
@@ -191,21 +303,121 @@ const firmFields = (f = {}) => [
   { name: 'description', label: 'Notes', type: 'textarea', value: f.description }, ...sourceFields(f),
 ];
 
+const FILTERS = [
+  ['all', 'All', () => true], ['good', 'Good fit', (c) => ['strong', 'moderate'].includes(c.target?.analysis?.verdict)],
+  ['mail', 'Can be emailed', (c) => canWrite(c)], ['open', 'Not written to', (c) => c.target && !c.campaign],
+  ['unread', 'Not read yet', (c) => !c.target?.analysis], ['outside', 'Not in this round', (c) => !c.target],
+];
+// Somebody in a campaign that is not over gets no second one.
+const canWrite = (c) => Boolean(c.target && !c.target.is_terminal && (!c.campaign || ['finished', 'cancelled'].includes(c.campaign.state)) && (c.best_address || c.addresses.length || c.people));
+// What the person was looking at, kept while the page is drawn again.
+const view = { round: null, filter: 'all', text: '', ticked: new Set() };
+
 async function renderFirms(host, nav) {
-  const { items, total } = await api.get(`${F}/investors`, { limit: 500 });
-  show(host, html`${nav}${panel(`Investors (${total})`, table([
-    ['Name', (f) => link('investors', f.id, f.name)], ['Type', (f) => words(f.investor_type)], ['Based in', (f) => f.headquarters],
-    ['Confidence', (f) => pill(f.confidence)], ['', sourceLink],
-  ], items, 'No investors yet.'), can('fundraising.write') ? html`<div class="inline-actions">${button('import', 'Import CSV')}
-    ${button('add', 'Add investor', {}, 'primary')}</div>` : '')}
-    <p class="hint">An import needs a "firm" column. It can also have person, title, email, website, type, headquarters,
+  const { items: rounds } = await api.get(`${F}/rounds`);
+  const open = rounds.filter((r) => r.status !== 'closed');
+  const round = rounds.find((r) => r.id === view.round) ?? open[0] ?? rounds[0];
+  const [{ items, kinds }, auto] = await Promise.all([
+    api.get(`${F}/investor-cards`, round ? { round_id: round.id } : {}), round ? api.get(`${F}/rounds/${round.id}/autopilot`) : null]);
+  const writer = can('fundraising.write');
+  const busy = auto?.work?.is_working;
+  const ready = writer && auto?.ai.ready && !busy && round.status !== 'closed';
+  const [filter] = [FILTERS.find(([k]) => k === view.filter) ?? FILTERS[0]];
+  const wanted = view.text.toLowerCase();
+  const shown = items.filter(filter[2]).filter((c) => !wanted || JSON.stringify([c.name, c.kind, c.facts]).toLowerCase().includes(wanted));
+  view.ticked = new Set([...view.ticked].filter((t) => items.some((c) => c.target?.id === t && canWrite(c))));
+  const draw = () => renderFirms(host, nav);
+  show(host, html`${nav}
+    ${auto ? html`${aiMissing(auto.ai)}${progress(auto.work, 'AI is researching investors', writer)}` : ''}
+    ${panel(html`Investors${round ? html` for ${round.name}` : ''}`, html`
+      ${round ? '' : html`<p>Add a fundraising round first. AI compares every investor with it. <a href="#/fundraising">Add a round</a></p>`}
+      ${rounds.length > 1 ? html`<div class="chips">${rounds.map((r) => button('round', r.name, { id: r.id }, r.id === round.id ? 'chip on' : 'chip'))}</div>` : ''}
+      <div class="chips">${FILTERS.map(([k, label, test]) => button('filter', `${label} (${items.filter(test).length})`, { k }, k === filter[0] ? 'chip on' : 'chip'))}</div>
+      <form class="find" role="search"><input name="text" type="search" aria-label="Search investors" placeholder="Name, sector or company they backed" value="${view.text}"></form>
+      ${ready ? html`<div class="inline-actions pickbar"><span data-count></span>${button('write', 'Write to the ticked', {}, 'primary')}
+        ${button('best', 'Tick the good ones')}${button('readTicked', 'Read the ticked again')}</div>` : ''}`,
+    writer ? html`<div class="inline-actions">${ready ? button('findAi', 'Find with AI', {}, items.length ? 'small' : 'primary') : ''}
+      ${button('import', 'Import CSV')}${button('add', 'Add investor')}</div>` : '')}
+    ${shown.length ? html`<div class="cards">${shown.map((c) => investorCard(c, kinds, round, writer))}</div>`
+    : html`<p class="empty">${items.length ? 'None fits this filter.' : 'No investors yet. Let AI find them, import a list, or add one you know.'}</p>`}
+    <p class="hint">AI finds what a web search shows, not every investor there is. Facts come from each firm's own website and carry their source. The score is
+      arithmetic from those facts; "AI says" is an opinion. An import needs a "firm" column. It can also have person, title, email, website, type, headquarters,
       sectors, stages, geographies, cheque_min, cheque_max, thesis, portfolio, linkedin, source_url and evidence.</p>`, {
-    import: () => importInvestors({}),
+    round: ({ id }) => { view.round = id; view.ticked.clear(); return draw(); },
+    filter: ({ k }) => { view.filter = k; return draw(); },
+    findAi: round && auto ? findInvestors(round.id, auto) : undefined,
+    stop: busy ? stopWork(auto.work) : undefined,
+    best: () => {
+      const good = items.filter((c) => canWrite(c) && FILTERS[1][2](c));
+      if (!good.length) throw new Error('No good fit with an address that has not been written to');
+      good.forEach((c) => view.ticked.add(c.target.id));
+      return draw();
+    },
+    write: () => {
+      if (!view.ticked.size) throw new Error('Tick at least one investor');
+      writeTo(round.id, [...view.ticked]);
+    },
+    readTicked: () => {
+      if (!view.ticked.size) throw new Error('Tick at least one investor');
+      return change('post', `/rounds/${round.id}/read`, { target_ids: [...view.ticked].slice(0, 25) });
+    },
+    addTo: ({ id }) => change('post', `/rounds/${round.id}/targets`, { firm_id: id }),
+    import: () => importInvestors(round && round.status !== 'closed' ? { round_id: round.id } : {}),
     add: () => ask('Add investor', [...firmFields(), { name: 'allow_similar', label: 'Add even if a similar name exists', type: 'checkbox' }], async (v) => {
       const made = await api.post(`${F}/investors`, v);
       window.location.hash = `#/fundraising/investors/${made.id}`;
     }),
   });
+  const count = () => {
+    const box = host.querySelector('[data-count]');
+    if (box) box.textContent = `${view.ticked.size} ticked`;
+  };
+  count();
+  for (const box of host.querySelectorAll('[name=pick]')) {
+    box.addEventListener('change', () => {
+      view.ticked[box.checked ? 'add' : 'delete'](Number(box.value));
+      count();
+    });
+  }
+  host.querySelector('form.find').addEventListener('submit', (event) => {
+    event.preventDefault();
+    view.text = event.target.elements.text.value.trim();
+    draw();
+  });
+  if (busy) followWork(host, auto.work);
+}
+
+/** AI's opinion with the recorded words it rests on. */
+const opinion = (a) => html`${a.why.map((w) => html`<p>${w.text}</p><blockquote>${w.fact}</blockquote>`)}
+  ${a.concerns.length ? html`<h4>Speaks against it</h4><ul>${a.concerns.map((x) => html`<li>${x}</li>`)}</ul>` : ''}
+  ${a.angle ? html`<h4>How to open</h4><p>${a.angle}</p>` : ''}
+  ${a.questions.length ? html`<h4>They will probably ask</h4><ul>${a.questions.map((x) => html`<li>${x}</li>`)}</ul>` : ''}`;
+
+function investorCard(c, kinds, round, writer) {
+  const t = c.target;
+  const a = t?.analysis;
+  // The most telling sentence: for a poor match, what speaks against it.
+  const good = FILTERS[1][2](c);
+  const lead = good ? a?.why[0]?.text ?? a?.concerns[0] : a?.concerns[0] ?? a?.why[0]?.text;
+  const known = (name) => (c.facts[name] ? factText(c.facts[name]) : '');
+  const size = c.cheque ? c.cheque.quote : [known('cheque_min'), known('cheque_max')].filter(Boolean).map((v) => money(v, round?.currency ?? 'INR')).join(' to ');
+  return html`<article class="tile"><div class="panel-head"><h3>
+      ${writer && canWrite(c) ? html`<input type="checkbox" name="pick" value="${String(t.id)}" aria-label="Choose ${c.name}" ${raw(view.ticked.has(t.id) ? 'checked' : '')}>` : ''}
+      ${t ? link('targets', t.id, c.name) : link('investors', c.firm_id, c.name)}</h3>
+      <div>${a ? pill(a.verdict) : pill(c.researched_at ? 'no opinion' : 'not read')}</div></div>
+    <p class="muted">${[kinds[c.kind] ?? words(c.kind), known('geographies')].filter(Boolean).join(' · ')}
+      ${t && t.fit_score !== null ? html` · <b>${String(Math.round(t.fit_score))}</b> of 100` : ''} ${t ? pill(t.stage) : ''}</p>
+    ${facts([['Sectors', known('sectors')], ['Stages', known('stages')], ['Invests', size], ['Related companies', known('related_portfolio')],
+      ['Email', c.best_address ?? (c.addresses.length ? `${c.addresses.length} personal addresses` : c.people ? `${c.people} people recorded` : 'none published')]])}
+    ${c.research_note ? html`<p class="error">${c.research_note}</p>` : ''}
+    ${lead ? html`<p>${lead}</p>` : ''}
+    <details><summary>Why, and where it says so</summary>${a ? opinion(a) : ''}
+      ${Object.entries(c.facts).filter(([, f]) => f.quote).map(([name, f]) => html`<h4>${Object.fromEntries(FACTS)[name] ?? words(name)} ${f.verified ? pill('verified') : ''}</h4>
+        <blockquote>${f.quote} ${sourceLink(f)}</blockquote>`)}
+      ${c.team.length ? html`<h4>Who invests</h4><ul>${c.team.map((p) => html`<li>${p.name}, ${p.title} ${sourceLink({ source_url: p.url })}</li>`)}</ul>` : ''}</details>
+    <div class="inline-actions">${c.campaign ? html`<a class="btn" href="#/campaigns/${String(c.campaign.id)}">In campaign: ${words(c.campaign.state)}</a>` : ''}
+      ${!t && writer && round && round.status !== 'closed' ? button('addTo', 'Add to this round', { id: c.firm_id }) : ''}
+      ${/^https?:\/\//.test(c.website ?? '') ? html`<a class="btn" href="${c.website}" target="_blank" rel="noopener noreferrer">Website</a>` : ''}</div></article>`;
 }
 
 const personFields = (p = {}) => [
@@ -284,6 +496,7 @@ async function renderTarget(host, nav, id) {
     writer ? html`<div class="inline-actions">${button('score', 'Score fit')}${button('plan', 'Edit')}
       ${next && !MONEY_STAGES.includes(next) ? button('move', `Mark ${words(next)}`, { to_stage: next }, 'small primary') : ''}
       ${button('jump', 'Other stage')}${t.stage === 'nurture' ? '' : button('nurture', 'Not now')}${button('passed', 'Passed')}</div>` : '')}
+    ${t.analysis ? panel(html`What AI thinks ${pill(t.analysis.verdict)}`, html`${opinion(t.analysis)}<p class="hint">An opinion from the recorded facts, ${day(t.analysis.at)}. It does not change the score.</p>`) : ''}
     ${panel('What they invest in', factTable(b.facts, writer))}
     ${panel('People', peopleTable(b.people, (p) => writer && html`<div class="inline-actions">
       ${p.work_email ? button('write', 'Write', { id: p.id }) : ''}${p.linkedin_url ? button('linkedin', 'LinkedIn task', { id: p.id }) : ''}${button('reply', 'Log reply', { id: p.id })}</div>`),
@@ -356,9 +569,36 @@ async function renderTarget(host, nav, id) {
 /* -- messages and the data room -------------------------------------------------------------- */
 
 async function renderMessages(host, nav) {
-  const { items } = await api.get(`${F}/messages`, { limit: 200 });
+  const [{ items }, o, { items: rounds }] = await Promise.all([api.get(`${F}/messages`, { limit: 200 }), api.get(`${F}/outreach`), api.get(`${F}/rounds`)]);
   const messages = messageList(items, F, mayApprove('fundraising'), 'No messages. Open an investor in a round and choose Write beside a person.');
-  show(host, html`${nav}${messages.markup}`, messages.actions);
+  const writer = can('fundraising.write');
+  const round = rounds.find((r) => r.status === 'active') ?? rounds.find((r) => r.status !== 'closed');
+  const t = o.totals;
+  const waiting = o.campaigns.filter((c) => ['draft', 'pending_approval'].includes(c.state));
+  const at = t.replied ? 3 : t.reached ? 2 : waiting.length ? 1 : 0;
+  const singles = items.filter((m) => !m.campaign_recipient_id && m.state === 'draft').length;
+  show(host, html`${nav}
+    ${stepBar(['Choose investors', 'Read and approve', 'Sending', 'Answer and meet'], at)}
+    ${panel('What to do now', html`<ul class="todo">
+        ${waiting.map((c) => html`<li><a href="#/campaigns/${String(c.id)}">${c.name}</a>: ${c.state === 'draft' ? (c.people ? 'read the emails and approve them' : 'choose the addresses to write to') : 'waits for approval in the Inbox'}</li>`)}
+        ${singles ? html`<li>${singles} single ${singles === 1 ? 'message waits' : 'messages wait'} below for approval</li>` : ''}
+        ${o.gmail ? '' : html`<li>Connect Gmail, or nothing can be sent. <a href="#/settings">Settings</a></li>`}
+        ${waiting.length || singles ? '' : html`<li>${round ? html`Choose who to write to. AI writes each email from what their website says.` : html`<a href="#/fundraising">Add a round</a> first.`}</li>`}</ul>`,
+    writer && round ? html`<a class="btn primary" href="#/fundraising/investors">Choose investors</a>` : '')}
+    <div class="grid cols-3">${[
+      ['Investors in campaigns', t.people, `${o.campaigns.length} campaigns`], ['Written to', t.reached, 'at least one email went out'],
+      ['Answered', t.replied, `${t.interested} interested`], ['Met', t.met, 'reached a meeting'],
+    ].map(([label, value, sub]) => html`<div class="metric"><div class="label">${label}</div><div class="value">${String(value)}</div><div class="sub">${sub}</div></div>`)}</div>
+    <div class="spaced"></div>
+    ${panel('Replies', o.replies.length ? html`<ul class="plain">${o.replies.map((x) => html`<li><span class="muted">${dateTime(x.occurred_at)}</span>
+        ${x.target_id ? link('targets', x.target_id, x.firm ?? x.person) : x.firm ?? x.person} ${pill(x.reply_class)}<div class="pre">${x.summary}</div></li>`)}</ul>`
+      : html`<p class="empty">No answers yet. Replies in Gmail are read by themselves and appear here.</p>`)}
+    ${panel('Coming meetings', table([['When', (m) => `${dateTime(m.starts_at)} UTC`], ['Meeting', (m) => html`<a href="#/meetings/${String(m.id)}">${m.title}</a>`], ['With', (m) => m.firm]], o.meetings, 'None planned.'))}
+    ${panel('Campaigns to investors', table([
+      ['Campaign', (c) => html`<a href="#/campaigns/${String(c.id)}">${c.name}</a>`], ['State', (c) => pill(c.state)], ['People', (c) => String(c.people), 'num'],
+      ['Written to', (c) => String(c.results.reached), 'num'], ['Replied', (c) => String(c.results.replied), 'num'], ['Interested', (c) => String(c.results.interested), 'num'],
+    ], o.campaigns, 'None yet.'), html`<a class="btn" href="#/campaigns/sending_mode">How sending works</a>`)}
+    <h2>Single messages</h2>${messages.markup}`, messages.actions);
 }
 
 async function renderDataRoom(host, nav) {

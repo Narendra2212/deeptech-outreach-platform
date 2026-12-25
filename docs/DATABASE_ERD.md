@@ -123,9 +123,9 @@ erDiagram
 
 | Table | Columns |
 |---|---|
-| grant_applications | `id`, `opportunity_id`, `programme`, `funder`, `source_url`, `last_verified_on`, `closes_on`, `state`, `owner_id`, `currency`, `amount_requested`, `amount_awarded`, `draft`, `submitted_on`, `reference`, `acknowledgement`, `agreement`, `project`, `outcome_note`, `version`, `created_at`, `updated_at` |
+| grant_applications | `id`, `opportunity_id`, `programme`, `funder`, `source_url`, `last_verified_on`, `closes_on`, `state`, `owner_id`, `currency`, `amount_requested`, `amount_awarded`, `draft`, `sections`, `review`, `submitted_on`, `reference`, `acknowledgement`, `agreement`, `project`, `outcome_note`, `version`, `created_at`, `updated_at` |
 | grant_budget_lines | `id`, `application_id`, `category`, `amount` |
-| grant_details | `opportunity_id`, `funder`, `jurisdiction`, `funding_kind`, `status`, `amount_min`, `amount_max`, `matching`, `eligible_expenses`, `excluded_expenses`, `apply_url`, `guidelines_url`, `required_documents`, `contact`, `last_verified_on`, `verified_by`, `evidence`, `created_at`, `updated_at` |
+| grant_details | `opportunity_id`, `funder`, `jurisdiction`, `funding_kind`, `status`, `amount_min`, `amount_max`, `matching`, `eligible_expenses`, `excluded_expenses`, `apply_url`, `guidelines_url`, `required_documents`, `contact`, `asks`, `fit`, `doubts`, `last_verified_on`, `verified_by`, `evidence`, `created_at`, `updated_at` |
 | grant_expenses | `id`, `application_id`, `budget_line_id`, `amount`, `spent_on`, `document`, `recorded_by` |
 | grant_milestones | `id`, `application_id`, `title`, `due_on`, `amount`, `completion_evidence`, `completed_on`, `received_amount`, `received_on`, `bank_reference` |
 | grant_requirements | `id`, `application_id`, `text`, `is_mandatory`, `evidence`, `met_by`, `met_at` |
@@ -203,13 +203,13 @@ erDiagram
 | data_room_links | `id`, `target_id`, `recipient`, `valid_days`, `requested_by`, `token_sha256`, `issued_at`, `expires_at`, `revoked_at`, `created_at`, `updated_at` |
 | data_room_views | `id`, `link_id`, `file_id`, `viewed_at` |
 | diligence_requests | `id`, `target_id`, `item`, `description`, `category`, `requested_at`, `due_at`, `provided_at`, `artifact_uri`, `status`, `created_at`, `updated_at` |
-| fundraising_rounds | `id`, `name`, `stage`, `status`, `target_amount`, `minimum_check`, `maximum_check`, `currency`, `thesis`, `sectors`, `country`, `instrument`, `valuation_assumption`, `valuation_basis`, `use_of_funds`, `terms`, `opened_on`, `closed_on`, `created_at`, `updated_at` |
+| fundraising_rounds | `id`, `name`, `stage`, `status`, `target_amount`, `minimum_check`, `maximum_check`, `currency`, `thesis`, `sectors`, `country`, `instrument`, `valuation_assumption`, `valuation_basis`, `use_of_funds`, `terms`, `pitch`, `opened_on`, `closed_on`, `created_at`, `updated_at` |
 | fundraising_tasks | `id`, `round_id`, `target_id`, `title`, `description`, `assignee`, `due_at`, `status`, `created_at`, `updated_at` |
 | investor_activities | `id`, `occurred_at`, `kind`, `firm_id`, `person_id`, `target_id`, `summary`, `actor`, `reply_class`, `external_id` |
-| investor_firms | `id`, `name`, `normalized_name`, `website`, `investor_type`, `headquarters`, `description`, `source_url`, `evidence`, `last_verified_on`, `confidence`, `researched_at`, `research_note`, `investor_id`, `created_at`, `updated_at` |
+| investor_firms | `id`, `name`, `normalized_name`, `website`, `investor_type`, `headquarters`, `description`, `source_url`, `evidence`, `last_verified_on`, `confidence`, `researched_at`, `research_note`, `published`, `investor_id`, `created_at`, `updated_at` |
 | investor_meetings | `id`, `round_id`, `target_id`, `external_calendar_id`, `title`, `starts_at`, `ends_at`, `location`, `attendees`, `account_id`, `lead_id`, `opportunity_id`, `agenda`, `notes`, `action_items`, `deck_file_id`, `calendar_link`, `invited`, `status`, `outcome_note`, `created_at`, `updated_at` |
 | investor_people | `id`, `firm_id`, `full_name`, `normalized_name`, `title`, `city`, `bio`, `work_email`, `linkedin_url`, `is_investor`, `source_url`, `evidence`, `last_verified_on`, `lawful_basis`, `lawful_basis_note`, `email_invalid_at`, `created_at`, `updated_at` |
-| investor_targets | `id`, `round_id`, `firm_id`, `person_id`, `stage`, `priority`, `fit_score`, `fit_rationale`, `owner_note`, `owner_id`, `amount_requested`, `next_action_at`, `created_at`, `updated_at` |
+| investor_targets | `id`, `round_id`, `firm_id`, `person_id`, `stage`, `priority`, `fit_score`, `fit_rationale`, `analysis`, `owner_note`, `owner_id`, `amount_requested`, `next_action_at`, `created_at`, `updated_at` |
 | pipeline_events | `id`, `target_id`, `from_stage`, `to_stage`, `reason`, `actor`, `occurred_at` |
 | warm_introductions | `id`, `target_id`, `connector_name`, `connector_email`, `relationship_note`, `strength`, `requested_at`, `introduced_at`, `declined_at`, `created_at`, `updated_at` |
 
@@ -246,6 +246,9 @@ erDiagram
   opportunities |o--o{ contacts : opportunity_id
   startups |o--o{ contacts : startup_id
   financial_periods ||--o{ financial_evidence : period_id
+  fundraising_rounds |o--o{ funding_plans : round_id
+  funding_plans |o--o{ funding_work : plan_id
+  users |o--o{ funding_work : user_id
   outreach_messages ||--o{ outreach_approvals : message_id
   campaign_recipients |o--o{ outreach_messages : campaign_recipient_id
   investor_people |o--o{ outreach_messages : recipient_person_id
@@ -295,6 +298,8 @@ erDiagram
 | financial_audit_entries | `id`, `created_at`, `entity_type`, `entity_id`, `action`, `actor`, `changes`, `reason` |
 | financial_evidence | `id`, `period_id`, `field_name`, `source_type`, `document_uri`, `document_sha256`, `page_number`, `extraction_metadata`, `asserted_value`, `note`, `created_at`, `updated_at` |
 | financial_periods | `id`, `month`, `basis`, `review_status`, `currency`, `saas`, `ads`, `fde`, `other_rev`, `payroll`, `infra`, `other`, `inflow`, `headcount`, `traffic`, `pages`, `platforms`, `paying`, `invoices`, `users`, `notes`, `approved_by`, `approved_at`, `created_at`, `updated_at` |
+| funding_plans | `id`, `kind`, `subject`, `round_id`, `brief`, `every_days`, `is_on`, `switched_on_by`, `last_run_at`, `created_at`, `updated_at` |
+| funding_work | `id`, `kind`, `subject`, `brief`, `state`, `step`, `done`, `total`, `notes`, `results`, `started_by`, `user_id`, `plan_id`, `seen_at`, `created_at`, `updated_at` |
 | investors | `id`, `name`, `slug`, `investor_type`, `sectors`, `investment_thesis`, `country`, `city`, `website`, `ticket_size_min`, `ticket_size_max`, `ticket_currency`, `investment_stages`, `aum`, `email`, `linkedin_url`, `twitter_url`, `portfolio`, `notes`, `raw_data`, `is_active`, `is_verified`, `relevance_score`, `priority`, `created_at`, `updated_at` |
 | opportunities | `id`, `name`, `slug`, `opportunity_type`, `sectors`, `country`, `city`, `location`, `website`, `application_url`, `description`, `eligibility`, `requirements`, `funding_amount`, `funding_min`, `funding_max`, `funding_currency`, `equity_percentage`, `investment_stage`, `trl_level`, `program_duration`, `application_opens`, `application_closes`, `is_rolling`, `email`, `phone`, `linkedin_url`, `twitter_url`, `contact_form_url`, `public_email`, `portfolio`, `notes`, `raw_data`, `opportunity_score`, `priority`, `is_active`, `is_verified`, `last_scraped_at`, `created_at`, `updated_at` |
 | outreach_approvals | `id`, `message_id`, `content_sha256`, `approved_by`, `approved_at`, `expires_at`, `status`, `revoked_at` |

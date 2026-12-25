@@ -208,6 +208,19 @@ call the published packages and are tested with stand-ins
 development container, so **neither has processed a real document or page here**.
 Without them, text files and plain web pages still work.
 
+### 8. grant-writer-agent — weighing and reviewing applications
+
+| Field | Value |
+|---|---|
+| Upstream | `darylalim/grant-writer-agent` @ `b31f87d0` |
+| Licence | MIT, Copyright (c) 2026 Daryl Lim. Kept in `licenses/third_party/` |
+| Destination | `src/funding/grants.py`, `src/funding/writing.py` |
+| Method | Method and section guidance adapted. The platform's own model access, records, approvals and storage are used |
+| Tests | `test_funding_ai` |
+
+**Changed:** quotations are compared with the page word for word, figures that nobody
+recorded are refused, and nothing is submitted.
+
 ## How the skills are used
 
 The 70 skills give instructions. `src/agents/registry.py` pairs them with 30
