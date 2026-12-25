@@ -1,10 +1,11 @@
 """Shared steps and a stand-in mailbox. Nothing here reaches a real service."""
 
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 from sqlalchemy import select
 
+from src.compliance.service import today
 from src.config.constants import DispatchStatus
 from src.database.models import SendLedger
 from src.database.types import utcnow
@@ -17,7 +18,7 @@ from src.sales.outreach import sync_sent as sync_customers
 from src.utils.site import parse_page
 
 SOURCE = {"source_url": "https://example.com/contact"}
-TODAY = str(date.today())
+TODAY = str(today())
 #: A Wednesday, 11:30 in India.
 WORKDAY = datetime(2027, 1, 6, 6, 0, tzinfo=UTC)
 

@@ -1,9 +1,10 @@
 """Rules: answered once, given only to those who may know, and only with tasks."""
 
-from datetime import date, timedelta
+from datetime import timedelta
 
 import pytest
 
+from src.compliance.service import today
 from src.core.models import WorkItem
 from src.workflows import service
 from src.workflows.catalogue import MODULES, RECIPES, TRIGGERS
@@ -64,7 +65,7 @@ async def test_a_rule_answers_each_bill_once(company, maker):
     assert (await run(maker))["tasks"] == 1
     assert (await run(maker))["answered"] == 0
     (task,) = await work(finance)
-    assert "B-1" in task["title"] and task["due_at"].startswith(str(date.today() + timedelta(2)))
+    assert "B-1" in task["title"] and task["due_at"].startswith(str(today() + timedelta(2)))
     (done,) = (await ok(founder.get(f"{W}/runs")))["items"]
     assert done["result"] == "1 tasks, 0 people told" and done["link"].startswith("#/spending")
 
@@ -121,7 +122,7 @@ async def test_a_task_goes_only_to_someone_who_may_see_the_record(company, maker
 
 async def test_dates_that_come_up(company, maker):
     finance, founder = await company("finance"), await company("founder")
-    soon, later = date.today() + timedelta(days=3), date.today() + timedelta(days=30)
+    soon, later = today() + timedelta(days=3), today() + timedelta(days=30)
     due = {"name": "Before a bill is due", "trigger": "bill.due", "days": -5,
            "steps": [{"title": "Check the money is there"}]}  # fmt: skip
     await bill(finance, number="B-1", due_on=str(soon))

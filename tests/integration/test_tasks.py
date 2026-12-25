@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta
 import pytest
 from sqlalchemy import update
 
+from src.compliance.service import today
 from src.core.models import WorkItem
 from src.tasks.assign import escalate, share_out
 from src.tasks.models import RepeatingTask
@@ -20,7 +21,7 @@ T = "/api/tasks"
 
 
 def day(n):
-    return str(date.today() + timedelta(days=n))
+    return str(today() + timedelta(days=n))
 
 
 async def task(client, title="Order parts", **values):
@@ -213,7 +214,7 @@ async def test_repeats_make_each_task_once_and_skip_missed_days(company, maker):
         assert (await run_repeats(s))["made"] == 1
         assert (await run_repeats(s))["made"] == 0
         await s.execute(update(RepeatingTask).values(
-            first_on=date.today() - timedelta(days=9), next_on=date.today() - timedelta(days=9)))  # fmt: skip
+            first_on=today() - timedelta(days=9), next_on=today() - timedelta(days=9)))  # fmt: skip
         await s.commit()
         await run_repeats(s)
         await s.commit()
