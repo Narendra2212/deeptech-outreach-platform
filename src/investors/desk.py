@@ -14,6 +14,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.compliance.service import today
 from src.config.constants import (
     TARGET_STAGE_ORDER,
     TERMINAL_TARGET_STAGES,
@@ -208,7 +209,7 @@ def _clean(field: str, value: Any) -> Any:
             day = date.fromisoformat(str(value).strip())
         except ValueError as exc:
             raise InvestorError("Give the date as year-month-day") from exc
-        if day > date.today():
+        if day > today():
             raise InvestorError("That date has not happened yet")
         return day.isoformat()
     if not str(value).strip():

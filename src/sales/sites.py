@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import date
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.compliance.service import today
 from src.core.audit import apply_changes, record
 from src.core.identity import Principal
 from src.sales.enums import ActivityKind, Feasibility, SiteOutcome
@@ -61,7 +61,7 @@ class Sites:
         missing = [words for key, words in NEEDED.items() if getattr(item, key) in (None, "")]
         if missing:
             raise SalesError(f"Record first: {', '.join(missing)}")
-        if item.assessed_on > date.today():
+        if item.assessed_on > today():
             raise SalesError("The visit has not happened yet")
         item.outcome, item.outcome_note, item.concluded_by = outcome, note, self.by.name
         opportunity = await self.session.get(SalesOpportunity, item.opportunity_id or 0)
