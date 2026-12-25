@@ -10,6 +10,8 @@ from tests.integration.conftest import DATABASE_URL, DB_AVAILABLE
 os.environ.setdefault("CONTENT_STUDIO_DB_URL", DATABASE_URL)
 # Files the tests make never land in the project.
 os.environ.setdefault("MEDIA_ROOT", tempfile.mkdtemp(prefix="studio-media-"))
+# No speech model is fetched, so a run gives the same result with and without the internet.
+os.environ["HF_HUB_OFFLINE"] = "1"
 
 if not DB_AVAILABLE:
     collect_ignore_glob = ["test_*.py"]

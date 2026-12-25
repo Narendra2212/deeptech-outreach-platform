@@ -149,6 +149,11 @@ def hours_apart(dt_a: datetime | None, dt_b: datetime | None) -> float | None:
     return abs((a - b).total_seconds()) / 3600.0
 
 
+def says_it_is_a_copy(item: dict[str, Any]) -> bool:
+    meta = item.get("metadata") or {}
+    return isinstance(meta, dict) and bool(meta.get("syndicated_from"))
+
+
 def is_syndicated_copy(
     item: dict[str, Any],
     existing_item: dict[str, Any],
@@ -162,9 +167,11 @@ def is_syndicated_copy(
     if pub_a and pub_b and pub_a == pub_b:
         return True
 
-    meta = item.get("metadata") or {}
-    if isinstance(meta, dict) and meta.get("syndicated_from"):
+    if says_it_is_a_copy(item):
         return True
+    # A repost can reach us before the original. The original is not a copy of it.
+    if says_it_is_a_copy(existing_item):
+        return False
 
     # Near-identical headline AND near-identical excerpt strongly indicates wire syndication.
     if title_sim >= 0.90 and desc_sim >= 0.72:
@@ -205,6 +212,7 @@ def match_item_to_story(
         return MatchResult(False, 0.0, "outside_time_window", "independent")
 
     # 2. Deterministic checks against linked items.
+    same_as_a_repost = False
     for existing in story_items:
         if item_url and item_url == (existing.get("canonical_url") or "").strip():
             return MatchResult(True, 1.0, "canonical_url", "syndicated")
@@ -213,8 +221,12 @@ def match_item_to_story(
         ).strip()
         if item_norm and ex_norm and item_norm == ex_norm:
             ex_pub = (existing.get("publisher") or "").strip().lower()
-            rel = "syndicated" if (ex_pub and item_pub and ex_pub == item_pub) else "syndicated"
-            return MatchResult(True, 1.0, "exact_normalized_title", rel)
+            if ex_pub != item_pub and says_it_is_a_copy(existing) and not says_it_is_a_copy(item):
+                same_as_a_repost = True  # unless the original is here too
+                continue
+            return MatchResult(True, 1.0, "exact_normalized_title", "syndicated")
+    if same_as_a_repost:
+        return MatchResult(True, 1.0, "exact_normalized_title", "independent")
 
     # 3. Title & description similarity against story primary title and linked items.
     best_t_sim = title_similarity(item.get("title") or "", story.get("primary_title") or "")
