@@ -43,6 +43,7 @@ env/
 Thumbs.db
 
 # Data
+data/content_studio/
 data/raw/*
 data/processed/*
 data/output/*.csv

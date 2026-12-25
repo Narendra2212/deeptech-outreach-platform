@@ -91,6 +91,10 @@ jobs:
           # Pillow ImageMath crash, no fixed release yet. Nothing here uses ImageMath.
           pip-audit --skip-editable --ignore-vuln CVE-2026-137940
 
+      # The content studio's video tests cut and join real clips.
+      - name: Install ffmpeg
+        run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+
       - name: Run tests
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/deeptech_outreach_test

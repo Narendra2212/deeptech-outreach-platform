@@ -14,27 +14,40 @@ COPY pyproject.toml requirements.txt ./
 RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu \
     && pip install --no-cache-dir -r requirements.txt
 
+# The content studio draws its video scenes and carousel slides as web pages with
+# HyperFrames (Apache-2.0) and GSAP (GreenSock's own no-charge licence), both
+# fetched as published packages. Pinned: a scene must not change its look.
+FROM node:22-bookworm-slim as motion
+WORKDIR /opt/hyperframes
+RUN npm init -y >/dev/null \
+    && npm install --no-audit --no-fund hyperframes@0.10.28 gsap@3.13.0
+
 # Production stage
 FROM python:3.11-slim
 
 WORKDIR /app
 
 # Install runtime dependencies
-# NOTE: Playwright is declared as a Python dependency but is not actually
-# used anywhere in src/ today. We deliberately do NOT install its Chromium
-# browser here (playwright install chromium) to keep the image small and
-# memory usage low on a cost-constrained single EC2 host. If a spider
-# starts driving a real browser, add:
-#   RUN playwright install --with-deps chromium
+# ffmpeg (with ffprobe) and the fonts are for the content studio's videos.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq5 \
     curl \
+    ffmpeg \
     fonts-dejavu-core \
+    fonts-inter \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy Python packages from builder
 COPY --from=builder /usr/local/lib/python3.11/site-packages /usr/local/lib/python3.11/site-packages
 COPY --from=builder /usr/local/bin /usr/local/bin
+
+# The renderer: Node, HyperFrames and a headless Chrome that opens only pages
+# the studio wrote itself and our own website.
+COPY --from=motion /usr/local/bin/node /usr/local/bin/node
+COPY --from=motion /opt/hyperframes /opt/hyperframes
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright HYPERFRAMES_HOME=/opt/hyperframes
+RUN playwright install --with-deps --only-shell chromium \
+    && rm -rf /var/lib/apt/lists/*
 
 # Copy application code (config lives under src/config, not a top-level config/)
 # src/ carries the operator interface too (src/dashboard/frontend), which the

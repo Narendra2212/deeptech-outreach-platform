@@ -14,6 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.ai_engine.ranker import OpportunityRanker, StartupProfile
 from src.config.secrets import apply_stored_credentials
 from src.config.settings import get_settings
+from src.content_studio import app as content_studio
+from src.content_studio.gateway import Gateway
 from src.core.middleware import install as install_guard
 from src.crm.manager import CRMManager
 from src.dashboard.backend.routers import (
@@ -77,7 +79,10 @@ async def lifespan(app: FastAPI):
         except Exception as exc:  # noqa: BLE001 - startup must not be blocked
             logger.warning("Could not load stored credentials", error=str(exc))
 
+    await run_in_threadpool(content_studio.start)
+
     yield
+    content_studio.stop()
     await engine.dispose()
     logger.info("Application shutdown")
 
@@ -132,6 +137,8 @@ app.include_router(sales_router.public_router)
 # Everything except the interface's own files and /health needs a signed-in
 # caller with the right permission; see src/core/middleware.py.
 install_guard(app, settings, AsyncSessionLocal)
+# Outermost: the content studio's pages have their own guard (src/content_studio/gateway.py).
+app.add_middleware(Gateway, studio=content_studio.app, platform=app, settings=settings)
 
 
 @app.get("/", include_in_schema=False)

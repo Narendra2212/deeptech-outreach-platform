@@ -69,7 +69,11 @@ const unwritten = (run) => run.outputs.filter((o) => ['pending', 'failed'].inclu
 
 async function renderBriefs(host) {
   const [{ items, total }, options] = await Promise.all([api.get(`${M}/briefs`), api.get(`${M}/options`)]);
-  show(host, html`${nav('briefs')}${panel(`Briefs (${total})`, table([
+  show(host, html`${nav('briefs')}
+    <div class="banner"><strong>Content studio</strong>
+      <div>News, posts, carousels, videos and articles made by AI, reviewed in one inbox and published to your accounts.</div>
+      <p><a class="btn primary" href="#/studio">Open the content studio</a></p></div>
+    ${panel(`Briefs (${total})`, table([
     ['Topic', (r) => html`<a href="#/marketing/briefs/${String(r.id)}">${r.topic}</a><div class="muted">${words(r.angle)}${r.plan_id ? ', from a plan' : ''}</div>`],
     ['Pieces', (r) => html`${r.outputs.map((o) => html`<div><a href="#/marketing/outputs/${String(o.id)}">${o.label} ${words(o.format)}</a> ${pill(o.state)}</div>`)}`],
     ['Added', (r) => html`${date(r.created_at)}<div class="muted">${r.created_by}</div>`],
