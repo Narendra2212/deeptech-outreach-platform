@@ -155,3 +155,35 @@ class TestRedactingFilter:
         assert safe.RedactingFilter().filter(r) is True
         r2 = _record("too many %s %s", ("only-one",))
         assert safe.RedactingFilter().filter(r2) is True
+
+
+def visit(path: str) -> logging.LogRecord:
+    """The record uvicorn makes for one request."""
+    return logging.LogRecord(
+        "uvicorn.access",
+        logging.INFO,
+        __file__,
+        1,
+        '%s - "%s %s HTTP/%s" %d',
+        ("10.0.0.1:5000", "GET", path, "1.1", 200),
+        None,
+    )
+
+
+class TestVisitLines:
+    """uvicorn's own formatter unpacks the five arguments, so they must survive."""
+
+    def line(self, record):
+        from uvicorn.logging import AccessFormatter
+
+        safe.RedactingFilter().filter(record)
+        return AccessFormatter("%(client_addr)s %(request_line)s %(status_code)s").format(record)
+
+    def test_a_visit_is_still_written(self):
+        assert "GET /admin/pipeline HTTP/1.1" in self.line(visit("/admin/pipeline"))
+
+    def test_a_secret_in_the_address_is_still_removed(self, monkeypatch):
+        monkeypatch.setattr(safe, "_secret_values", lambda: ["s3cr3t-value"])
+        line = self.line(visit("/callback?code=s3cr3t-value"))
+        assert "s3cr3t-value" not in line
+        assert "/callback" in line

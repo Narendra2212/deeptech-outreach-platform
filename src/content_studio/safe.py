@@ -349,6 +349,10 @@ class RedactingFilter(logging.Filter):
 
     def filter(self, record: logging.LogRecord) -> bool:
         try:
+            if record.name == "uvicorn.access" and isinstance(record.args, tuple):
+                # uvicorn's formatter unpacks these arguments itself: scrub each, keep all.
+                record.args = tuple(scrub(a) if isinstance(a, str) else a for a in record.args)
+                return True
             try:
                 rendered = record.getMessage()
             except Exception:
