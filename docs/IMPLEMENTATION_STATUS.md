@@ -1,6 +1,6 @@
 # Implementation status
 
-Updated 2026-12-24. Earlier work is described in
+Updated 2026-12-25. Earlier work is described in
 [history/STATUS_2026-12-20.md](history/STATUS_2026-12-20.md).
 
 **Release 1 is fundraising, investor outreach, B2B sales and the shared CRM.** It is
@@ -102,16 +102,18 @@ to 5 were not in the text received, so nothing here was checked against them.
 | 22–24 | Accounts, roles, sessions, audit, startup migrations | New | `src/core` | `test_platform_core` | No single sign-on |
 | 22 | Invitations, sign-up with confirmed email and an administrator's yes, password reset, second step, own sessions, sign-in rules and notes | New | `src/core/accounts.py`, My account, Admin | `test_accounts`, UI walkthrough | Mail needs Gmail and `PUBLIC_BASE_URL`; without them an administrator hands over links. **No real mail was sent.** No passkeys |
 | 22 | Teams, access by person or team with end date, requests, matrix, hand-over, reminders | New | `src/core/access.py`, Teams, Admin | `test_access`, UI walkthrough | No custom roles; reviews remind and never remove |
+| 14 | Content studio: news, posts, carousels, videos, articles, review, schedules, posting to social accounts | New, **stand-ins only** | `src/content_studio`, `/admin/*` | `tests/content_studio`, `test_content_studio` | Needs an xAI key and the company's own app at each platform |
 | 24 | Customer and vendor portals | Not started | | | No portal role exists, so nobody outside has access |
 | 27 | Reports from the ledger | External | Operations | `test_erpnext_live` | |
 | 28 | Account import: preview, duplicates, undo | New | `/api/sales/imports` | `test_sales` | Accounts only. Financial CSV import exists on the command line |
 
-## Verification on 2026-12-24
+## Verification on 2026-12-25
 
 | Check | Result |
 |---|---|
 | Unit tests | 817 passed |
-| Integration tests, PostgreSQL, acceptance A to E included | 367 passed |
+| Integration tests, PostgreSQL, acceptance A to E included | 388 passed |
+| Content studio tests | 2245 run, all passed; two that draw real video were run with HyperFrames installed, one needs a paid service |
 | ERPNext 16.64.0, running instance | 8 passed; not repeated since Marketing and later modules were added |
 | Interface walkthrough in Chromium | passed |
 | Migrations: empty, adopted, concurrent, reversed | passed |
@@ -129,8 +131,10 @@ of this version, load, and use by actual staff.
   only to the integration user.
 - ERPNext report figures are floating point in transit. The ledger is
   ERPNext's; the platform displays its reports and calculates nothing from them.
-- The shared API key still works until `ALLOW_SHARED_API_KEY=false`. It cannot
-  approve anything that goes through the approval service.
+- The content studio has not been used with a real language model, voice, news feed or social
+  account. Tests use stand-ins. Its default news feeds and the Hindi voice are unconfirmed.
+- Drawing a video needs about 650 MB of memory and most of the worker for some minutes. This
+  has not been measured on the server.
 
 ## Next for release 1
 
@@ -138,8 +142,8 @@ of this version, load, and use by actual staff.
    to it, and see the sequence stop. **Next task**, and it needs the owner.
 2. Load the company facts and attach their evidence.
 3. Add a search provider key and run one search on each side.
-4. Switch on backups and HTTPS. Prepared and rehearsed, not applied: [HTTPS_AND_BACKUPS.md](HTTPS_AND_BACKUPS.md).
-   HTTPS needs a domain name.
+4. Set up the content studio: xAI key, public address, platform accounts, news feeds
+   ([ADMIN_GUIDE.md](ADMIN_GUIDE.md#content-studio)).
 
 ## Backlog for later releases, in order
 
@@ -169,6 +173,8 @@ of this version, load, and use by actual staff.
   blank until recorded.
 - **Opening cash**: the cash held before the first recorded month. The weekly report
   leaves runway out until `OPENING_CASH` is set.
-- **A second approver account.** Nobody can approve their own request.
+- **Approval with one founder.** Nobody approves their own request unless a rule in
+  Admin › Approvals allows it.
 - **Release.** Release 1 is on the server since 2026-12-23. Merging to `main` deploys.
-  It has no accounts yet, no HTTPS and no scheduled backups.
+  HTTPS, nightly backups and the founder's account are in place since 2026-12-24, and the
+  shared key is off.

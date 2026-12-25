@@ -19,6 +19,24 @@ Found and fixed while writing them: the overview counted money received as a har
 commitment and spoken interest as a soft circle, and an unwanted draft blocked every
 later message to that person.
 
+## Content studio
+
+Run on 2026-12-24 through the real screens and the background worker, with a stand-in for the
+language model and the voice (a plain tone). No social account was connected; nothing was posted.
+
+| Workflow | Result |
+|---|---|
+| Sign in, open the studio, visit every page a founder sees (35) | Pass, no errors |
+| Text for LinkedIn, X and Telegram, to Review | Pass |
+| Carousel: words, five drawn slides with a scannable code, to Review | Pass |
+| Video: pasted script, voice, drawn scenes, captions, notice, end card, to Review | Pass: 57 seconds, 1080 × 1920 |
+| Worker stopped in the middle of drawing a video | Pass: the job went back on the list and finished |
+| Posting, retry without posting twice, refusals, schedules | Pass in tests with stand-in platforms |
+
+Found and fixed while looking at the results: slides carried the placeholder "@yourhandle",
+the web address was shown as it is spoken, and a company name broken over two captions failed
+the check on a good video.
+
 ## Whole platform
 
 | Acceptance test (§30) | Result | Evidence |

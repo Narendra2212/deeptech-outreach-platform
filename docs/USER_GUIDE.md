@@ -144,6 +144,30 @@ drafts. A plan never approves or publishes. Add enquiries as leads in Sales.
 
 Without a language model the drafts are simple and built only from your brief.
 
+## Content studio
+
+Open it from the menu. It makes posts, carousels, videos and articles with AI and publishes
+them to the connected accounts.
+
+1. **Setup.** The keys and accounts. An administrator does this once.
+2. **Create.** Choose text, carousel or video, then a topic, a news story or nothing (the AI
+   chooses). Text takes about a minute, a video 5 to 15.
+3. **Review.** Read or watch each piece. Edit, approve or send back.
+4. **Publish.** Approved pieces go out at their time. Platforms without a connection land in
+   Manual posting, with the text and files ready to copy.
+5. **Results.** What went out, and what failed and why.
+
+**Industry news** collects stories on coatings, corrosion, drones and work at height, groups
+them and scores them. Press Create on a story to make content from it. The source is named in
+the piece.
+
+**Schedules** makes content by itself on the days you choose. Each piece waits in Review,
+unless the owner has set that schedule to approve itself.
+
+Every piece says the drone is a prototype where it speaks of it. The studio blocks claims about
+performance, customers, prices, certificates and dates. These checks catch common mistakes;
+read each piece before you approve it.
+
 ## Meetings
 
 A meeting's page has a preparation sheet: who, what is known, what to ask, what may

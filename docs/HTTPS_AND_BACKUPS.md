@@ -1,7 +1,7 @@
 # Switching on HTTPS and backups
 
-Prepared and rehearsed, **not applied**. Merging does not switch any of it on.
-Backups need no domain, so they can go first.
+**On since 2026-12-24** at https://growth.aeroradynamics.in. The steps below are for
+doing it again on another server.
 
 | Piece | What it does |
 |---|---|

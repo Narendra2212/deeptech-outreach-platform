@@ -70,6 +70,17 @@ the send record that prevents a second email, and the audit trail all have to co
 investors and customers together. A second CRM would hold a second copy of people
 outside those rules.
 
-Apart from the marketing content above, no source from a project in this file was
+The content studio (`src/content_studio`, `desktop_agent`, `tests/content_studio`) is the
+owner's VyomQuant Growth OS application at commit `2b03205`, brought over whole: its screens,
+database tables (in their own `content_studio` schema), job list and platform connections.
+Its subject matter was rewritten for this company. Sign-in, access and key storage are this
+platform's. Its CRM and email parts were left out, so there is still one CRM.
+
+The image also installs, without copying, HyperFrames (Apache-2.0) and GSAP. GSAP is free to
+use under its own "no charge" licence, which is not an open-source licence: it may not be used
+in a tool that competes with Webflow's animation builder. The company should read it once:
+https://gsap.com/standard-license.
+
+Apart from the marketing content and the studio, no source from a project in this file was
 copied into this repository. Code that
 was adopted is listed in [upstream/UPSTREAM_COMPONENTS.md](upstream/UPSTREAM_COMPONENTS.md).

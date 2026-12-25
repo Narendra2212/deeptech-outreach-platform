@@ -128,6 +128,32 @@ it. A rule for `content.publish` can ask for more than one approver. The wording
 common mistakes; they are not legal advice. Platform limits are in
 `src/marketing/channels.py` and need changing when a platform changes them.
 
+## Content studio
+
+Open Content studio › Setup. Nothing is posted until all of this is done:
+
+1. **AI writing model.** An xAI key. The same key writes and speaks. Both are charged by xAI.
+2. **Public address.** `https://` and the address of this platform. Platforms send people back
+   to it after connecting. Read the privacy, terms and data-deletion pages, change what is
+   not true, and give a contact address: they stay marked as drafts until then.
+3. **Platforms.** For each one, the app id and secret from its developer site, then Connect.
+   Never give the studio an account password. Some platforms review an app before it may post.
+4. **Destinations.** Verify each account and choose whether its posts need approval. Leave
+   approval on until you trust the results.
+5. **News.** Check the feeds on Industry news › Sources & Health. The default feeds have not
+   been tried from the server; turn off any that show errors or do not allow this use.
+
+**Automatic from start to finish:** turn on "Let scheduled plans fire" in Automation switches,
+make a schedule, and set it to approve itself. Then posts go out without anybody reading them,
+in the company's name. Only an owner can do this. Start with one platform.
+
+Voices: Hindi is offered, but has not been tried with a real key. A Pixabay key adds stock
+footage. The paid graphics server is off and stays off unless `VIDEO_GPU` settings are added.
+
+Videos and pictures are kept on the server's disk. The web server refuses uploads over 25 MB,
+so upload longer recordings in smaller parts. A video uses most of the worker while it is
+drawn; other background work can wait a few minutes.
+
 ## Projects, spending and documents
 
 | Role | Can |
