@@ -8,8 +8,8 @@ Why an adapter rather than direct calls
 ---------------------------------------
 Docling pulls a large dependency tree (PyTorch, OCR models). Importing it at
 module scope would make every module that touches documents unimportable
-wherever it is absent, which is exactly the failure already fixed once in
-``src/ai_engine/ranker.py``. The import is therefore deferred and optional, and
+wherever it is absent, and would load it into every process that is not reading a
+document. The import is therefore deferred and optional, and
 :class:`DoclingAdapter` reports its availability rather than crashing.
 
 Provenance is the point
