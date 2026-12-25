@@ -912,6 +912,8 @@ class FundraisingRound(Base, TimestampMixin):
     #: ``[{"purpose": "...", "amount": "..."}]``
     use_of_funds: Mapped[list | None] = mapped_column(JSON, nullable=True)
     terms: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: The written summary: ``{"sections": [{key, title, text, by}], "at"}``.
+    pitch: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
 
     opened_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     closed_on: Mapped[date | None] = mapped_column(Date, nullable=True)
@@ -958,6 +960,9 @@ class InvestorFirm(Base, TimestampMixin):
     #: When their website was last read, and why it could not be, if so.
     researched_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     research_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: On their own website: ``{"addresses": [{address, page_url, context, shared}],
+    #: "team": [{name, title, url}], "cheque": {quote, url}}``.
+    published: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
 
     #: Link to the pre-existing investor record, where one matches.
     investor_id: Mapped[int | None] = mapped_column(
@@ -1128,6 +1133,10 @@ class InvestorTarget(Base, TimestampMixin):
     #: Human-readable justification for the score. Required alongside a score so
     #: a ranking can always be explained to the person acting on it.
     fit_rationale: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    #: What AI makes of the recorded facts: verdict, reasons with quotations, concerns, angle
+    #: and questions to expect. An opinion for a person to weigh; the score does not use it.
+    analysis: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
 
     owner_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     owner_id: Mapped[int | None] = mapped_column(

@@ -247,7 +247,7 @@ async def save_with_rules(
                 kind=c.kind,
                 value=c.value,
                 quote=c.quote,
-                source_url=grant.source_url[:1000],
+                source_url=(c.source_url or grant.source_url)[:1000],
             )
             for c in grant.conditions
             if c.kind not in held

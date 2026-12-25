@@ -28,6 +28,7 @@ from src.core.work import WorkError
 from src.crm.directory import DirectoryError
 from src.database.models import SendLedger
 from src.documents.service import DocumentError
+from src.funding.work import FundingError
 from src.grants.applications import GrantError
 from src.integrations.gmail import GmailAuthError, GmailTransientError
 from src.investors.desk import InvalidTransitionError, InvestorError
@@ -68,6 +69,7 @@ REFUSALS = (
     InvestorError,
     InvalidTransitionError,
     GrantError,
+    FundingError,
     ProfileError,
     ReportError,
     ReadingError,

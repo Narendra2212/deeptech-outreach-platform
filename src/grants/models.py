@@ -63,6 +63,10 @@ class GrantApplication(Base, Stamped):
     amount_awarded: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
     #: The application text.
     draft: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: The same text by section, when it is written that way. ``draft`` is made from it.
+    sections: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    #: The last check of the text: what was found, and in which text.
+    review: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     submitted_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     reference: Mapped[str | None] = mapped_column(String(300), nullable=True)
     #: Where the acknowledgement, and later the agreement, is filed.
@@ -209,6 +213,13 @@ class GrantDetail(Base, Stamped):
     guidelines_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     required_documents: Mapped[str | None] = mapped_column(Text, nullable=True)
     contact: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: What an application must contain and is judged by, in the funder's words:
+    #: ``{"sections": [{title, asks, words, characters, quote}], "criteria": [{quote, weight}]}``.
+    asks: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    #: How well it suits us, by AI, with both sides quoted. Never whether we may apply.
+    fit: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    #: What on the pages is unclear or contradicts itself.
+    doubts: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     #: When a person last compared this record with the funder's page.
     last_verified_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     verified_by: Mapped[str | None] = mapped_column(String(320), nullable=True)

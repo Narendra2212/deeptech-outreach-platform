@@ -569,7 +569,11 @@ async def change(
     service = _service(session, caller)
     async with refusals():
         item = await service.get(application_id)
-        await service.update(item, sent(payload, "programme", "funder", "currency", "source_url"))
+        values = sent(payload, "programme", "funder", "currency", "source_url")
+        if "draft" in values and values["draft"] != item.draft:
+            # Written as one text from here on. The sections would no longer say the same.
+            values |= {"sections": None, "review": None}
+        await service.update(item, values)
         return await _done(session, service, item)
 
 

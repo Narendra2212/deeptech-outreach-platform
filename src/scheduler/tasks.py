@@ -70,6 +70,23 @@ def prepare_campaign(campaign_id: int):
     return _alone(work)
 
 
+@shared_task(max_retries=0, ignore_result=True)
+def do_funding_work(work_id: int):
+    """Research investors or grants, or write a text. Sends and submits nothing."""
+    from src.ai_engine.agents.providers import get_outreach_model
+    from src.database.connection import AsyncSessionLocal
+    from src.funding.work import run_all
+    from src.search_engines.manager import licensed_search
+
+    async def work():
+        model = await get_outreach_model()
+        return await run_all(
+            AsyncSessionLocal, get_settings(), work_id, model, search=licensed_search()
+        )
+
+    return _alone(work)
+
+
 @cache
 def _studio():
     """The content studio, made ready once in each worker process."""

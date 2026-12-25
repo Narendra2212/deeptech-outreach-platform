@@ -27,6 +27,8 @@ dependencies = [
     "scrapy>=2.11.0",
     "playwright>=1.40.0",
     "beautifulsoup4>=4.12.0",
+    # The article of a web page without its menus and banners (Apache-2.0).
+    "trafilatura>=2.0,<3",
     "defusedxml>=0.7.1",
     "pypdf>=6.0.0",
     "selenium>=4.15.0",

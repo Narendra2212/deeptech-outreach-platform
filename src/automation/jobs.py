@@ -391,6 +391,28 @@ async def rehearse_brief_mail(ctx: Context) -> dict[str, Any]:
     return {"asked_for_it": await ctx.session.scalar(query)}
 
 
+async def funding_autopilot(ctx: Context) -> dict[str, Any]:
+    from src.ai_engine.agents.providers import RefusingModel, get_outreach_model
+    from src.funding.plans import due, run_due
+    from src.search_engines.manager import licensed_search
+
+    if not await due(ctx.session):
+        return skipped("No search is due")
+    model = await get_outreach_model()
+    if isinstance(model, RefusingModel):
+        return skipped(model.reason)
+    # Not held while websites are read: this takes minutes.
+    await ctx.session.rollback()
+    return await run_due(ctx.maker, ctx.settings, model, search=licensed_search())
+
+
+async def rehearse_funding(ctx: Context) -> dict[str, Any]:
+    """Which searches would run. Searches nothing."""
+    from src.funding.plans import due
+
+    return {"due": [p.subject for p in await due(ctx.session)]}
+
+
 async def prepare_papers(ctx: Context) -> dict[str, Any]:
     from src.prepared.service import prepare
 
@@ -464,6 +486,15 @@ _ALL = (
         "grant-deadlines", "Check grant deadlines",
         "Lists the grants that close soon, most urgent first.",
         "fundraising", "30 7 * * *", grant_deadlines,
+    ),
+    Job(
+        "funding-autopilot", "Investor and grant autopilot",
+        "Runs the investor and grant searches switched on in Fundraising and Grants: finds, "
+        "reads and weighs them, and prepares drafts if asked to.",
+        "fundraising", "40 2 * * *", funding_autopilot, rehearse_funding,
+        "Only searches a person switched on. It prepares drafts; it never writes to an investor "
+        "and never submits an application.",
+        retries=0, minutes=60,
     ),
     Job(
         "crawl-opportunities", "Crawl funding opportunities",
