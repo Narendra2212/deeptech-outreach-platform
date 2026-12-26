@@ -8,7 +8,10 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import Field, StringConstraints
 from sqlalchemy import select
 
+from src.config.secrets import can_seal
+from src.config.settings import Settings, get_settings
 from src.core import account_mail
+from src.core.access import failed_sign_ins
 from src.core.accounts import Accounts, TooManyError
 from src.core.identity import (
     IdentityService,
@@ -20,8 +23,10 @@ from src.core.identity import (
 )
 from src.core.middleware import caller_address
 from src.core.models import AccessEvent, AccessGrant, SignUp, Team, User
+from src.crm.watch import BACKUP_AGE, last_backup
 from src.dashboard.backend.deps import Caller, Session
 from src.dashboard.backend.routers.common import In, Limit, find, out, refusals
+from src.database.types import utcnow
 
 router = APIRouter(prefix="/api", tags=["accounts"])
 
@@ -33,8 +38,6 @@ Code = Annotated[str, StringConstraints(strip_whitespace=True, min_length=6, max
 
 
 def _desk(request: Request, session: Session) -> Accounts:
-    from src.config.settings import get_settings
-
     return Accounts(
         session,
         get_settings(),
@@ -471,12 +474,31 @@ async def sign_out_user(user_id: int, session: Session, caller: Caller) -> None:
     await session.commit()
 
 
+def safety_checks(settings: Settings) -> list[dict[str, Any]]:
+    """What the server's own settings say about its safety. Says nothing secret."""
+    backup = last_backup(settings)
+    fresh = backup is not None and utcnow() - backup <= BACKUP_AGE
+    https = (settings.public_base_url or "").startswith("https://")
+    shared = bool(settings.api_key) and settings.allow_shared_api_key
+    checks = [
+        ("Reached over HTTPS", https, "Passwords could be read on the way."),
+        ("Shared key switched off", not shared, "Whoever has the key gets in without an account."),
+        ("Saved keys are encrypted", can_seal(), "No provider key can be saved without it."),
+        ("Backup of the last day", fresh, "What came in since the last backup could be lost."),
+    ]
+    return [{"name": n, "ok": ok, "why": None if ok else why} for n, ok, why in checks]
+
+
 @router.get("/admin/security")
 async def show_security(session: Session, limit: Limit = 50):
     """The sign-in rules, how well accounts are protected, and recent sign-ins."""
     users = list(await session.scalars(select(User).where(User.is_active)))
     events = await session.scalars(select(AccessEvent).order_by(AccessEvent.id.desc()).limit(limit))
+    failed, _ = await failed_sign_ins(session)
     return {
+        "checks": safety_checks(get_settings()),
+        "failed_today": failed,
+        "locked": sorted(u.full_name for u in users if u.locked_until and u.locked_until > utcnow()),
         "policy": out(await policy(session)),
         "people": len(users),
         "with_second_step": sum(u.totp_confirmed_at is not None for u in users),

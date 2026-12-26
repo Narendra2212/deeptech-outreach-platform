@@ -18,8 +18,19 @@ name: deeptech_outreach
 #   - flower is bound to 127.0.0.1 only (not 0.0.0.0) so it's reachable only
 #     via an SSH tunnel, never directly from the internet.
 
+# What an intruder inside a container could still do. No process can gain rights
+# it did not start with. `pids` below keeps one from flooding the server with processes.
+x-hardened: &hardened
+  security_opt: ["no-new-privileges:true"]
+# Our own image runs as an ordinary user and needs no special right at all.
+x-ours: &ours
+  <<: *hardened
+  cap_drop: [ALL]
+
 services:
   api:
+    <<: *ours
+    networks: [default, edge]
     build:
       context: ..
       dockerfile: docker/Dockerfile
@@ -61,9 +72,15 @@ services:
       resources:
         limits:
           memory: 768M
+          pids: 512
 
   # HTTPS. Runs only when site.conf on the server names a domain.
   caddy:
+    <<: *hardened
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    # The door to the internet reaches the API and nothing else.
+    networks: [edge]
     image: caddy:2.10.2-alpine
     profiles: ["https"]
     restart: unless-stopped
@@ -88,8 +105,10 @@ services:
       resources:
         limits:
           memory: 128M
+          pids: 512
 
   worker:
+    <<: *ours
     image: ${ECR_IMAGE:-deeptech-outreach:latest}
     restart: unless-stopped
     # The image's HEALTHCHECK curls the API's /health, which only the api
@@ -134,8 +153,10 @@ services:
       resources:
         limits:
           memory: 1536M
+          pids: 512
 
   scheduler:
+    <<: *ours
     image: ${ECR_IMAGE:-deeptech-outreach:latest}
     restart: unless-stopped
     # beat serves no HTTP and answers no Celery ping, so check the process.
@@ -163,8 +184,13 @@ services:
       resources:
         limits:
           memory: 256M
+          pids: 512
 
   db:
+    <<: *hardened
+    cap_drop: [ALL]
+    # To hand its files to its own user when it starts, and then become that user.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     image: postgres:15-alpine
     restart: unless-stopped
     environment:
@@ -179,8 +205,13 @@ services:
       resources:
         limits:
           memory: 512M
+          pids: 512
 
   redis:
+    <<: *hardened
+    cap_drop: [ALL]
+    # To hand its files to its own user when it starts, and then become that user.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     image: redis:7-alpine
     restart: unless-stopped
     command: redis-server --maxmemory 200mb --maxmemory-policy allkeys-lru
@@ -188,8 +219,10 @@ services:
       resources:
         limits:
           memory: 256M
+          pids: 512
 
   flower:
+    <<: *ours
     image: ${ECR_IMAGE:-deeptech-outreach:latest}
     restart: unless-stopped
     # Flower serves on 5555, not the 8000 the image's check curls.
@@ -211,6 +244,10 @@ services:
       resources:
         limits:
           memory: 128M
+          pids: 512
+
+networks:
+  edge:
 
 volumes:
   caddy_data:

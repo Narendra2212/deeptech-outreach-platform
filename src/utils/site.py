@@ -8,19 +8,17 @@ Pages that robots.txt closes to us are not read.
 from __future__ import annotations
 
 import asyncio
-import ipaddress
 import re
-import socket
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from urllib.parse import urljoin, urlparse
 
 import aiohttp
-from aiohttp.resolver import ThreadedResolver
 from bs4 import BeautifulSoup
 
 from src.config.settings import get_settings
 from src.grants.discovery import RobotsCache
+from src.utils.public_net import NotPublicError, PublicOnly, check_public
 
 MAX_BYTES = 2_000_000
 MAX_REDIRECTS = 4
@@ -47,26 +45,11 @@ class Page:
     links: list[tuple[str, str]] = field(default_factory=list)
 
 
-class _PublicOnly(ThreadedResolver):
-    """Refuses names that point inside our own network."""
-
-    async def resolve(self, host, port=0, family=socket.AF_INET):
-        found = await super().resolve(host, port, family)
-        if any(not ipaddress.ip_address(r["host"].partition("%")[0]).is_global for r in found):
-            raise OSError(f"{host} is not a public address")
-        return found
-
-
 def _check_public(url: str) -> None:
-    parsed = urlparse(url)
-    if parsed.scheme not in ("http", "https") or parsed.port not in (None, 80, 443):
-        raise SiteError(f"{url} is not an ordinary web address")
     try:
-        literal = ipaddress.ip_address(parsed.hostname or "")
-    except ValueError:
-        return
-    if not literal.is_global:
-        raise SiteError(f"{url} is not a public address")
+        check_public(url)
+    except NotPublicError as exc:
+        raise SiteError(str(exc)) from exc
 
 
 _WEB_PAGES = ("text/html", "text/plain", "application/xhtml+xml")
@@ -88,7 +71,7 @@ async def fetch_file(
     options = {
         "timeout": aiohttp.ClientTimeout(total=timeout),
         "headers": {"User-Agent": get_settings().user_agent, "Accept": ",".join(kinds)},
-        "connector": aiohttp.TCPConnector(resolver=_PublicOnly()),
+        "connector": aiohttp.TCPConnector(resolver=PublicOnly()),
     }
     async with aiohttp.ClientSession(**options) as session:
         for _ in range(MAX_REDIRECTS + 1):

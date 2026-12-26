@@ -9,7 +9,13 @@
 
 {$APP_DOMAIN} {
 	encode gzip
-	header Strict-Transport-Security "max-age=31536000"
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		# Nobody needs to know what runs here.
+		-Server
+		-Via
+		defer
+	}
 	request_body {
 		max_size 25MB
 	}
