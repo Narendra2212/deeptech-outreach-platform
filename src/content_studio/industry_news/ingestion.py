@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from src.utils.public_net import public_opener
+
 from ..db import one, q
 from ..safe import scrub
 from . import config, normalization, rss_parser, sources
@@ -117,9 +119,7 @@ def fetch_feed(
     if last_modified:
         headers["If-Modified-Since"] = last_modified
 
-    http_opener = opener or urllib.request.build_opener(
-        _SSRFSafeRedirectHandler(resolve_dns=resolve_dns)
-    )
+    http_opener = opener or public_opener(_SSRFSafeRedirectHandler(resolve_dns=resolve_dns))
 
     last_exc: FetchError | None = None
     for attempt in range(retries):

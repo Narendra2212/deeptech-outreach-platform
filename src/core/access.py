@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.audit import apply_changes, record
 from src.core.enums import GrantStage
 from src.core.identity import IdentityError, Principal
-from src.core.models import AccessGrant, Team, TeamMember, User, WorkItem
+from src.core.models import AccessEvent, AccessGrant, Team, TeamMember, User, WorkItem
 from src.core.permissions import ALL_PERMISSIONS, MODULES, ROLES
 from src.core.work import CLOSED, FOLLOWS, notify, notify_permission, notify_user_named, update_task
 from src.database.types import utcnow
@@ -25,6 +25,8 @@ LEVELS = {"read": "view", "write": "work", "approve": "approve"}
 #: Not signed in for this long: worth asking whether the account is still needed.
 QUIET = timedelta(days=60)
 SOON = timedelta(days=7)
+#: More failed sign-ins in a day than forgetful people make.
+MANY_FAILURES = 20
 
 
 def level(permissions: Iterable[str], module: str) -> list[str]:
@@ -434,4 +436,39 @@ async def protect(session: AsyncSession) -> dict[str, int]:
     return {"told": told}
 
 
-__all__ = ["Access", "leads", "level", "protect", "review"]
+async def watch_sign_ins(session: AsyncSession) -> dict[str, int]:
+    """Tell administrators when somebody seems to be trying passwords. Once a day at most."""
+    failed, addresses = await failed_sign_ins(session)
+    if failed < MANY_FAILURES:
+        return {"told": 0}
+    told = await notify_permission(
+        session, "admin.write", kind="security", link="#/admin/security",
+        message=f"{failed} failed sign-ins in the last day, from {addresses} "
+                f"address{'es' * (addresses != 1)}. Accounts lock by themselves; look whether "
+                "they were yours.",
+        dedupe_key=f"failed-sign-ins:{utcnow():%Y%m%d}",
+    )  # fmt: skip
+    return {"told": told}
+
+
+async def failed_sign_ins(session: AsyncSession) -> tuple[int, int]:
+    """In the last day: how many, and from how many addresses."""
+    row = await session.execute(
+        select(func.count(), func.count(AccessEvent.address.distinct())).where(
+            AccessEvent.kind == "sign_in", AccessEvent.ok.is_(False),
+            AccessEvent.at > utcnow() - timedelta(days=1),
+        )
+    )  # fmt: skip
+    failed, addresses = row.one()
+    return failed, addresses
+
+
+__all__ = [
+    "Access",
+    "failed_sign_ins",
+    "leads",
+    "level",
+    "protect",
+    "review",
+    "watch_sign_ins",
+]

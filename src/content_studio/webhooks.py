@@ -17,8 +17,8 @@ DELIVERY
 
 SAFETY
     Only https URLs on public addresses are accepted, and the address is checked again at every
-    delivery, so a hostname that later resolves to a private network address (DNS rebinding) is
-    refused rather than called. The signing secret is stored encrypted and shown once.
+    delivery, on the connection itself, so a hostname that later resolves to a private network
+    address (DNS rebinding) is refused rather than called. Redirects are not followed. The signing secret is stored encrypted and shown once.
 """
 
 from __future__ import annotations
@@ -35,6 +35,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import UTC, datetime
+
+from src.utils.public_net import NoRedirect, public_opener
 
 from . import crypto, jobs
 from .db import one, q
@@ -162,7 +164,8 @@ def verify_signature(secret: str, body: bytes, header: str, tolerance: int = 300
 def _post(url: str, body: bytes, headers: dict) -> int:
     request = urllib.request.Request(url, data=body, method="POST", headers=headers)
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+        # A redirect is an answer, not somewhere to go: it could lead inside.
+        with public_opener(NoRedirect).open(request, timeout=TIMEOUT_SECONDS) as response:
             return int(response.status)
     except urllib.error.HTTPError as exc:
         return int(exc.code)

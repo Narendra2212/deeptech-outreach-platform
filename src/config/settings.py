@@ -150,6 +150,11 @@ class Settings(BaseSettings):
     def is_development(self) -> bool:
         return self.app_env.lower() == "development"
 
+    def refuse_weak_secrets(self) -> None:
+        """The key that signs unsubscribe and media links must not be one anybody can look up."""
+        if self.is_production and (self.secret_key == "change-me" or len(self.secret_key) < 32):
+            raise RuntimeError("SECRET_KEY must be a random value of 32 characters or more")
+
 
 @lru_cache
 def get_settings() -> Settings:

@@ -216,7 +216,12 @@ async function renderSecurity(host, nav) {
       ['Only with addresses at', p.domains.join(', ')], ['Second sign-in step', Object.fromEntries(WHO)[p.second_step]],
       ['Signed out after', `${p.session_hours} hours, or ${p.idle_minutes} minutes without use`],
     ]), button('set', 'Change', {}, 'primary'))}
-    ${panel('How well accounts are protected', html`<p>${String(s.with_second_step)} of ${String(s.people)} people use a second sign-in step.</p>
+    ${panel('Is the platform safe', table([
+      ['Check', (c) => html`${c.name}${c.why ? html`<div class="muted">${c.why}</div>` : ''}`],
+      ['Result', (c) => (c.ok ? pill('yes') : pill('no'))],
+    ], s.checks))}
+    ${panel('How well accounts are protected', html`<p>${String(s.failed_today)} failed sign-ins in the last day.${s.locked.length ? ` Locked for a while: ${s.locked.join(', ')}.` : ''}</p>
+      <p>${String(s.with_second_step)} of ${String(s.people)} people use a second sign-in step.</p>
       ${s.approvers_without.length ? html`<div class="banner warn">These can approve things with a password alone: ${s.approvers_without.join(', ')}</div>` : ''}`)}
     ${panel('Recent sign-ins', table([
       ['When', (e) => dateTime(e.at)], ['Who', (e) => e.email], ['What', (e) => words(e.kind)], ['Result', (e) => pill(e.ok ? 'succeeded' : 'failed')], ['Address', (e) => e.address],

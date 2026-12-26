@@ -355,10 +355,12 @@ async def stuck_work(ctx: Context) -> dict[str, Any]:
 
 
 async def look_over_access(ctx: Context) -> dict[str, Any]:
-    from src.core.access import protect, review
+    from src.core.access import protect, review, watch_sign_ins
     from src.core.accounts import tidy
 
-    told = (await review(ctx.session))["told"] + (await protect(ctx.session))["told"]
+    told = 0
+    for look in (review, protect, watch_sign_ins):
+        told += (await look(ctx.session))["told"]
     return {"told": told, "forgotten": await tidy(ctx.session)}
 
 
@@ -537,7 +539,7 @@ _ALL = (
     Job(
         "look-over-access", "Look over access",
         "Reminds people of access that ends or is no longer used, and of the second sign-in "
-        "step. Forgets old sign-in notes and spent links.",
+        "step. Points out many failed sign-ins. Forgets old sign-in notes and spent links.",
         "settings", "25 5 * * *", look_over_access,
         approval="It takes nothing away. An administrator decides.",
     ),

@@ -16,6 +16,7 @@ from src.config.secrets import apply_stored_credentials
 from src.config.settings import get_settings
 from src.content_studio import app as content_studio
 from src.content_studio.gateway import Gateway
+from src.core.limits import Limits
 from src.core.middleware import install as install_guard
 from src.crm.manager import CRMManager
 from src.dashboard.backend.routers import (
@@ -67,6 +68,7 @@ configure_logging()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    settings.refuse_weak_secrets()
     await run_in_threadpool(upgrade_database)
 
     # Credentials saved from the interface live encrypted in the database.
@@ -95,13 +97,11 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"] if settings.is_development else ["https://deeptech-outreach.com"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+if settings.is_development:
+    # The interface is served from the same address, so no other site needs access.
+    app.add_middleware(
+        CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"]
+    )
 
 app.include_router(skills_router.router)
 app.include_router(finance_router.router)
@@ -139,8 +139,10 @@ app.include_router(sales_router.public_router)
 # Everything except the interface's own files and /health needs a signed-in
 # caller with the right permission; see src/core/middleware.py.
 install_guard(app, settings, AsyncSessionLocal)
-# Outermost: the content studio's pages have their own guard (src/content_studio/gateway.py).
+# Outside it: the content studio's pages have their own guard (src/content_studio/gateway.py).
 app.add_middleware(Gateway, studio=content_studio.app, platform=app, settings=settings)
+# Outermost of all, so that a flood costs nothing behind it.
+app.add_middleware(Limits, settings=settings)
 
 
 @app.get("/", include_in_schema=False)
