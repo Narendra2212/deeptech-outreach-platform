@@ -1,10 +1,15 @@
 """From a budget to a paid bill, and what that does to the runway."""
 
 import asyncio
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from decimal import Decimal
 
 import pytest
 
+from src.compliance.service import date_of
+from src.config.constants import CommitmentStatus
+from src.database.models import Commitment, FundraisingRound
+from src.spending.service import _arrived
 from tests.integration.conftest import requires_db
 from tests.integration.helpers import TODAY, approve, ok, refused
 from tests.integration.test_grants import awarded
@@ -207,6 +212,25 @@ async def test_a_paid_bill_reaches_the_grant_once(company):
     await approve(founder, request)
     stuck = await ok(pay(finance, late, "10.00"))
     assert stuck["state"] == "paid" and "left" in stuck["grant_problem"]
+
+
+async def test_an_early_morning_payment_belongs_to_the_company_day(maker):
+    """22:00 UTC is already the next morning in India, so the balance does not hold it yet."""
+    async with maker() as s:
+        round_ = FundraisingRound(name="Seed", stage="seed")
+        s.add(round_)
+        await s.flush()
+        for hour, amount in ((17, "100.00"), (22, "7.00")):
+            s.add(
+                Commitment(
+                    round_id=round_.id, investor_name="Fund", amount=Decimal(amount),
+                    status=CommitmentStatus.WIRED, wired_at=datetime(2026, 5, 4, hour),
+                )
+            )  # fmt: skip
+        await s.commit()
+        assert await _arrived(s, "INR", date(2026, 5, 4)) == Decimal("7.00")
+        assert await _arrived(s, "INR", date(2026, 5, 5)) == 0
+    assert [str(date_of(datetime(2026, 5, 4, h))) for h in (17, 22)] == ["2026-05-04", "2026-05-05"]
 
 
 async def test_the_runway_follows_every_record(company):

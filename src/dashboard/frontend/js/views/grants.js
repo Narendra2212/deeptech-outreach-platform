@@ -9,7 +9,7 @@ import { clearable } from '../outreach.js';
 import { ask, button, can, download, facts, html, panel, people, pill, raw, reload, show, sourceLink, subtabs, table, words } from '../ui.js';
 
 const G = '/api/grants';
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 
 export async function renderGrants(host, [tab = 'found', id] = []) {
   const nav = html`<h1>Grants</h1>${subtabs('grants', ['found', 'applications', 'sources'], tab)}`;

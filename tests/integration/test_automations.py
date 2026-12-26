@@ -73,6 +73,36 @@ async def test_a_due_job_is_queued_once_and_runs_once(company, maker, monkeypatc
     )  # fmt: skip
 
 
+async def test_a_job_that_was_removed_leaves_the_rest_working(company, maker):
+    settings, gone = get_settings(), "crawl-opportunities"
+    assert gone not in jobs.JOBS
+    async with maker() as s:
+        s.add(
+            AutomationSetting(job=gone, is_enabled=True, checked_until=utcnow() - timedelta(days=8))
+        )
+        old = AutomationRun(job=gone, trigger="schedule", requested_by="schedule")
+        s.add_all(
+            [
+                old,
+                AutomationRun(
+                    job=gone, trigger="schedule", requested_by="schedule", state=RunState.DEAD
+                ),
+            ]
+        )
+        await s.commit()
+    assert await tick(maker, settings) == []
+    await execute(maker, settings, old.id)
+    [run, _] = await runs(maker, gone)
+    assert (run.state, run.result) == (RunState.SKIPPED, {"reason": "This job no longer exists"})
+    admin = await company("administrator")
+    assert gone not in str(await ok(admin.get(A)))
+    assert (await ok(admin.get(f"{A}/runs")))["items"] == []
+    tiles = (await ok(admin.get("/api/overview")))["tiles"]
+    [failures] = [t for t in tiles if t["label"] == "Automation failures"]
+    assert failures["value"] == 0, "nobody could close a failure of a job that is gone"
+    assert gone not in str(await ok(admin.get("/api/tasks/next")))
+
+
 async def test_failures_wait_longer_each_time_then_need_a_person(company, maker, monkeypatch):
     settings, admin = get_settings(), await company("administrator")
 

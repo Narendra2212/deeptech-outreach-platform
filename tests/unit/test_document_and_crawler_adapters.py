@@ -184,14 +184,14 @@ def test_host_extraction():
 # --------------------------------------------------------------------------
 
 
-def test_static_pages_route_to_scrapy():
-    decision = Crawl4AIAdapter.should_use("https://example.com", scrapy_text_length=5000)
-    assert decision.engine == "scrapy"
+def test_static_pages_route_to_a_plain_read():
+    decision = Crawl4AIAdapter.should_use("https://example.com", plain_text_length=5000)
+    assert decision.engine == "plain"
 
 
-def test_thin_scrapy_result_routes_to_crawl4ai():
+def test_thin_plain_result_routes_to_crawl4ai():
     """A near-empty 200 is the clearest sign of client-side rendering."""
-    decision = Crawl4AIAdapter.should_use("https://example.com", scrapy_text_length=20)
+    decision = Crawl4AIAdapter.should_use("https://example.com", plain_text_length=20)
     assert decision.engine == "crawl4ai"
     assert "20 characters" in decision.reason
 
@@ -206,7 +206,7 @@ def test_spa_markers_route_to_crawl4ai(markup):
 
 
 def test_every_decision_carries_a_reason():
-    for kwargs in ({"scrapy_text_length": 5000}, {"scrapy_text_length": 10}):
+    for kwargs in ({"plain_text_length": 5000}, {"plain_text_length": 10}):
         decision = Crawl4AIAdapter.should_use("https://example.com", **kwargs)
         assert decision.reason
 
@@ -215,9 +215,9 @@ def test_router_decides_once_per_url():
     """The brief forbids both crawlers running on the same page."""
     router = CrawlRouter()
 
-    first = router.route("https://example.com/a", scrapy_text_length=10)
+    first = router.route("https://example.com/a", plain_text_length=10)
     # A contradictory second signal must not flip an existing decision.
-    second = router.route("https://example.com/a", scrapy_text_length=9000)
+    second = router.route("https://example.com/a", plain_text_length=9000)
 
     assert first.engine == second.engine == "crawl4ai"
     assert router.already_routed("https://example.com/a/")
@@ -234,7 +234,7 @@ def test_router_partitions_urls_without_duplicates():
         ]
     )
 
-    assert len(buckets["scrapy"]) + len(buckets["crawl4ai"]) == 2
+    assert len(buckets["plain"]) + len(buckets["crawl4ai"]) == 2
     assert len(router.decisions) == 2
 
 

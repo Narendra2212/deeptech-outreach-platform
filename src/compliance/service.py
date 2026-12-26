@@ -517,6 +517,11 @@ class Register:
                 await update_task(self.session, task, values, by=self.by, from_source=True)
 
 
+def date_of(moment: datetime) -> date:
+    """The company's date at a moment kept as naive UTC."""
+    return moment.replace(tzinfo=UTC).astimezone(_zone()).date()
+
+
 def end_of(day: date) -> datetime:
     """The end of a day in the company's time, as naive UTC."""
     return datetime.combine(day, time(23, 59), _zone()).astimezone(UTC).replace(tzinfo=None)

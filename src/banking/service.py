@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.banking import matching, statements
 from src.banking.matching import Record, Seen
 from src.banking.models import BankAccount, BankImport, BankLine, BankRule, LineState, Meaning
-from src.compliance.service import today
+from src.compliance.service import date_of, end_of, today
 from src.config.constants import CommitmentStatus
 from src.config.settings import Settings
 from src.core.audit import apply_changes, record
@@ -271,12 +271,12 @@ class Banking:
         ]  # fmt: skip
         found += [
             Record(INVESTMENT, c.id, c.amount, f"Investment of {c.investor_name}",
-                   "#/fundraising", c.wired_at.date(), c.bank_reference or "", c.investor_name)
+                   "#/fundraising", date_of(c.wired_at), c.bank_reference or "", c.investor_name)
             for c in await self.session.scalars(
                 select(Commitment).where(
                     Commitment.status == CommitmentStatus.WIRED,
                     Commitment.currency == currency,
-                    Commitment.wired_at >= since,
+                    Commitment.wired_at > end_of(since - timedelta(days=1)),
                 )
             )
         ]  # fmt: skip

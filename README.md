@@ -19,7 +19,7 @@ What is tested, and what is not, is in the [status report](docs/IMPLEMENTATION_S
 
 | Module | Description |
 |--------|-------------|
-| **Global Web Crawler** | Multi-source web crawling (Scrapy + Playwright) |
+| **AI Research** | Finds investors, grants and companies by web search, then reads their own websites |
 | **Opportunity Collector** | Accelerators, incubators, grants, competitions |
 | **Government Grant Collector** | DST, MeitY, Startup India, DRDO, iDEX, EU, NASA, etc. |
 | **Investor Finder** | VC firms, angels, corporate funds, family offices |
@@ -134,12 +134,6 @@ uvicorn src.dashboard.backend.main:app --reload
 # Or use CLI
 deeptech dashboard
 
-# Run crawler manually
-deeptech crawl --sector ai --sector drone --country india --country usa
-
-# Run full crawl
-deeptech crawl --full
-
 # Export data
 deeptech export opportunities --format csv
 ```
@@ -242,7 +236,7 @@ deeptech_outreach_platform/
 │   ├── database/         # SQLAlchemy models & connection
 │   ├── utils/            # Logging, validators, HTTP client, cache
 │   ├── search_engines/   # Google, Bing, DDG, SerpAPI
-│   ├── crawler/          # Scrapy spiders & pipelines
+│   ├── crawler/          # Optional Crawl4AI adapter
 │   │   ├── spiders/      # Opportunity, Government, Investor, Startup
 │   │   ├── pipelines/    # Validation, Deduplication, Storage, Export
 │   │   └── middlewares/  # Rate limiting, Proxy, robots.txt
@@ -312,7 +306,6 @@ in the interface takes precedence, and clearing it restores the environment one.
 | `SECRET_ENCRYPTION_KEY` | Master key that every stored credential is encrypted with. Without it, Settings refuses writes. | - |
 | `API_KEY` | Shared secret required in `X-API-Key` header for all routes except `/health` and `/ui`. Unset = no auth (local dev only). | - |
 | `CELERY_BROKER_URL` | Celery message broker | `redis://localhost:6379/1` |
-| `PROXY_URL` | HTTP proxy (optional) | - |
 
 ### Entered in Settings
 
@@ -326,21 +319,18 @@ in the interface takes precedence, and clearing it restores the environment one.
 
 | Task | Schedule | Description |
 |------|----------|-------------|
-| Daily Crawl | 2:00 AM | Full web crawl |
-| Weekly Deep Crawl | Sunday 3:00 AM | Comprehensive sector crawl |
 | Email Verification | 4:00 AM | Batch verify pending emails |
 | Deduplication | Monday 5:00 AM | Merge duplicate records |
 | AI Ranking | 6:00 AM | Generate opportunity scores |
 
 ## Compliance & Ethics
 
-- **Respects robots.txt** on all crawled domains
+- **Respects robots.txt** on every site it reads
 - **No authenticated page scraping** — only public data
 - **No CAPTCHA bypass** — uses rate limiting and delays
 - **No paywall bypass** — respects content restrictions
 - **No private PII collection** — only business contact information
 - **Rate limiting** — configurable delays between requests
-- **Proxy support** — for distributed crawling
 
 ## Development
 
@@ -367,7 +357,6 @@ pre-commit run --all-files
 ## Tech Stack
 
 - **Python 3.11+** — Core language
-- **Scrapy + Playwright** — Web crawling
 - **FastAPI** — API framework
 - **SQLAlchemy 2.0 + asyncpg** — Database ORM
 - **PostgreSQL 15** — Primary database
