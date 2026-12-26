@@ -19,14 +19,14 @@ PUBLIC_PAGES = (
 #: Reachable without signing in. The interface must load before anyone can sign
 #: in to it; it contains markup and code but no data.
 PUBLIC_PATHS = frozenset(
-    {"/health", "/", "/ui", "/ui/", "/api/public/unsubscribe"}
+    {"/health", "/", "/ui", "/ui/", "/app", "/app/", "/api/public/unsubscribe"}
     | {f"/api/auth/{page}" for page in PUBLIC_PAGES}
 )
 
 
 def is_public(path: str) -> bool:
     # A data-room link carries its own secret, checked by its route.
-    return path in PUBLIC_PATHS or path.startswith(("/ui/", "/api/public/data-room/"))
+    return path in PUBLIC_PATHS or path.startswith(("/ui/", "/app/", "/api/public/data-room/"))
 
 
 async def authenticate(request: Request, settings: Settings) -> Principal | None:
