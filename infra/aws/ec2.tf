@@ -34,6 +34,12 @@ resource "aws_instance" "app" {
   # The database is on this server's own disk.
   disable_api_termination = true
 
+  # One hop: only the server itself can ask for its AWS access, no container can.
+  metadata_options {
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 1
+  }
+
   root_block_device {
     volume_size           = var.root_volume_size_gb
     volume_type           = "gp3"
