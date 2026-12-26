@@ -13,7 +13,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 # The content studio draws its video scenes and carousel slides as web pages with
 # HyperFrames (Apache-2.0) and GSAP (GreenSock's own no-charge licence), both
 # fetched as published packages. Pinned: a scene must not change its look.
-FROM node:22-bookworm-slim as motion
+FROM node:26-bookworm-slim as motion
 WORKDIR /opt/hyperframes
 RUN npm init -y >/dev/null \
     && npm install --no-audit --no-fund hyperframes@0.10.28 gsap@3.13.0
