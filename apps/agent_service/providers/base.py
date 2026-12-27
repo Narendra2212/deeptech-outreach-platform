@@ -17,7 +17,7 @@ from typing import Any, ClassVar, TypeVar
 
 import httpx
 
-from apps.agent_service.ports.llm import LLMResult
+from apps.agent_service.ports.llm import LLMResult, LLMToolTurn
 
 MAX_FAILURE_MESSAGE = 1_500
 MAX_FAILURE_BODY = 3_000
@@ -125,6 +125,32 @@ class LLMProviderAbstract(ABC):
         temperature: float = 0.2,
     ) -> LLMResult:
         """Execute a single prompt completion and return normalized :class:`LLMResult`."""
+
+    async def complete_with_tools(
+        self,
+        *,
+        system_prompt: str,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        max_tokens: int = 1200,
+    ) -> LLMToolTurn:
+        """Default fallback for simple providers that only implement ``complete()``.
+
+        Providers with native function calling (Gemini, OpenAI, Anthropic) override
+        this method while keeping simple custom API-key providers 1-method easy to add.
+        """
+        del tools
+        joined = "\n\n".join(
+            f"[{m.get('role', 'user')}] {m.get('content', '')}"
+            for m in messages
+            if m.get("content")
+        )
+        res = await self.complete(
+            system_prompt=system_prompt,
+            user_prompt=joined,
+            max_tokens=max_tokens,
+        )
+        return LLMToolTurn(text=res.text, tool_calls=[], tokens_used=res.tokens_used, model=res.model)
 
     @classmethod
     def describe_metadata(cls) -> dict[str, Any]:

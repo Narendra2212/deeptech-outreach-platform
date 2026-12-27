@@ -11,11 +11,12 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import Protocol
+from typing import Any, Protocol
 
 import httpx
 
 from apps.agent_service.fx.container import AgentServiceContainer, build_agent_container
+from packages.contracts.agents import AgentRunRequest, AgentRunResponse
 from packages.contracts.outreach import (
     CharacterInfo,
     DraftSequenceRequest,
@@ -36,6 +37,10 @@ class OutreachAgentPort(Protocol):
     async def rewrite_email(self, req: RewriteEmailRequest) -> RewriteEmailResponse: ...
     async def suggest_note(self, req: SuggestNoteRequest) -> SuggestNoteResponse: ...
     async def discover_prospects(self, req: ScrapeDiscoverRequest) -> ScrapeDiscoverResponse: ...
+    async def run_agent(self, req: AgentRunRequest) -> AgentRunResponse: ...
+    async def list_skills(self, pack: str | None = None) -> dict[str, Any]: ...
+    async def list_tools(self) -> dict[str, Any]: ...
+    async def list_providers(self) -> dict[str, Any]: ...
 
 
 class CircuitBreaker:
@@ -139,6 +144,23 @@ class HttpAgentServiceClient:
         raw = await self._request("POST", "/v1/outreach/discover", payload=req.model_dump(), trace_id=req.trace_id)
         return ScrapeDiscoverResponse.model_validate(raw)
 
+    async def run_agent(self, req: AgentRunRequest) -> AgentRunResponse:
+        raw = await self._request("POST", "/v1/agent/run", payload=req.model_dump(), trace_id=req.trace_id)
+        return AgentRunResponse.model_validate(raw)
+
+    async def list_skills(self, pack: str | None = None) -> dict[str, Any]:
+        path = f"/v1/skills?pack={pack}" if pack else "/v1/skills"
+        raw = await self._request("GET", path)
+        return dict(raw) if isinstance(raw, dict) else {"items": raw}
+
+    async def list_tools(self) -> dict[str, Any]:
+        raw = await self._request("GET", "/v1/tools")
+        return dict(raw) if isinstance(raw, dict) else {"items": raw}
+
+    async def list_providers(self) -> dict[str, Any]:
+        raw = await self._request("GET", "/v1/providers")
+        return dict(raw) if isinstance(raw, dict) else {"providers": raw}
+
 
 class InProcessAgentAdapter:
     """Dev/single-container adapter calling the decoupled agent-service strictly via contracts.
@@ -163,3 +185,20 @@ class InProcessAgentAdapter:
 
     async def discover_prospects(self, req: ScrapeDiscoverRequest) -> ScrapeDiscoverResponse:
         return await self._container.discovery_service.discover(req)
+
+    async def run_agent(self, req: AgentRunRequest) -> AgentRunResponse:
+        return await self._container.orchestrator.run(req)
+
+    async def list_skills(self, pack: str | None = None) -> dict[str, Any]:
+        items = self._container.skills.manifest(pack=pack)
+        return {"packs": list(self._container.skills.packs), "total": len(items), "items": items}
+
+    async def list_tools(self) -> dict[str, Any]:
+        items = self._container.tools.list_all()
+        return {"total": len(items), "items": items}
+
+    async def list_providers(self) -> dict[str, Any]:
+        return {
+            "active": self._container.llm_manager.describe_active(),
+            "providers": self._container.llm_manager.list_providers(),
+        }

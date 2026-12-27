@@ -38,10 +38,11 @@ def create_default_platform_module(
     container: PlatformContainer | None = None,
 ) -> PlatformModule:
     """Build the default PlatformModule registering all v2 layered feature modules."""
+    from src.platform.modules.agents.router import router as agents_v2_router
     from src.platform.modules.campaigns.router import router as campaigns_v2_router
 
     return PlatformModule(
         name="aerora-platform-v2",
-        routers=[campaigns_v2_router],
+        routers=[campaigns_v2_router, agents_v2_router],
         container=container,
     )

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from apps.agent_service.ports.llm import LLMProviderPort, LLMResult
+from apps.agent_service.ports.llm import LLMProviderPort, LLMResult, LLMToolTurn
 from apps.agent_service.providers.base import (
     LLMProviderAbstract,
     ProviderAuthError,
@@ -75,6 +75,22 @@ class DynamicEnvLLMProvider:
             user_prompt=user_prompt,
             max_tokens=max_tokens,
             temperature=temperature,
+        )
+
+    async def complete_with_tools(
+        self,
+        *,
+        system_prompt: str,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        max_tokens: int = 1200,
+    ) -> LLMToolTurn:
+        adapter: LLMProviderPort = self._manager.resolve_active()
+        return await adapter.complete_with_tools(
+            system_prompt=system_prompt,
+            messages=messages,
+            tools=tools,
+            max_tokens=max_tokens,
         )
 
 

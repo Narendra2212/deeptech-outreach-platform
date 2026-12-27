@@ -110,15 +110,18 @@ def test_every_skill_has_description_and_body(registry):
 
 def test_attribution_files_shipped():
     """MIT requires the notice to travel with the code."""
-    root = Path("src/ai_engine/skills")
-    assert (root / "fundraising" / "ATTRIBUTION.md").is_file()
-    assert (root / "cfo" / "ATTRIBUTION.md").is_file()
+    from src.ai_engine.skills.registry import SKILLS_ROOT
+
+    assert (SKILLS_ROOT / "fundraising" / "ATTRIBUTION.md").is_file()
+    assert (SKILLS_ROOT / "cfo" / "ATTRIBUTION.md").is_file()
     assert Path("licenses/third_party/fundraising-os-LICENSE.txt").is_file()
     assert Path("licenses/third_party/crewm8-cfo-skills-LICENSE.txt").is_file()
 
 
 def test_upstream_skill_graph_retained():
-    assert (Path("src/ai_engine/skills/cfo") / "SKILL_GRAPH.md").is_file()
+    from src.ai_engine.skills.registry import SKILLS_ROOT
+
+    assert (SKILLS_ROOT / "cfo" / "SKILL_GRAPH.md").is_file()
 
 
 # --------------------------------------------------------------------------

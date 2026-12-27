@@ -2,7 +2,7 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
-RUN pip install --no-cache-dir fastapi uvicorn[standard] pydantic>=2.0 httpx beautifulsoup4
+RUN pip install --no-cache-dir fastapi uvicorn[standard] pydantic>=2.0 httpx beautifulsoup4 pyyaml
 
 COPY packages/ ./packages/
 COPY apps/agent_service/ ./apps/agent_service/

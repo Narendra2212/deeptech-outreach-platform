@@ -50,7 +50,8 @@ POLICY_PERMISSION_MAP: dict[tuple[Section, Action], tuple[str, ...]] = {
     (Section.SUPPRESSIONS, Action.CREATE): ("sales.write", "fundraising.write"),
     (Section.SUPPRESSIONS, Action.DELETE): ("sales.write", "fundraising.write"),
     (Section.CHANNELS, Action.READ): ("sales.read", "fundraising.read", "settings.read"),
-    (Section.AGENTS, Action.READ): ("sales.read", "fundraising.read", "agents.read"),
+    (Section.AGENTS, Action.READ): ("sales.read", "fundraising.read", "agents.read", "finance.read"),
+    (Section.AGENTS, Action.AI_RUN): ("agents.run", "sales.write", "fundraising.write", "finance.read"),
     (Section.SETTINGS, Action.READ): ("settings.read",),
     (Section.SETTINGS, Action.UPDATE): ("settings.write",),
 }

@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 
-from apps.agent_service.ports.llm import LLMResult
+from apps.agent_service.ports.llm import LLMResult, LLMToolTurn, ToolCallRequest
 from apps.agent_service.providers.base import (
     LLMProviderAbstract,
     ProviderBadBodyError,
@@ -150,4 +150,97 @@ class GeminiProvider(LLMProviderAbstract):
             text=_extract_gemini_text(data),
             tokens_used=_extract_gemini_tokens(data),
             model=self._model,
+        )
+
+    async def complete_with_tools(
+        self,
+        *,
+        system_prompt: str,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        max_tokens: int = 1200,
+    ) -> LLMToolTurn:
+        """Stateless Gemini Interactions v1 function calling (store=False)."""
+        history: list[dict[str, Any]] = []
+        for msg in messages:
+            role = msg.get("role", "user")
+            if role == "user":
+                history.append(
+                    {
+                        "type": "user_input",
+                        "content": [{"type": "text", "text": str(msg.get("content", ""))}],
+                    }
+                )
+            elif role == "assistant":
+                raw_steps = msg.get("raw_steps")
+                if isinstance(raw_steps, list) and raw_steps:
+                    history.extend(raw_steps)
+                elif msg.get("content"):
+                    history.append(
+                        {
+                            "type": "model_output",
+                            "content": [{"type": "text", "text": str(msg["content"])}],
+                        }
+                    )
+            elif role == "tool":
+                history.append(
+                    {
+                        "type": "function_result",
+                        "name": str(msg.get("name", "")),
+                        "call_id": str(msg.get("call_id", "")),
+                        "result": [{"type": "text", "text": str(msg.get("content", ""))}],
+                    }
+                )
+
+        gemini_tools = [
+            {
+                "type": "function",
+                "name": t["name"],
+                "description": t.get("description", ""),
+                "parameters": t.get("parameters", {"type": "object", "properties": {}}),
+            }
+            for t in tools
+        ]
+
+        payload: dict[str, Any] = {
+            "model": self._model,
+            "input": history,
+            "store": False,
+            "generation_config": {"max_output_tokens": max_tokens},
+        }
+        if system_prompt.strip():
+            payload["system_instruction"] = system_prompt
+        if gemini_tools:
+            payload["tools"] = gemini_tools
+
+        data = await self._post_json_with_retry(
+            f"{self._base_url}/interactions",
+            headers={
+                "x-goog-api-key": self._api_key,
+                "Content-Type": "application/json",
+            },
+            payload=payload,
+        )
+
+        steps = data.get("steps") if isinstance(data.get("steps"), list) else []
+        calls: list[ToolCallRequest] = []
+        for step in steps:
+            if isinstance(step, dict) and str(step.get("type", "")).lower() == "function_call":
+                calls.append(
+                    ToolCallRequest(
+                        call_id=str(step.get("id") or f"call_{len(calls) + 1}"),
+                        name=str(step.get("name", "")),
+                        arguments=dict(step.get("arguments") or {}),
+                    )
+                )
+
+        text = ""
+        if not calls:
+            text = _extract_gemini_text(data)
+        return LLMToolTurn(
+            text=text,
+            tool_calls=calls,
+            tokens_used=_extract_gemini_tokens(data),
+            model=self._model,
+            raw_provider_steps=steps,
         )
