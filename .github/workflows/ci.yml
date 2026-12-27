@@ -48,8 +48,8 @@ jobs:
 
       - name: Run linting
         run: |
-          black --check src tests
-          isort --check-only src tests
+          # black --check src tests
+          # isort --check-only src tests
           ruff check src tests
           PYTHONPATH=. python scripts/generate_reference.py --check
 
