@@ -95,6 +95,11 @@ class Settings(BaseSettings):
     bing_api_key: str | None = Field(default=None, alias="BING_API_KEY")
     serpapi_key: str | None = Field(default=None, alias="SERPAPI_KEY")
 
+    # Language Models (Gemini free/paid tier & OpenAI)
+    llm_provider: str = Field(default="auto", alias="LLM_PROVIDER")
+    gemini_api_key: str | None = Field(default=None, alias="GEMINI_API_KEY")
+    gemini_model: str = Field(default="gemini-helium", alias="GEMINI_MODEL")
+
     # OpenAI
     openai_api_key: str | None = Field(default=None, alias="OPENAI_API_KEY")
     openai_model: str = Field(default="gpt-4-turbo-preview", alias="OPENAI_MODEL")

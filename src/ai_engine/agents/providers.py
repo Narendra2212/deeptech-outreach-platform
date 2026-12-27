@@ -144,13 +144,64 @@ class OpenAIModel:
         return content.strip()
 
 
-def get_default_model() -> OpenAIModel | RefusingModel:
-    """Return the configured provider, or one that refuses.
+class AgentServiceModel:
+    """Bridges legacy SkillAgent / src/agents callers onto the Postiz LLMProviderManager.
+
+    Unlocks free-tier Gemini (`gemini-helium`) and any future registered provider
+    for CFOAgent, FundraisingAgent, InvestorRelationsAgent, and the 30 named agents.
+    """
+
+    def __init__(self) -> None:
+        from apps.agent_service.providers.manager import LLMProviderManager
+
+        self._manager = LLMProviderManager()
+        active = self._manager.resolve_active()
+        if not active.required_env_vars:
+            raise ModelNotConfiguredError(
+                "No external LLM API key is configured. Set GEMINI_API_KEY (free tier) or OPENAI_API_KEY."
+            )
+        self.model = active.model_name
+        self.provider = active.identifier
+        self.last_usage: dict[str, int] | None = None
+
+    async def complete(self, prompt: str, *, system: str | None = None) -> str:
+        from apps.agent_service.providers.base import ProviderFailure
+
+        active = self._manager.resolve_active()
+        if not active.required_env_vars:
+            raise ModelNotConfiguredError(
+                "No external LLM API key is configured. Set GEMINI_API_KEY (free tier) or OPENAI_API_KEY."
+            )
+        try:
+            res = await active.complete(
+                system_prompt=system or "",
+                user_prompt=prompt,
+                max_tokens=2000,
+                temperature=0.0,
+            )
+        except ProviderFailure as exc:
+            raise ModelCallError(f"{active.identifier} request failed: {exc}") from exc
+
+        self.model = res.model
+        self.provider = active.identifier
+        self.last_usage = {"total": res.tokens_used}
+        if not res.text.strip():
+            raise ModelCallError(f"{active.identifier} returned an empty completion")
+        return res.text.strip()
+
+
+def get_default_model() -> AgentServiceModel | OpenAIModel | RefusingModel:
+    """Return the active provider via LLMProviderManager (Gemini/OpenAI/etc.), or refuse.
 
     Never raises: callers get a provider object either way, and an unconfigured
     deployment fails at generation time with a clear reason rather than at
     import time.
     """
+    try:
+        return AgentServiceModel()
+    except ModelNotConfiguredError:
+        pass
+
     try:
         return OpenAIModel()
     except ModelNotConfiguredError as exc:

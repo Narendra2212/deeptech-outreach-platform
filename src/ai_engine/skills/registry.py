@@ -45,7 +45,10 @@ __all__ = [
     "get_registry",
 ]
 
-SKILLS_ROOT = Path(__file__).resolve().parent
+# Shared zero-DB skill packs live in packages/skills/ so both the core platform
+# and the decoupled apps/agent_service microservice load the exact same 70 SKILL.md files.
+_SHARED_SKILLS_ROOT = Path(__file__).resolve().parents[3] / "packages" / "skills"
+SKILLS_ROOT = _SHARED_SKILLS_ROOT if _SHARED_SKILLS_ROOT.is_dir() else Path(__file__).resolve().parent
 
 #: Skills whose workflows require legal/accounting configuration and a
 #: professional review process before activation. Keyed by skill name, valued by

@@ -84,12 +84,24 @@ class SecretDescriptor:
 #: The credentials the UI may configure. Anything absent here is rejected.
 MANAGED_SECRETS: tuple[SecretDescriptor, ...] = (
     SecretDescriptor(
+        name="GEMINI_API_KEY",
+        label="Gemini API key (free tier supported)",
+        group="Language model",
+        help_text=(
+            "Free or paid Google AI Studio API key (aistudio.google.com/apikey). "
+            "Powers AI email personalization, rewrites, and outreach agents using "
+            "gemini-helium by default. Preferred automatically when set."
+        ),
+        required_for="Agent runs & AI email outreach",
+        placeholder="AIza...",
+    ),
+    SecretDescriptor(
         name="OPENAI_API_KEY",
         label="OpenAI API key",
         group="Language model",
         help_text=(
-            "Used by the CFO, fundraising and IR agents to draft text. Without "
-            "it, agents refuse to run rather than returning empty output."
+            "Optional alternative or fallback LLM provider for agents and drafting. "
+            "Configure either a free Gemini API key or an OpenAI API key."
         ),
         required_for="Agent runs",
         placeholder="sk-...",

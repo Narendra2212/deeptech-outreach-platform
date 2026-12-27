@@ -18,6 +18,14 @@ WORKDIR /opt/hyperframes
 RUN npm init -y >/dev/null \
     && npm install --no-audit --no-fund hyperframes@0.10.28 gsap@3.13.0
 
+# Build the React + TypeScript operator UI served at /app/
+FROM node:22-bookworm-slim as frontend-builder
+WORKDIR /frontend
+COPY frontend/package.json ./
+RUN npm install --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
+
 # Production stage
 FROM python:3.11-slim
 
@@ -49,6 +57,7 @@ RUN playwright install --with-deps --only-shell chromium \
 # src/ carries the operator interface too (src/dashboard/frontend), which the
 # API process serves at /ui -- there is no separate frontend build or image.
 COPY src/ ./src/
+COPY --from=frontend-builder /frontend/dist ./frontend/dist
 COPY alembic/ ./alembic/
 # alembic.ini lives under src/, not at the repo root. It is copied to the root
 # here because `alembic` resolves script_location relative to the config file's

@@ -603,6 +603,20 @@ def test_api_readiness_follows_what_is_configured(client):
     assert agents_after["missing"] == []
 
 
+def test_api_readiness_accepts_free_gemini_key(client):
+    client.put(
+        "/api/settings/credentials/GEMINI_API_KEY",
+        json={"value": "AIzaSyFreeTierKeyTest123456", "actor": "tester"},
+    )
+
+    body = client.get("/api/settings/readiness").json()
+    agents = next(f for f in body["features"] if f["key"] == "agents")
+    assert agents["ready"] is True
+    assert agents["missing"] == []
+    assert body["active_llm"]["provider"] == "gemini"
+    assert body["active_llm"]["model"] == "gemini-helium"
+
+
 def test_api_outreach_readiness_needs_every_gmail_credential(client):
     for name in ("GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET", "GMAIL_REFRESH_TOKEN"):
         client.put(

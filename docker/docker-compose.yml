@@ -13,6 +13,11 @@ services:
       - REDIS_URL=redis://redis:6379/0
       - CELERY_BROKER_URL=redis://redis:6379/1
       - CELERY_RESULT_BACKEND=redis://redis:6379/2
+      - AGENT_SERVICE_URL=http://agent-service:8100
+      - AGENT_SERVICE_TOKEN=${AGENT_SERVICE_TOKEN:-dev-agent-service-token}
+      - LLM_PROVIDER=${LLM_PROVIDER:-auto}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-helium}
       # Fixed throwaway key so the Settings page works out of the box locally.
       # Local only: it is in source control, so anything encrypted with it is
       # readable by anyone with this file. Production generates its own.
@@ -20,8 +25,23 @@ services:
     depends_on:
       - db
       - redis
+      - agent-service
     volumes:
       - ../data:/app/data
+
+  agent-service:
+    build:
+      context: ..
+      dockerfile: apps/agent_service/Dockerfile
+    ports:
+      - "8100:8100"
+    environment:
+      - AGENT_SERVICE_TOKEN=${AGENT_SERVICE_TOKEN:-dev-agent-service-token}
+      - LLM_PROVIDER=${LLM_PROVIDER:-auto}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-helium}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - OPENAI_MODEL=${OPENAI_MODEL:-gpt-4o-mini}
 
   worker:
     build:

@@ -7,7 +7,7 @@ from typing import Literal
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -54,12 +54,14 @@ from src.dashboard.backend.routers import (
 from src.database.connection import AsyncSessionLocal, engine, get_db
 from src.database.migrate import upgrade_database
 from src.database.models import Investor, Opportunity
+from src.platform.core.module import create_default_platform_module
 from src.utils.logging import configure_logging, get_logger
 
 #: Static assets for the operator interface. Served by this process rather than
 #: a separate web server: the UI is a handful of files with no build step, and
 #: a second deployable would be more to run than it is worth.
 FRONTEND_DIR = FilePath(__file__).resolve().parents[1] / "frontend"
+REACT_DIST_DIR = FilePath(__file__).resolve().parents[3] / "frontend" / "dist"
 
 logger = get_logger(__name__)
 settings = get_settings()
@@ -136,6 +138,9 @@ app.include_router(compliance_router.router)
 app.include_router(reports_router.router)
 app.include_router(sales_router.public_router)
 
+# Postiz-style declarative PlatformModule (registers routers, managers, DI container & middleware)
+create_default_platform_module().register(app)
+
 # Everything except the interface's own files and /health needs a signed-in
 # caller with the right permission; see src/core/middleware.py.
 install_guard(app, settings, AsyncSessionLocal)
@@ -157,6 +162,27 @@ if FRONTEND_DIR.is_dir():
     app.mount("/ui", StaticFiles(directory=FRONTEND_DIR, html=True), name="ui")
 else:  # pragma: no cover - only if the package was built without the frontend
     logger.warning("Frontend assets not found; /ui is unavailable", path=str(FRONTEND_DIR))
+
+
+if REACT_DIST_DIR.is_dir() and (REACT_DIST_DIR / "index.html").is_file():
+    react_assets_dir = REACT_DIST_DIR / "assets"
+    if react_assets_dir.is_dir():
+        app.mount("/app/assets", StaticFiles(directory=react_assets_dir), name="react_assets")
+
+    @app.get("/app", include_in_schema=False)
+    async def react_app_redirect() -> RedirectResponse:
+        return RedirectResponse(url="/app/", status_code=307)
+
+    @app.get("/app/{full_path:path}", include_in_schema=False)
+    async def react_app_spa(full_path: str):
+        candidate = (REACT_DIST_DIR / full_path).resolve()
+        if (
+            full_path
+            and candidate.is_file()
+            and REACT_DIST_DIR.resolve() in candidate.parents
+        ):
+            return FileResponse(candidate)
+        return FileResponse(REACT_DIST_DIR / "index.html")
 
 
 async def get_db_session() -> AsyncSession:

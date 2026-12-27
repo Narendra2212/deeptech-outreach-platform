@@ -1,0 +1,120 @@
+"""Segregated Ports (Interfaces) for the Campaigns bounded context (ISP + DIP)."""
+
+from __future__ import annotations
+
+from typing import Protocol
+
+from src.platform.modules.campaigns.domain import (
+    AudienceType,
+    CampaignEntity,
+    EmailTrackingRecord,
+    SendingPolicyEntity,
+    SuppressionEntity,
+)
+from src.platform.utils.excel_parser import ParsedRecipientRow
+
+
+class CampaignTrackingRepositoryPort(Protocol):
+    """Segregated port for Excel recipient ingestion, per-email dispatch ledger, and revert tracking."""
+
+    async def import_recipients(
+        self,
+        campaign: CampaignEntity,
+        rows: list[ParsedRecipientRow],
+        *,
+        suppressed_emails: set[str],
+        suppressed_domains: set[str],
+    ) -> dict[str, int]: ...
+
+    async def list_pending_dispatches(
+        self,
+        campaign: CampaignEntity,
+        *,
+        limit: int,
+    ) -> list[dict]: ...
+
+    async def record_dispatch_result(
+        self,
+        *,
+        campaign_id: int,
+        recipient_id: int,
+        message_id: int,
+        recipient_address: str,
+        step: int,
+        approver: str,
+        content_sha256: str,
+        provider: str,
+        provider_message_id: str | None,
+        thread_id: str | None,
+        rfc_message_id: str | None,
+        success: bool,
+        error_detail: str | None = None,
+    ) -> None: ...
+
+    async def list_sent_threads(self, campaign_id: int) -> dict[str, dict]: ...
+
+    async def record_revert(
+        self,
+        *,
+        campaign_id: int,
+        recipient_id: int,
+        audience: AudienceType,
+        reply_class: str,
+        reply_text: str,
+        replied_at,
+    ) -> None: ...
+
+    async def list_tracking_records(self, campaign_id: int) -> list[EmailTrackingRecord]: ...
+
+    async def update_recipient_email(
+        self,
+        *,
+        campaign_id: int,
+        recipient_id: int,
+        subject: str,
+        body_text: str,
+        written_by: str,
+        problem: str | None = None,
+    ) -> bool: ...
+
+
+class CampaignRepositoryPort(Protocol):
+    async def list_campaigns(
+        self,
+        *,
+        audiences: list[AudienceType],
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[CampaignEntity], int]: ...
+
+    async def get_by_id(self, campaign_id: int) -> CampaignEntity | None: ...
+
+    async def save(self, entity: CampaignEntity) -> CampaignEntity: ...
+
+    async def save_recipient_drafts(
+        self,
+        campaign_id: int,
+        drafts_by_recipient: dict[int, list[dict]],
+        *,
+        written_by: str,
+    ) -> int: ...
+
+
+class SuppressionRepositoryPort(Protocol):
+    async def list_active(self, *, limit: int = 500) -> list[SuppressionEntity]: ...
+
+    async def get_active_sets(self) -> tuple[set[str], set[str]]:
+        """Returns (suppressed_emails, suppressed_domains)."""
+        ...
+
+    async def add(self, entity: SuppressionEntity) -> SuppressionEntity: ...
+
+    async def lift(self, suppression_id: int, *, reason: str, actor: str) -> SuppressionEntity | None: ...
+
+
+class SendingPolicyRepositoryPort(Protocol):
+    async def list_all(self) -> list[SendingPolicyEntity]: ...
+
+    async def get_by_area(self, area: str) -> SendingPolicyEntity | None: ...
+
+    async def upsert(self, entity: SendingPolicyEntity) -> SendingPolicyEntity: ...

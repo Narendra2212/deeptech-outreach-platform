@@ -174,15 +174,33 @@ async def feature_readiness(session: AsyncSession = Depends(get_session)):
         "GMAIL_SENDER_ADDRESS",
     )
 
+    from apps.agent_service.providers.manager import LLMProviderManager
+
+    llm_manager = LLMProviderManager()
+    # Polymorphic provider check (Postiz rule: zero provider-specific `if` in generic code)
+    llm_secret_groups = [
+        cls.required_env_vars
+        for cls in llm_manager.visible_provider_classes()
+        if cls.required_env_vars
+    ]
+    llm_ready = any(ready(*secret_names) for secret_names in llm_secret_groups)
+    active_llm = llm_manager.describe_active()
+
     return {
         "encryption_configured": store.is_configured,
+        "active_llm": active_llm,
+        "llm_providers": llm_manager.list_providers(),
         "features": [
             {
                 "key": "agents",
-                "label": "Agent drafting",
-                "ready": ready("OPENAI_API_KEY"),
-                "missing": [] if ready("OPENAI_API_KEY") else ["OPENAI_API_KEY"],
-                "note": "Agents refuse to run without a language model provider.",
+                "label": "Agent drafting & AI outreach",
+                "ready": llm_ready,
+                "missing": [] if llm_ready else ["OPENAI_API_KEY"],
+                "note": (
+                    f"Active: {active_llm['provider']} ({active_llm['model']})"
+                    if llm_ready
+                    else "Add a free GEMINI_API_KEY (Google AI Studio) or an OPENAI_API_KEY."
+                ),
             },
             {
                 "key": "outreach_send",
