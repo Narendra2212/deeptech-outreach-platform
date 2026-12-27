@@ -8,6 +8,7 @@ from typing import Any
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.automation.jobs import JOBS
 from src.automation.models import AutomationRun, RunState
 from src.config.constants import DispatchStatus, MeetingStatus, MessageState
 from src.core.enums import ApprovalState, WorkState
@@ -187,8 +188,11 @@ async def next_actions(
     await _company_actions(session, by, until, add)
 
     if by.can("settings.write"):
+        # A job that was removed has nothing left to put right.
         for run in await session.scalars(
-            select(AutomationRun).where(AutomationRun.state == RunState.DEAD)
+            select(AutomationRun).where(
+                AutomationRun.state == RunState.DEAD, AutomationRun.job.in_(JOBS)
+            )
         ):
             add("automation", f"Automation failed: {run.job}", (run.error or "")[:200],
                 "#/automations/problems", run.finished_at)  # fmt: skip

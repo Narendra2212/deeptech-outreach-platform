@@ -49,7 +49,6 @@ def test_help_lists_every_command():
 
     assert result.exit_code == 0
     for command in (
-        "crawl",
         "discover-grants",
         "verify-emails",
         "rank",
@@ -307,7 +306,7 @@ async def test_search_failure_does_not_abort_collection():
 
 
 async def test_legacy_collect_all_shape_is_preserved():
-    """The crawler engine depends on this dictionary shape."""
+    """Callers depend on this dictionary shape."""
     search = StubSearch([Hit("https://skyfleet.io/", "SkyFleet", "Drones.")])
 
     rows = await StartupCollector(search).collect_all(["drone"])

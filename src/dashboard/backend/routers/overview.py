@@ -7,6 +7,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Query
 from sqlalchemy import func, or_, select
 
+from src.automation.jobs import JOBS
 from src.automation.models import AutomationRun, RunState
 from src.banking.models import BankLine
 from src.banking.service import waiting as bank_waiting
@@ -157,7 +158,12 @@ async def overview(session: Session, caller: Caller):
         tile("Blocked tasks", blocked, "#/inbox", alert=True)
 
     if caller.can("settings.read"):
-        failed = await _count(session, AutomationRun, AutomationRun.state == RunState.DEAD)
+        failed = await _count(
+            session,
+            AutomationRun,
+            AutomationRun.state == RunState.DEAD,
+            AutomationRun.job.in_(JOBS),
+        )
         tile("Automation failures", failed, "#/automations/problems", "waiting for a person",
              alert=failed)  # fmt: skip
     if caller.can("sales.read"):

@@ -40,40 +40,6 @@ def _fail(message: str, *, code: int = 1) -> None:
     raise typer.Exit(code=code)
 
 
-@app.command()
-def crawl(
-    sectors: list[str] | None = typer.Option(None, "--sector", "-s", help="Sectors to crawl"),
-    countries: list[str] | None = typer.Option(None, "--country", "-c", help="Countries to target"),
-    opportunity_types: list[str] | None = typer.Option(
-        None, "--type", "-t", help="Opportunity types"
-    ),
-    investors: bool = typer.Option(False, "--investors", "-i", help="Crawl investors"),
-    startups: bool = typer.Option(False, "--startups", "-st", help="Crawl startups"),
-    full: bool = typer.Option(False, "--full", "-f", help="Full crawl"),
-):
-    """Run the web crawler."""
-    configure_logging()
-    with Progress(
-        SpinnerColumn(), TextColumn("[progress.description]{task.description}"), console=console
-    ) as progress:
-        progress.add_task("Crawling...", total=None)
-
-        from src.crawler.engine import CrawlerEngine
-
-        async def _run():
-            engine = CrawlerEngine()
-            if full:
-                return await engine.run_full_crawl()
-            if investors:
-                return await engine.crawl_investors(sectors, countries)
-            if startups:
-                return await engine.crawl_startups(sectors, countries)
-            return await engine.crawl_opportunities(sectors, countries, opportunity_types)
-
-        results = asyncio.run(_run())
-    console.print_json(data=results)
-
-
 @app.command(name="discover-grants")
 def discover_grants(
     countries: list[str] | None = typer.Option(None, "--country", "-c"),

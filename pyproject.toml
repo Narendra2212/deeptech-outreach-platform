@@ -24,7 +24,6 @@ classifiers = [
 
 dependencies = [
     # Web Crawling
-    "scrapy>=2.11.0",
     "playwright>=1.40.0",
     "beautifulsoup4>=4.12.0",
     # The article of a web page without its menus and banners (Apache-2.0).
@@ -66,7 +65,7 @@ dependencies = [
     "pydantic-settings>=2.1.0",
 
     # Credential encryption. src/config/secrets.py imports cryptography.fernet
-    # directly; it was previously present only transitively via scrapy.
+    # directly.
     "cryptography>=42.0.0",
 
     # Time zones for legal deadlines. The slim image has none of its own.
@@ -232,8 +231,7 @@ extend-immutable-calls = [
 
 [tool.pytest.ini_options]
 minversion = "7.0"
-# `slow` is deselected by default: those tests crawl the live internet, so a
-# plain `pytest` run would hang on network I/O rather than report a result.
+# `slow` is deselected by default: for tests that need the live internet.
 # Run them deliberately with `pytest -m slow`.
 addopts = "-ra -q --strict-markers --cov=src --cov-report=term-missing -m 'not slow'"
 testpaths = ["tests"]

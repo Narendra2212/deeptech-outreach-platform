@@ -285,9 +285,6 @@ class StartupCollector:
         return result
 
     async def collect_all(self, sectors: list[str] | None = None) -> list[dict[str, Any]]:
-        """Collect startups as plain dictionaries.
-
-        Retained for the existing crawler engine, which expects this shape.
-        """
+        """Collect startups as plain dictionaries."""
         result = await self.collect(sectors)
         return [s.as_dict() for s in result.startups]

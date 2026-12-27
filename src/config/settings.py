@@ -125,20 +125,13 @@ class Settings(BaseSettings):
     verify_emails: bool = Field(default=True, alias="VERIFY_EMAILS")
     smtp_timeout: int = Field(default=10, alias="SMTP_TIMEOUT")
 
-    # Crawler
+    # Reading websites
     crawl_delay: float = Field(default=2.0, alias="CRAWL_DELAY")
-    max_concurrent_requests: int = Field(default=16, alias="MAX_CONCURRENT_REQUESTS")
-    download_timeout: int = Field(default=30, alias="DOWNLOAD_TIMEOUT")
     robotstxt_obey: bool = Field(default=True, alias="ROBOTSTXT_OBEY")
     user_agent: str = Field(
         default="DeepTechOutreachBot/1.0 (+https://deeptech-outreach.com/bot)",
         alias="USER_AGENT",
     )
-
-    # Proxy
-    proxy_url: str | None = Field(default=None, alias="PROXY_URL")
-    proxy_username: str | None = Field(default=None, alias="PROXY_USERNAME")
-    proxy_password: str | None = Field(default=None, alias="PROXY_PASSWORD")
 
     # Logging
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
@@ -161,6 +154,11 @@ class Settings(BaseSettings):
     @property
     def is_development(self) -> bool:
         return self.app_env.lower() == "development"
+
+    def refuse_weak_secrets(self) -> None:
+        """The key that signs unsubscribe and media links must not be one anybody can look up."""
+        if self.is_production and (self.secret_key == "change-me" or len(self.secret_key) < 32):
+            raise RuntimeError("SECRET_KEY must be a random value of 32 characters or more")
 
 
 @lru_cache

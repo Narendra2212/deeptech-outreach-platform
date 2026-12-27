@@ -16,7 +16,7 @@ const problems = [];
 const browser = await chromium.launch();
 
 async function open() {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const context = await browser.newContext({ timezoneId: 'Asia/Kolkata', viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
   page.on('pageerror', (e) => problems.push(`script: ${e.message}`));
@@ -320,7 +320,7 @@ try {
   await press(founder, 'Create link');
   const address = await founder.locator('dialog[open] [name=url]').inputValue();
   await fill(founder, {});
-  const visitor = await (await browser.newContext()).newPage();
+  const visitor = await (await browser.newContext({ timezoneId: 'Asia/Kolkata' })).newPage();
   await visitor.goto(address);
   assert.equal(await visitor.locator('img').count(), 0, 'text must never become markup');
   const [plan] = await Promise.all([visitor.waitForEvent('download'), visitor.locator('li a').click()]);
@@ -449,7 +449,8 @@ try {
   await founder.getByText('Next: Why ropes').waitFor();
 
   // A prototype: a plan, a budget, an approved order, its bill, and the proof that it works.
-  const day = (n) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+  // The company's date, which is hours ahead of UTC.
+  const day = (n) => new Date(Date.now() + 5.5 * 3_600_000 + n * 86_400_000).toISOString().slice(0, 10);
   const putFile = (name) => founder.locator('dialog[open] [name=file]').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(`${name} ${tag}`) });
   await go(founder, 'projects');
   await press(founder, 'New project');

@@ -151,7 +151,7 @@ Docling brings a large machine-learning dependency tree, so it stays optional.
 |---|---|---|
 | Dependency (**not** vendored) | `src/crawler/adapters/crawl4ai_adapter.py` | Adapter **done** (`0eb2962`), not run against a live page |
 
-Scrapy remains the primary structured crawler. Crawl4AI is for JavaScript-heavy
+A plain page read comes first; the Scrapy crawler was removed. Crawl4AI is for JavaScript-heavy
 and dynamic public funding pages only. The two must not crawl the same URL.
 Requires URL-level deduplication, rate limits, retry control, robots/terms
 compliance and source attribution.

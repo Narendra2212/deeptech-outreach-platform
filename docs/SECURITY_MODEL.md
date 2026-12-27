@@ -37,6 +37,14 @@ not exist yet.
 | Finding out who has an account | Sign-in, sign-up and reset give the same answer either way |
 | Strangers signing up | An account needs a confirmed address and an administrator's yes |
 | Flooding | Sign-up, reset and links are limited by address and by email, and account mail by day |
+| Flooding the whole platform | 600 calls a minute from one address, 60 to pages without sign-in, and a ten-minute pause after 100 refused ones (`src/core/limits.py`). Without a sign-in a request can be 64 KB at most |
+| Someone keeps trying passwords | Administrators are told once a day when 20 or more sign-ins failed; Administration › Security shows the count and locked accounts |
+| Addresses in search results, feeds and webhooks that lead into our own network | Only public addresses are connected to, checked on the connection itself and after every redirect (`src/utils/public_net.py`) |
+| Another website using a person's sign-in | No other site is allowed to call the API; studio forms must come from the same address |
+| Formulas in exported lists | Neutralised in every CSV and Excel file |
+| A guessable signing secret | The live server does not start without a random `SECRET_KEY` |
+| An intruder inside a container | An ordinary user, no system rights, no way to gain any, a process limit; the web server reaches only the API |
+| Build steps changed by somebody else | Actions are pinned to a commit and may only read the code; only the deploy steps can ask for AWS access |
 | Old access | Grants and accounts can have an end date; unused access is pointed out each month |
 | Someone leaves | Suspending an account ends its sessions |
 | Giving oneself power | A person can only grant permissions they hold |
@@ -66,7 +74,7 @@ approved records, and a missing model key raises an error rather than producing 
 
 ## Gaps
 
-Uploaded files are not scanned for viruses. No single sign-on, no request limit beyond the sign-in pages, or outside
-penetration test. The master encryption key has no rotation path.
+Uploaded files are not scanned for viruses. No single sign-on or outside
+penetration test. Limits are per address, so they do not stop a flood from very many. The master encryption key has no rotation path.
 The second step works by code, which a convincing fake page could still ask for; passkeys are not built. ERPNext logins
 bypass platform approvals (see the status file).

@@ -9,6 +9,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.crm.directory import safe_cell
 from src.database.models import Investor, Opportunity, Startup
 from src.utils.logging import get_logger
 
@@ -117,7 +118,7 @@ class DataExporter:
                 media_type="text/csv",
                 headers={"Content-Disposition": "attachment; filename=empty.csv"},
             )
-        df = pd.DataFrame(data)
+        df = pd.DataFrame(data).map(safe_cell)
         output = io.StringIO()
         df.to_csv(output, index=False)
         output.seek(0)
@@ -135,7 +136,7 @@ class DataExporter:
                 io.BytesIO(),
                 media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             )
-        df = pd.DataFrame(data)
+        df = pd.DataFrame(data).map(safe_cell)
         output = io.BytesIO()
         df.to_excel(output, index=False, engine="openpyxl")
         output.seek(0)

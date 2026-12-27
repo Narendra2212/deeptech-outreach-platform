@@ -223,21 +223,6 @@ async def grant_deadlines(ctx: Context) -> dict[str, Any]:
     }
 
 
-async def crawl(ctx: Context) -> dict[str, Any]:
-    from src.crawler.engine import CrawlerEngine
-
-    return await CrawlerEngine().run_full_crawl()
-
-
-async def deep_crawl(ctx: Context) -> dict[str, Any]:
-    from src.crawler.engine import CrawlerEngine
-
-    return await CrawlerEngine().crawl_opportunities(
-        sectors=["ai", "drone", "robotics", "aerospace", "defence"],
-        countries=["india", "usa", "uk", "israel", "singapore"],
-    )
-
-
 async def check_addresses(ctx: Context) -> dict[str, Any]:
     from src.database.models import Contact
     from src.database.types import utcnow
@@ -370,10 +355,12 @@ async def stuck_work(ctx: Context) -> dict[str, Any]:
 
 
 async def look_over_access(ctx: Context) -> dict[str, Any]:
-    from src.core.access import protect, review
+    from src.core.access import protect, review, watch_sign_ins
     from src.core.accounts import tidy
 
-    told = (await review(ctx.session))["told"] + (await protect(ctx.session))["told"]
+    told = 0
+    for look in (review, protect, watch_sign_ins):
+        told += (await look(ctx.session))["told"]
     return {"told": told, "forgotten": await tidy(ctx.session)}
 
 
@@ -497,23 +484,13 @@ _ALL = (
         retries=0, minutes=60,
     ),
     Job(
-        "crawl-opportunities", "Crawl funding opportunities",
-        "Reads the configured opportunity sources.",
-        "fundraising", "30 2 * * *", crawl, None, minutes=60,
-    ),
-    Job(
-        "deep-crawl", "Crawl funding opportunities in depth",
-        "A wider weekly search across sectors and countries.",
-        "fundraising", "30 3 * * 0", deep_crawl, None, minutes=60,
-    ),
-    Job(
         "check-addresses", "Check email addresses",
         "Checks up to 100 imported addresses that were never verified. Sends nothing.",
         "fundraising", "30 4 * * *", check_addresses,
     ),
     Job(
         "deduplicate", "Remove duplicate records",
-        "Merges exact duplicates among crawled opportunities, investors and contacts.",
+        "Merges exact duplicates among opportunities, investors and contacts.",
         "fundraising", "30 5 * * 1", deduplicate, None,
     ),
     Job(
@@ -562,7 +539,7 @@ _ALL = (
     Job(
         "look-over-access", "Look over access",
         "Reminds people of access that ends or is no longer used, and of the second sign-in "
-        "step. Forgets old sign-in notes and spent links.",
+        "step. Points out many failed sign-ins. Forgets old sign-in notes and spent links.",
         "settings", "25 5 * * *", look_over_access,
         approval="It takes nothing away. An administrator decides.",
     ),

@@ -2,15 +2,20 @@
 
 import asyncio
 from typing import Any
+from urllib.parse import urljoin
 
 import aiohttp
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 from src.config.settings import get_settings
 from src.utils.logging import get_logger
+from src.utils.public_net import PublicOnly, check_public
 
 logger = get_logger(__name__)
 settings = get_settings()
+
+MAX_REDIRECTS = 5
+MAX_BYTES = 5_000_000
 
 
 class RateLimiter:
@@ -40,7 +45,11 @@ class RateLimiter:
 
 
 class AsyncHTTPClient:
-    """Async HTTP client with built-in rate limiting and retries."""
+    """Async HTTP client with built-in rate limiting and retries.
+
+    Many of the addresses come from search results and from links on other
+    people's pages, so only public ones are opened, also after a redirect.
+    """
 
     def __init__(
         self,
@@ -65,6 +74,7 @@ class AsyncHTTPClient:
         self._session = aiohttp.ClientSession(
             timeout=self.timeout,
             headers=self._headers,
+            connector=aiohttp.TCPConnector(resolver=PublicOnly()),
         )
         return self
 
@@ -85,14 +95,32 @@ class AsyncHTTPClient:
             raise RuntimeError("Client not initialized. Use async context manager.")
 
         logger.debug("Fetching URL", url=url)
-        response = await self._session.get(url, **kwargs)
-        response.raise_for_status()
-        return response
+        for _ in range(MAX_REDIRECTS + 1):
+            check_public(url)
+            response = await self._session.get(url, **kwargs, allow_redirects=False)
+            if response.status not in (301, 302, 303, 307, 308):
+                response.raise_for_status()
+                return response
+            response.release()
+            target = urljoin(url, response.headers.get("Location", ""))
+            if urljoin(target, "/") != urljoin(url, "/"):
+                # A key meant for one host is not carried to another.
+                kwargs.pop("headers", None)
+            url = target
+            # The new address carries its own query.
+            kwargs.pop("params", None)
+        raise ValueError(f"{url} redirects too many times")
 
     async def get_text(self, url: str, **kwargs) -> str:
         """Get text content from URL."""
         response = await self.get(url, **kwargs)
-        return await response.text()
+        body = bytearray()
+        async for chunk in response.content.iter_chunked(65536):
+            body += chunk
+            if len(body) > MAX_BYTES:
+                break
+        response.release()
+        return bytes(body[:MAX_BYTES]).decode(response.charset or "utf-8", "replace")
 
     async def get_json(self, url: str, **kwargs) -> Any:
         """Get JSON content from URL."""

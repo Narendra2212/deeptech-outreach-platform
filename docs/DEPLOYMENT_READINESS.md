@@ -129,7 +129,6 @@ DATABASE_URL=postgresql://... python -m pytest tests
 |---|---|---|
 | Unit | 650 | SQLite / in-process |
 | Integration | 16 | **Live PostgreSQL 16.4** — skipped if `DATABASE_URL` is unset |
-| Deselected | 2 | Live-internet crawler, `-m slow` |
 | Skipped | 1 | Crawl4AI missing-dependency path, moot once installed |
 
 Integration tests run on PostgreSQL specifically to prove what SQLite cannot:
@@ -335,9 +334,6 @@ VERIFY_DATABASE_URL=postgresql+psycopg2://... python scripts/verify_migrations.p
 
 # Full suite, including integration tests
 DATABASE_URL=postgresql://... python -m pytest tests
-
-# Live-internet crawler tests, opt-in
-python -m pytest -m slow tests/integration/test_crawler.py
 
 # Dependency conflicts
 python -m pip check

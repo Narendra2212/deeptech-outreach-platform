@@ -3,10 +3,10 @@
 Crawl4AI (https://github.com/unclecode/crawl4ai, Apache-2.0) is a **pinned
 dependency**, not vendored.
 
-Scrapy stays primary
---------------------
-The existing Scrapy engine remains the structured crawler for everything it can
-already handle. This adapter exists only for pages Scrapy cannot render:
+A plain read comes first
+------------------------
+A plain HTTP read (`src/utils/site.py`) is used for everything it can
+handle. This adapter exists only for pages it cannot render:
 client-side funding portals, dynamic opportunity listings, and pages where
 HTML-to-Markdown extraction is genuinely better than selector scraping.
 
@@ -55,7 +55,7 @@ __all__ = [
 # blocked. Harmless, but it pollutes production logs, so it is off by default.
 os.environ.setdefault("CRAWL4AI_NO_CLOUD_NOTICE", "1")
 
-#: Signals that a page is rendered client-side and Scrapy will see little.
+#: Signals that a page is rendered client-side and a plain read will see little.
 _JS_MARKERS = (
     "__next_data__",
     "window.__nuxt__",
@@ -196,14 +196,14 @@ class Crawl4AIAdapter:
 
     @staticmethod
     def should_use(
-        url: str, *, html_sample: str | None = None, scrapy_text_length: int | None = None
+        url: str, *, html_sample: str | None = None, plain_text_length: int | None = None
     ) -> CrawlDecision:
         """Decide whether this URL needs rendering.
 
         Args:
             url: Target URL.
             html_sample: HTML already fetched cheaply, if any.
-            scrapy_text_length: Visible text Scrapy extracted. A near-empty
+            plain_text_length: Visible text a plain read found. A near-empty
                 result from a 200 response is the clearest signal that a page is
                 rendered client-side.
 
@@ -215,11 +215,11 @@ class Crawl4AIAdapter:
         if host in _JS_HOSTS:
             return CrawlDecision(url, "crawl4ai", f"{host} is known to require rendering")
 
-        if scrapy_text_length is not None and scrapy_text_length < 200:
+        if plain_text_length is not None and plain_text_length < 200:
             return CrawlDecision(
                 url,
                 "crawl4ai",
-                f"Scrapy extracted only {scrapy_text_length} characters, "
+                f"A plain read found only {plain_text_length} characters, "
                 f"which suggests the page renders client-side",
             )
 
@@ -229,7 +229,7 @@ class Crawl4AIAdapter:
                 if marker in lowered:
                     return CrawlDecision(url, "crawl4ai", f"page markup contains {marker!r}")
 
-        return CrawlDecision(url, "scrapy", "static HTML is sufficient")
+        return CrawlDecision(url, "plain", "static HTML is sufficient")
 
     # -- fetching --------------------------------------------------------
 
@@ -385,7 +385,7 @@ class CrawlRouter:
         url: str,
         *,
         html_sample: str | None = None,
-        scrapy_text_length: int | None = None,
+        plain_text_length: int | None = None,
     ) -> CrawlDecision:
         """Return the engine for a URL, deciding once and remembering."""
         canonical = normalize_url(url)
@@ -395,7 +395,7 @@ class CrawlRouter:
         decision = self.adapter.should_use(
             canonical,
             html_sample=html_sample,
-            scrapy_text_length=scrapy_text_length,
+            plain_text_length=plain_text_length,
         )
         decision.url = canonical
         self._routed[canonical] = decision
@@ -408,7 +408,7 @@ class CrawlRouter:
         two spellings of the same URL must yield one entry, or the page would be
         fetched twice.
         """
-        buckets: dict[str, list[str]] = {"scrapy": [], "crawl4ai": []}
+        buckets: dict[str, list[str]] = {"plain": [], "crawl4ai": []}
         placed: set[str] = set()
 
         for url in urls:

@@ -23,7 +23,17 @@ unreachable.
 - **Overdue tasks and approvals** on the overview.
 - **Audit trail**, Admin › Audit: entries marked *unverified* came from the shared key.
 
+- **Administration › Security.** Every check should say yes. Look at failed sign-ins and locked
+  accounts.
+- **The server's own software**, once a month: `sudo dnf check-release-update` shows newer
+  releases of Amazon Linux. Take a disk copy, upgrade with the release it names, restart, and
+  see that the site answers. Then `docker compose pull db redis caddy` for theirs.
+
 ## Upgrading
+
+`docker-compose.prod.yml`, `Caddyfile`, `deploy.sh` and `backup.sh` are not part of the image.
+When one changes, copy it to the server, then run `sudo ./deploy.sh restart`.
+
 
 Migrations run when the API starts, under a lock, so several processes are safe.
 Back up first. To go back, restore the backup with the previous image; `alembic
@@ -39,3 +49,4 @@ downgrade` works but discards data in the tables it removes.
 | Settings refuses to save | `SECRET_ENCRYPTION_KEY` is not set |
 | Sales invoice refused | GST has not been classified; see the administrator guide |
 | Nothing is sent | Gmail credentials missing, or the worker is stopped |
+| "Too many requests" | One address made too many calls, or showed a wrong key too often. It ends by itself within ten minutes |

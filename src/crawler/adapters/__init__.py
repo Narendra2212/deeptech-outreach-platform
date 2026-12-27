@@ -1,4 +1,4 @@
-"""Optional crawler adapters. Scrapy remains the primary engine."""
+"""Optional crawler adapters. A plain page read comes first."""
 
 from src.crawler.adapters.crawl4ai_adapter import (
     Crawl4AIAdapter,

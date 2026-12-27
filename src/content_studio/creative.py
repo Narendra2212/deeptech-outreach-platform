@@ -86,6 +86,8 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 
+from src.utils.public_net import public_opener
+
 from . import (
     adobe_express,
     jobs,
@@ -362,7 +364,7 @@ def download_to(url: str, destination: Path, *, max_bytes: int, timeout: int = 3
     except ValueError as exc:
         raise vizard.VizardRefused(str(exc)) from None
 
-    opener = urllib.request.build_opener(_NoRedirect)
+    opener = public_opener(_NoRedirect)
     request = urllib.request.Request(url, headers={"User-Agent": "Aerora Dynamics-GrowthOS/1.0"})
     total = 0
     destination.parent.mkdir(parents=True, exist_ok=True)

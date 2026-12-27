@@ -20,7 +20,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.banking.models import BankLine, LineState
-from src.compliance.service import today
+from src.compliance.service import end_of, today
 from src.config.constants import CommitmentStatus
 from src.config.settings import Settings
 from src.core.approvals import ApprovalService
@@ -1000,7 +1000,7 @@ async def _arrived(session: AsyncSession, currency: str, after: date) -> Decimal
         select(func.sum(Commitment.amount)).where(
             Commitment.status == CommitmentStatus.WIRED,
             Commitment.currency == currency,
-            func.date(Commitment.wired_at) > after,
+            Commitment.wired_at > end_of(after),
         )
     )
     customers = None
