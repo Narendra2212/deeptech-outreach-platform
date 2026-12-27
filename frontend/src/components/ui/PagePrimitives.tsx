@@ -33,7 +33,7 @@ export function PageHeader({
       {tabs && tabs.length > 0 && onTabChange ? (
         <div
           role="tablist"
-          className="mt-4 flex items-center gap-1.5 overflow-x-auto pb-1"
+          className="mt-4 inline-flex items-center gap-1 overflow-x-auto rounded-[12px] bg-[var(--btn-simple)] p-1"
         >
           {tabs.map((tab) => {
             const active = tab.id === activeTab;
@@ -45,10 +45,10 @@ export function PageHeader({
                 aria-selected={active}
                 onClick={() => onTabChange(tab.id)}
                 className={cn(
-                  'flex items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-semibold transition-[transform,background-color,border-color,color] duration-150 active:scale-[0.97] cursor-pointer',
+                  'flex items-center gap-1.5 whitespace-nowrap rounded-[9px] px-3 py-1.5 text-xs font-semibold transition-all duration-150 active:scale-[0.97] cursor-pointer',
                   active
-                    ? 'border-[var(--accent)] bg-[var(--accent)] text-white shadow-[var(--shadow-sm)]'
-                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)]',
+                    ? 'bg-[var(--surface-inner)] text-[var(--ink)] shadow-[var(--shadow-sm)]'
+                    : 'text-[var(--text-blur)] hover:text-[var(--ink)]',
                 )}
               >
                 <span>{tab.label}</span>
@@ -57,8 +57,8 @@ export function PageHeader({
                     className={cn(
                       'rounded-full px-1.5 py-0.2 text-[11px] tabular-nums',
                       active
-                        ? 'bg-white/20 text-white'
-                        : 'bg-[var(--surface-subtle)] text-[var(--subtle)]',
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)]'
+                        : 'bg-[var(--surface-inner)]/70 text-[var(--subtle)]',
                     )}
                   >
                     {tab.count}
@@ -81,11 +81,14 @@ export function StatStrip({ items }: StatStripProps) {
   return (
     <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
       {items.map((item) => (
-        <div key={item.label} className="glass-panel rounded-[18px] px-4 py-3.5">
+        <div
+          key={item.label}
+          className="rounded-[12px] border border-[var(--line-color)] bg-[var(--table-header)] px-4 py-3.5 transition-colors hover:bg-[var(--box-hover)]"
+        >
           <div className="text-xs font-medium text-[var(--muted)]">{item.label}</div>
           <div
             className={cn(
-              'mt-1 text-lg font-bold tabular-nums tracking-[-0.02em]',
+              'mt-1 text-xl font-bold tabular-nums tracking-[-0.02em]',
               item.tone === 'ok'
                 ? 'text-[var(--ok-ink)]'
                 : item.tone === 'warn'
@@ -117,14 +120,14 @@ export function Panel({ title, description, actions, children, className, noPadd
   return (
     <section
       className={cn(
-        'glass-panel overflow-hidden rounded-[20px]',
+        'overflow-hidden rounded-[12px] border border-[var(--line-color)] bg-[var(--surface-inner)]',
         className,
       )}
     >
       {title || actions ? (
-        <div className="flex items-center justify-between gap-3 border-b border-[var(--border)] px-5 py-3.5">
+        <div className="flex items-center justify-between gap-3 border-b border-[var(--line-color)] bg-[var(--table-header)] px-5 py-3.5">
           <div className="min-w-0">
-            {title ? <h2 className="text-sm font-bold text-[var(--ink)]">{title}</h2> : null}
+            {title ? <h2 className="text-sm font-semibold text-[var(--ink)]">{title}</h2> : null}
             {description ? <p className="text-xs text-[var(--muted)]">{description}</p> : null}
           </div>
           {actions ? <div className="flex items-center gap-2 shrink-0">{actions}</div> : null}
@@ -145,7 +148,7 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="glass-panel flex flex-col items-center justify-center rounded-[20px] border-dashed px-6 py-10 text-center">
+    <div className="flex flex-col items-center justify-center rounded-[12px] border border-dashed border-[var(--border-strong)] bg-[var(--table-header)] px-6 py-10 text-center">
       <p className="text-sm font-semibold text-[var(--ink)]">{title}</p>
       {description ? <p className="mt-1 max-w-md text-xs text-[var(--muted)]">{description}</p> : null}
       {action ? <div className="mt-4">{action}</div> : null}

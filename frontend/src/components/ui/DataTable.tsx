@@ -136,15 +136,15 @@ export function DataTable<T = any>({
           action={query ? undefined : emptyAction}
         />
       ) : (
-        <div className="glass-panel overflow-x-auto rounded-[20px]">
+        <div className="overflow-x-auto rounded-[12px] border border-[var(--line-color)] bg-[var(--surface-inner)]">
           <table className="w-full border-collapse text-left text-sm">
             <thead>
-              <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-xs font-medium text-[var(--muted)]">
+              <tr className="border-b border-[var(--line-color)] bg-[var(--table-header)] text-xs font-semibold text-[var(--muted)]">
                 {columns.map((col) => (
                   <th
                     key={col.key}
                     className={cn(
-                      'px-3.5 py-2.5 whitespace-nowrap',
+                      'px-4 py-3 whitespace-nowrap',
                       col.align === 'right' && 'text-right',
                       col.sortable && 'cursor-pointer select-none hover:text-[var(--ink)]',
                       col.className,
@@ -165,21 +165,21 @@ export function DataTable<T = any>({
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--border)]">
+            <tbody className="divide-y divide-[var(--line-color)]">
               {filtered.map((row, i) => (
                 <tr
                   key={rowKey(row, i)}
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
                   className={cn(
                     'transition-colors duration-100',
-                    onRowClick ? 'cursor-pointer hover:bg-[var(--surface-hover)]' : 'hover:bg-[var(--surface-hover)]/60',
+                    onRowClick ? 'cursor-pointer hover:bg-[var(--box-hover)]' : 'hover:bg-[var(--box-hover)]/70',
                   )}
                 >
                   {columns.map((col) => (
                     <td
                       key={col.key}
                       className={cn(
-                        'px-3.5 py-2.5 align-middle text-[var(--ink)]',
+                        'px-4 py-3 align-middle text-[var(--ink)]',
                         col.align === 'right' && 'text-right tabular-nums',
                         col.className,
                       )}

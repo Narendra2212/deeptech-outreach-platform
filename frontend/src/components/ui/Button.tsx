@@ -16,16 +16,16 @@ const variantStyles: Record<Variant, string> = {
   primary:
     'bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] border border-transparent shadow-[var(--shadow-sm)]',
   secondary:
-    'bg-[var(--surface-solid,var(--surface))] text-[var(--ink)] border border-[var(--border-strong)] hover:bg-[var(--surface-hover)]',
+    'bg-[var(--btn-simple)] text-[var(--ink)] border border-[var(--line-color)] hover:bg-[var(--box-hover)]',
   ghost:
-    'bg-transparent text-[var(--muted)] border border-transparent hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]',
+    'bg-transparent text-[var(--muted)] border border-transparent hover:bg-[var(--box-hover)] hover:text-[var(--ink)]',
   danger:
     'bg-[var(--bad-bg)] text-[var(--bad-ink)] border border-[var(--bad-border)] hover:opacity-90',
 };
 
 const sizeStyles: Record<Size, string> = {
-  sm: 'h-8 px-3 text-xs gap-1.5 rounded-xl',
-  md: 'h-9 px-4 text-sm gap-2 rounded-xl',
+  sm: 'h-8 px-3 text-xs gap-1.5 rounded-[10px]',
+  md: 'h-9 px-4 text-sm gap-2 rounded-[10px]',
 };
 
 export function Button({

@@ -26,8 +26,12 @@ export function WorkspaceHub({ hubLabel, sections, activeId }: WorkspaceHubProps
   return (
     <div>
       {sections.length > 1 ? (
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
-          <div className="flex items-center gap-1.5 overflow-x-auto" role="navigation" aria-label={hubLabel}>
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line-color)] pb-3.5">
+          <div
+            className="inline-flex items-center gap-1 overflow-x-auto rounded-[12px] bg-[var(--btn-simple)] p-1"
+            role="navigation"
+            aria-label={hubLabel}
+          >
             {sections.map((s) => {
               const active = s.id === current.id;
               return (
@@ -36,10 +40,10 @@ export function WorkspaceHub({ hubLabel, sections, activeId }: WorkspaceHubProps
                   type="button"
                   onClick={() => navigate(s.path)}
                   className={cn(
-                    'rounded-md px-3 py-1.5 text-xs font-medium transition-colors duration-100 whitespace-nowrap cursor-pointer',
+                    'rounded-[9px] px-3.5 py-1.5 text-xs font-semibold transition-all duration-150 whitespace-nowrap active:scale-[0.97] cursor-pointer',
                     active
-                      ? 'bg-[var(--ink)] text-[var(--canvas)]'
-                      : 'text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]',
+                      ? 'bg-[var(--surface-inner)] text-[var(--ink)] shadow-[var(--shadow-sm)]'
+                      : 'text-[var(--text-blur)] hover:text-[var(--ink)]',
                   )}
                 >
                   {s.label}

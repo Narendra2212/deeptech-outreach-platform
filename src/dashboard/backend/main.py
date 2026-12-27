@@ -53,6 +53,7 @@ from src.dashboard.backend.routers import (
 from src.database.connection import AsyncSessionLocal, engine, get_db
 from src.database.migrate import upgrade_database
 from src.database.models import Investor, Opportunity
+from src.platform.core.module import create_default_platform_module
 from src.utils.logging import configure_logging, get_logger
 
 #: Static assets for the operator interface. Served by this process rather than
@@ -136,6 +137,9 @@ app.include_router(overview_router.router)
 app.include_router(compliance_router.router)
 app.include_router(reports_router.router)
 app.include_router(sales_router.public_router)
+
+# Postiz-style declarative PlatformModule (registers routers, managers, DI container & middleware)
+create_default_platform_module().register(app)
 
 # Everything except the interface's own files and /health needs a signed-in
 # caller with the right permission; see src/core/middleware.py.

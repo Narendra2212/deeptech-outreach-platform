@@ -1,74 +1,348 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Pause, Play, Plus, Sparkles } from 'lucide-react';
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import {
+  CheckCircle2,
+  FileSpreadsheet,
+  Globe,
+  Mail,
+  MessageSquareReply,
+  Pause,
+  Play,
+  Plus,
+  RefreshCw,
+  Save,
+  Send,
+  ShieldBan,
+  Sparkles,
+  Upload,
+  Wand2,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/Button';
 import { DataTable } from '@/components/ui/DataTable';
-import { PageHeader, Panel } from '@/components/ui/PagePrimitives';
+import { PageHeader, Panel, StatStrip } from '@/components/ui/PagePrimitives';
 import { FormDrawer, SlideOver } from '@/components/ui/SlideOver';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { api, formatDateTime } from '@/lib/api';
+import { cn } from '@/lib/cn';
+import { useJelly } from '@/lib/jelly';
+
+interface CampaignItem {
+  id: number;
+  name: string;
+  audience: 'customers' | 'investors';
+  state: string;
+  sender_name: string;
+  daily_limit: number;
+  created_by: string;
+  approved_by?: string | null;
+  steps?: { position: number; wait_days: number; subject?: string | null; body: string }[];
+  updated_at?: string | null;
+  created_at?: string | null;
+}
+
+interface EmailRow {
+  recipient_id: number;
+  message_id?: number | null;
+  full_name: string;
+  email: string;
+  organization: string;
+  role?: string | null;
+  step: number;
+  subject: string;
+  body_preview: string;
+  body_text?: string;
+  note?: string | null;
+  status: 'queued' | 'sent' | 'failed' | 'reverted' | 'suppressed';
+  sent_at?: string | null;
+  provider?: string | null;
+  provider_message_id?: string | null;
+  thread_id?: string | null;
+  reverted: boolean;
+  reply_class?: string | null;
+  replied_at?: string | null;
+  reply_snippet?: string | null;
+  error_detail?: string | null;
+}
+
+interface AnalyticsPayload {
+  campaign_id: number;
+  campaign_name: string;
+  state: string;
+  summary: {
+    total_recipients: number;
+    sent: number;
+    queued: number;
+    failed: number;
+    suppressed: number;
+    reverted: number;
+    reply_rate_pct: number;
+    interested: number;
+    bounced: number;
+    unsubscribed: number;
+  };
+  daily_series: { date: string; sent: number; reverted: number; failed: number }[];
+  funnel: { stage: string; count: number }[];
+  reply_breakdown: { name: string; count: number }[];
+  emails: EmailRow[];
+}
+
+const PIE_COLORS = ['#6d4cd9', '#10b981', '#0ea5e9', '#f59e0b', '#f43f5e', '#8b5cf6'];
 
 export function CampaignsPage() {
   const qc = useQueryClient();
-  const [tab, setTab] = useState<'all' | 'sending_mode' | 'do_not_contact'>('all');
-  const [aiOpen, setAiOpen] = useState(false);
-  const [suppressOpen, setSuppressOpen] = useState(false);
+  const jelly = useJelly();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [tab, setTab] = useState<'workspace' | 'sending_mode' | 'do_not_contact'>('workspace');
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'reverted' | 'sent' | 'queued' | 'failed'>('all');
+  const [createOpen, setCreateOpen] = useState(false);
+  const [scrapeOpen, setScrapeOpen] = useState(false);
+  const [suppressOpen, setSuppressOpen] = useState(false);
+  const [revertTarget, setRevertTarget] = useState<{ recipient_id: number; full_name: string } | null>(null);
+  const [inspectRow, setInspectRow] = useState<EmailRow | null>(null);
+  const [editSubject, setEditSubject] = useState('');
+  const [editBody, setEditBody] = useState('');
+  const [rewritePrompt, setRewritePrompt] = useState('');
+  const [lastBanner, setLastBanner] = useState<string | null>(null);
 
   const listQ = useQuery({
-    queryKey: ['campaigns'],
-    queryFn: () => api.get<any>('/api/campaigns'),
+    queryKey: ['campaigns-v2'],
+    queryFn: () => api.get<{ items: CampaignItem[]; total: number }>('/api/v2/campaigns'),
   });
-  const detailQ = useQuery({
-    queryKey: ['campaign', selectedId],
-    queryFn: () => api.get<any>(`/api/campaigns/${selectedId}`),
-    enabled: selectedId !== null,
+
+  const campaigns = listQ.data?.items ?? [];
+  const activeCampaignId = selectedId ?? campaigns[0]?.id ?? null;
+  const activeCampaign = campaigns.find((c) => c.id === activeCampaignId) ?? null;
+
+  const analyticsQ = useQuery({
+    queryKey: ['campaign-v2-analytics', activeCampaignId],
+    queryFn: () => api.get<AnalyticsPayload>(`/api/v2/campaigns/${activeCampaignId}/analytics`),
+    enabled: activeCampaignId !== null && tab === 'workspace',
   });
+
   const modesQ = useQuery({
-    queryKey: ['sending-modes'],
-    queryFn: () => api.get<any>('/api/sending-modes'),
+    queryKey: ['sending-modes-v2'],
+    queryFn: () => api.get<any[]>('/api/v2/sending-modes'),
     enabled: tab === 'sending_mode',
   });
+
   const suppQ = useQuery({
-    queryKey: ['suppressions'],
-    queryFn: () => api.get<any>('/api/suppressions', { limit: 500 }),
+    queryKey: ['suppressions-v2'],
+    queryFn: () => api.get<any[]>('/api/v2/suppressions', { limit: 500 }),
     enabled: tab === 'do_not_contact',
   });
 
-  const action = useMutation({
-    mutationFn: ({ id, op, body }: { id: number; op: string; body?: unknown }) =>
-      api.post(`/api/campaigns/${id}/${op}`, body ?? {}),
+  const refreshAll = (idOverride?: number) => {
+    void qc.invalidateQueries({ queryKey: ['campaigns-v2'] });
+    const targetId = idOverride ?? activeCampaignId;
+    if (targetId) {
+      void qc.invalidateQueries({ queryKey: ['campaign-v2-analytics', targetId] });
+    }
+  };
+
+  /** Ensure a campaign exists when uploading Excel or scraping straight from a blank state. */
+  const ensureCampaign = async (defaultName: string, audience: 'customers' | 'investors' = 'investors'): Promise<number> => {
+    if (activeCampaignId) return activeCampaignId;
+    const created = await api.post<CampaignItem>('/api/v2/campaigns', {
+      name: defaultName,
+      audience,
+      sender_name: 'Aerora Team',
+      daily_limit: 20,
+      steps: [
+        {
+          position: 1,
+          wait_days: 0,
+          subject: 'Introduction — Aerora Dynamics & {{company}}',
+          body: 'Hi {{name}},\n\n{{note}}\n\nWould love to connect briefly.\n\nBest,\n{{sender}}',
+        },
+      ],
+    });
+    setSelectedId(created.id);
+    return created.id;
+  };
+
+  const uploadExcel = useMutation({
+    mutationFn: async (file: File) => {
+      const baseName = file.name.replace(/\.[^.]+$/, '') || 'Excel Outreach';
+      const cid = await ensureCampaign(baseName, 'customers');
+      const fd = new FormData();
+      fd.append('file', file);
+      jelly.setExpression('thinking', `Reading ${file.name}…`);
+      const res = await api.upload<any>(`/api/v2/campaigns/${cid}/imports`, fd);
+      return { cid, res };
+    },
+    onSuccess: ({ cid, res }) => {
+      const msg = `Excel loaded (${res.filename}): +${res.imported} recipients saved (${res.blocked_suppressed} DNC blocked, ${res.skipped_duplicate} dupes, ${res.invalid_count} invalid). Click "AI Personalize All" to let the agent draft each email.`;
+      setLastBanner(msg);
+      jelly.setExpression('excited', `Imported ${res.imported} rows! Ready for AI personalization.`);
+      toast.success(`Imported ${res.imported} rows from ${res.filename}`);
+      refreshAll(cid);
+    },
+    onError: (err: Error) => {
+      jelly.setExpression('alert', err.message);
+      toast.error(err.message);
+    },
+  });
+
+  const aiPersonalize = useMutation({
+    mutationFn: async () => {
+      if (!activeCampaignId) throw new Error('Create or select a campaign first.');
+      const char = activeCampaign?.audience === 'investors' ? 'atlas' : 'scout';
+      jelly.setExpression('working', 'AI Agent is reading your sheet & drafting personalized emails…');
+      return api.post<any>(`/api/v2/campaigns/${activeCampaignId}/ai-personalize`, {
+        character: char,
+        max_recipients: 25,
+      });
+    },
+    onSuccess: (res) => {
+      setLastBanner(
+        `AI (${res.model}) personalized ${res.personalized} email(s)${res.flagged ? ` · ${res.flagged} flagged by guardrails` : ''}. Click any row below to inspect or edit before sending.`,
+      );
+      jelly.setExpression(res.flagged ? 'alert' : 'proud', res.jelly?.message ?? `Personalized ${res.personalized} emails!`);
+      toast.success(`Personalized ${res.personalized} email(s) via decoupled agent-service`);
+      refreshAll();
+    },
+    onError: (err: Error) => {
+      jelly.setExpression('alert', err.message);
+      toast.error(err.message);
+    },
+  });
+
+  const dispatchMail = useMutation({
+    mutationFn: async ({ dryRun }: { dryRun: boolean }) => {
+      if (!activeCampaignId) throw new Error('Select a campaign first');
+      jelly.setExpression('working', dryRun ? 'Running dry-run dispatch…' : 'Sending via Gmail…');
+      return api.post<any>(`/api/v2/campaigns/${activeCampaignId}/dispatch`, {
+        limit: activeCampaign?.daily_limit ?? 20,
+        dry_run: dryRun,
+      });
+    },
+    onSuccess: (res) => {
+      jelly.setExpression(
+        res.failed > 0 ? 'alert' : 'proud',
+        `${res.dry_run ? 'Simulated' : 'Sent'} ${res.sent} email(s)${res.failed ? `, ${res.failed} failed` : ''}.`,
+      );
+      toast.success(`${res.dry_run ? 'Dry-run sent' : 'Gmail sent'}: ${res.sent}, Failed: ${res.failed}`);
+      refreshAll();
+    },
+    onError: (err: Error) => {
+      jelly.setExpression('alert', err.message);
+      toast.error(err.message);
+    },
+  });
+
+  const syncReplies = useMutation({
+    mutationFn: async () => {
+      if (!activeCampaignId) throw new Error('Select a campaign first');
+      jelly.setExpression('thinking', 'Checking Gmail threads for reverts…');
+      return api.post<any>(`/api/v2/campaigns/${activeCampaignId}/sync-replies?days=30`, {});
+    },
+    onSuccess: (res) => {
+      jelly.setExpression(
+        res.new_reverts > 0 ? 'excited' : 'happy',
+        `Checked ${res.threads_checked} threads — ${res.new_reverts} new revert(s).`,
+      );
+      toast.success(`Checked ${res.threads_checked} Gmail threads · ${res.new_reverts} reverts found`);
+      refreshAll();
+    },
+    onError: (err: Error) => {
+      jelly.setExpression('alert', err.message);
+      toast.error(err.message);
+    },
+  });
+
+  const lifecycleOp = useMutation({
+    mutationFn: ({ op, body }: { op: string; body?: unknown }) =>
+      api.post(`/api/v2/campaigns/${activeCampaignId}/${op}`, body ?? {}),
     onSuccess: (_, v) => {
-      toast.success(`Campaign ${v.op}`);
-      void qc.invalidateQueries({ queryKey: ['campaigns'] });
-      void qc.invalidateQueries({ queryKey: ['campaign', v.id] });
+      toast.success(`Campaign ${v.op.replace(/-/g, ' ')}`);
+      refreshAll();
     },
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const campaigns = Array.isArray(listQ.data) ? listQ.data : (listQ.data?.campaigns ?? listQ.data?.items ?? []);
-  const modes = Array.isArray(modesQ.data) ? modesQ.data : (modesQ.data?.modes ?? modesQ.data?.areas ?? []);
-  const suppressions = Array.isArray(suppQ.data) ? suppQ.data : (suppQ.data?.suppressions ?? suppQ.data?.items ?? []);
+  const analytics = analyticsQ.data;
+  const emails = analytics?.emails ?? [];
+  const filteredEmails =
+    statusFilter === 'all'
+      ? emails
+      : statusFilter === 'reverted'
+        ? emails.filter((e) => e.reverted)
+        : emails.filter((e) => e.status === statusFilter);
+
+  const openInspector = (row: EmailRow) => {
+    setInspectRow(row);
+    setEditSubject(row.subject);
+    setEditBody(row.body_text || row.body_preview || '');
+    setRewritePrompt('');
+  };
 
   return (
     <div>
+      {/* Hidden global file input — always mounted so "+ Upload Excel / CSV" works immediately even with 0 campaigns */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".xlsx,.xlsm,.csv,.tsv"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) uploadExcel.mutate(f);
+          e.target.value = '';
+        }}
+      />
+
       <PageHeader
-        title="Email campaigns"
-        description="AI-assisted outbound sequences, sending rate limits, and suppression lists."
+        title="Email Campaigns & AI Outreach"
+        description="Two ways to start: upload your Excel/CSV sheet OR let the AI agent scrape VCs & prospects from the web, personalize every email, then review and send via Gmail."
         actions={
           tab === 'do_not_contact' ? (
             <Button variant="primary" size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setSuppressOpen(true)}>
               Add suppression
             </Button>
           ) : (
-            <Button variant="primary" size="sm" icon={<Sparkles className="h-3.5 w-3.5" />} onClick={() => setAiOpen(true)}>
-              New AI campaign
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={uploadExcel.isPending}
+                icon={<Upload className="h-3.5 w-3.5" />}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                + Excel / CSV
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                icon={<Globe className="h-3.5 w-3.5" />}
+                onClick={() => setScrapeOpen(true)}
+              >
+                Scrape VCs &amp; Leads
+              </Button>
+              <Button variant="secondary" size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setCreateOpen(true)}>
+                New campaign
+              </Button>
+            </div>
           )
         }
         tabs={[
-          { id: 'all', label: 'Campaigns', count: campaigns.length },
+          { id: 'workspace', label: 'Campaigns & Analytics', count: campaigns.length },
           { id: 'sending_mode', label: 'Sending modes' },
           { id: 'do_not_contact', label: 'Do not contact' },
         ]}
@@ -76,50 +350,443 @@ export function CampaignsPage() {
         onTabChange={(id) => setTab(id as typeof tab)}
       />
 
-      {tab === 'all' ? (
-        <DataTable
-          rows={campaigns}
-          loading={listQ.isLoading}
-          rowKey={(r, i) => r.id ?? i}
-          onRowClick={(r) => setSelectedId(r.id)}
-          emptyTitle="No email campaigns yet"
-          emptyDescription="Launch an AI-assisted campaign to find companies, draft emails, and review before sending."
-          columns={[
-            { key: 'name', header: 'Campaign', sortable: true, render: (r) => <span className="font-medium">{r.name}</span> },
-            { key: 'audience', header: 'Audience', render: (r) => <StatusBadge status={r.audience ?? 'sales'} /> },
-            { key: 'state', header: 'Status', sortable: true, render: (r) => <StatusBadge status={r.state ?? r.status ?? 'draft'} /> },
-            { key: 'people_count', header: 'People', align: 'right', render: (r) => r.people_count ?? r.recipients_count ?? 0 },
-            { key: 'daily_limit', header: 'Daily cap', align: 'right', render: (r) => r.daily_limit ?? '—' },
-            { key: 'updated_at', header: 'Updated', render: (r) => <span className="text-xs tabular-nums text-[var(--muted)]">{formatDateTime(r.updated_at ?? r.created_at)}</span> },
-          ]}
-        />
+      {tab === 'workspace' ? (
+        <div className="space-y-6">
+          {/* Dual-Path Onboarding / Quick Start Cards — always obvious when empty */}
+          {campaigns.length === 0 && !listQ.isLoading ? (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <Panel
+                title="Path 1 — Bring Your Own Excel / CSV Sheet"
+                description="Already have contacts, VCs, or leads in a sheet? Drop it in, save every row to the database, and let the AI agent read your columns to personalize each email."
+              >
+                <div className="space-y-3">
+                  <p className="text-xs text-[var(--muted)]">
+                    Columns detected automatically: <code className="font-mono">Email</code>,{' '}
+                    <code className="font-mono">Full Name</code>, <code className="font-mono">Company</code>,{' '}
+                    <code className="font-mono">Role</code>, <code className="font-mono">Note</code> + any extra columns.
+                  </p>
+                  <Button
+                    variant="primary"
+                    loading={uploadExcel.isPending}
+                    icon={<FileSpreadsheet className="h-4 w-4" />}
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    Upload Excel (.xlsx) or CSV
+                  </Button>
+                </div>
+              </Panel>
+
+              <Panel
+                title="Path 2 — Scrape VCs, Fundraisers & Leads from the Web"
+                description="No sheet yet? Tell the decoupled AI agent who to target (or paste VC/company URLs). It scrapes their live sites, fills the sheet with published emails & thesis facts, and drafts personalized messages."
+              >
+                <div className="space-y-3">
+                  <p className="text-xs text-[var(--muted)]">
+                    Runs inside <code className="font-mono">apps/agent_service</code> with SSRF protection, DNC filtering, and human-in-the-loop review before anything touches Gmail.
+                  </p>
+                  <Button
+                    variant="primary"
+                    icon={<Globe className="h-4 w-4" />}
+                    onClick={() => setScrapeOpen(true)}
+                  >
+                    Scrape &amp; Auto-Fill Campaign
+                  </Button>
+                </div>
+              </Panel>
+            </div>
+          ) : null}
+
+          {/* Campaign Selector Strip */}
+          {campaigns.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {campaigns.map((c) => {
+                const active = c.id === activeCampaignId;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedId(c.id);
+                      setLastBanner(null);
+                    }}
+                    className={cn(
+                      'flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-[transform,background-color] duration-150 active:scale-[0.97] cursor-pointer',
+                      active
+                        ? 'border-[var(--accent)] bg-[var(--accent)] text-white shadow-[var(--shadow-sm)]'
+                        : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface-hover)]',
+                    )}
+                  >
+                    <Mail className="h-3.5 w-3.5" />
+                    <span>{c.name}</span>
+                    <span
+                      className={cn(
+                        'rounded-full px-1.5 py-0.5 text-[10px] capitalize',
+                        active ? 'bg-white/20 text-white' : 'bg-[var(--surface-subtle)] text-[var(--muted)]',
+                      )}
+                    >
+                      {c.audience} · {c.state.replace('_', ' ')}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+
+          {activeCampaign ? (
+            <>
+              {/* 3-Step Pipeline Toolbar: 1. Data Source -> 2. AI Personalize -> 3. Gmail Dispatch & Sync */}
+              <Panel
+                title={activeCampaign.name}
+                description={`Audience: ${activeCampaign.audience} · Sender: ${activeCampaign.sender_name} · Daily cap: ${activeCampaign.daily_limit}/day`}
+                actions={
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      loading={uploadExcel.isPending}
+                      icon={<Upload className="h-3.5 w-3.5" />}
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      + Excel / CSV
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={<Globe className="h-3.5 w-3.5" />}
+                      onClick={() => setScrapeOpen(true)}
+                    >
+                      Scrape Web
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      loading={aiPersonalize.isPending}
+                      icon={<Sparkles className="h-3.5 w-3.5" />}
+                      onClick={() => aiPersonalize.mutate()}
+                    >
+                      AI Personalize All
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      loading={dispatchMail.isPending}
+                      icon={<Play className="h-3.5 w-3.5" />}
+                      onClick={() => dispatchMail.mutate({ dryRun: true })}
+                    >
+                      Dry-Run
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      loading={dispatchMail.isPending}
+                      icon={<Send className="h-3.5 w-3.5" />}
+                      onClick={() => dispatchMail.mutate({ dryRun: false })}
+                    >
+                      Send Gmail
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      loading={syncReplies.isPending}
+                      icon={<RefreshCw className="h-3.5 w-3.5" />}
+                      onClick={() => syncReplies.mutate()}
+                    >
+                      Sync Reverts
+                    </Button>
+                    {activeCampaign.state === 'draft' || activeCampaign.state === 'pending_approval' ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon={<CheckCircle2 className="h-3.5 w-3.5" />}
+                        onClick={() => lifecycleOp.mutate({ op: 'approve-and-start' })}
+                      >
+                        Approve
+                      </Button>
+                    ) : activeCampaign.state === 'active' ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon={<Pause className="h-3.5 w-3.5" />}
+                        onClick={() => lifecycleOp.mutate({ op: 'pause', body: { reason: 'Paused by operator' } })}
+                      >
+                        Pause
+                      </Button>
+                    ) : null}
+                  </div>
+                }
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted)]">
+                  <span>
+                    <strong>Flow:</strong> 1) Upload Excel/CSV or Scrape VCs from the web → 2) Click{' '}
+                    <strong>AI Personalize All</strong> &amp; click any row below to inspect/edit → 3) Send via Gmail &amp; track reverts.
+                  </span>
+                  {lastBanner ? (
+                    <span className="font-semibold text-[var(--ok-ink)]">{lastBanner}</span>
+                  ) : null}
+                </div>
+              </Panel>
+
+              {/* Live KPI Strip */}
+              <StatStrip
+                items={[
+                  { label: 'Sheet Recipients', value: analytics?.summary.total_recipients ?? 0 },
+                  { label: 'Emails Sent', value: analytics?.summary.sent ?? 0, tone: 'ok' },
+                  {
+                    label: 'Reverts (Replies)',
+                    value: analytics?.summary.reverted ?? 0,
+                    hint: `${analytics?.summary.reply_rate_pct ?? 0}% reply rate`,
+                    tone: (analytics?.summary.reverted ?? 0) > 0 ? 'ok' : 'neutral',
+                  },
+                  {
+                    label: 'Interested / Queued',
+                    value: `${analytics?.summary.interested ?? 0} / ${analytics?.summary.queued ?? 0}`,
+                    hint: `${analytics?.summary.failed ?? 0} failed · ${analytics?.summary.bounced ?? 0} bounced`,
+                  },
+                ]}
+              />
+
+              {/* Recharts Analytics Row */}
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+                <Panel
+                  className="lg:col-span-2"
+                  title="Daily Sent vs. Reverts"
+                  description="Per-day Gmail delivery volume and tracked replies"
+                >
+                  {(analytics?.daily_series ?? []).length === 0 ? (
+                    <div className="flex h-56 items-center justify-center text-xs text-[var(--muted)]">
+                      Upload an Excel sheet or scrape prospects, then send (or Dry-Run) to populate live graphs.
+                    </div>
+                  ) : (
+                    <div className="h-56 w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <AreaChart data={analytics?.daily_series ?? []} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
+                          <defs>
+                            <linearGradient id="sentGrad" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="5%" stopColor="#6d4cd9" stopOpacity={0.35} />
+                              <stop offset="95%" stopColor="#6d4cd9" stopOpacity={0.02} />
+                            </linearGradient>
+                            <linearGradient id="revGrad" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="5%" stopColor="#10b981" stopOpacity={0.4} />
+                              <stop offset="95%" stopColor="#10b981" stopOpacity={0.02} />
+                            </linearGradient>
+                          </defs>
+                          <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                          <XAxis dataKey="date" tick={{ fontSize: 11, fill: 'var(--muted)' }} />
+                          <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: 'var(--muted)' }} />
+                          <Tooltip
+                            contentStyle={{
+                              background: 'var(--surface-solid, #fff)',
+                              borderColor: 'var(--border)',
+                              borderRadius: 12,
+                              fontSize: 12,
+                            }}
+                          />
+                          <Area type="monotone" dataKey="sent" name="Sent" stroke="#6d4cd9" strokeWidth={2} fill="url(#sentGrad)" />
+                          <Area type="monotone" dataKey="reverted" name="Reverts" stroke="#10b981" strokeWidth={2} fill="url(#revGrad)" />
+                        </AreaChart>
+                      </ResponsiveContainer>
+                    </div>
+                  )}
+                </Panel>
+
+                <Panel title="Funnel & Revert Breakdown" description="Imported → Sent → Reverted">
+                  <div className="h-56 w-full">
+                    {(analytics?.reply_breakdown ?? []).length > 0 ? (
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                          <Pie
+                            data={analytics?.reply_breakdown ?? []}
+                            dataKey="count"
+                            nameKey="name"
+                            cx="50%"
+                            cy="50%"
+                            innerRadius={48}
+                            outerRadius={76}
+                            paddingAngle={3}
+                          >
+                            {(analytics?.reply_breakdown ?? []).map((entry, idx) => (
+                              <Cell key={entry.name} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
+                            ))}
+                          </Pie>
+                          <Tooltip
+                            contentStyle={{
+                              background: 'var(--surface-solid, #fff)',
+                              borderColor: 'var(--border)',
+                              borderRadius: 12,
+                              fontSize: 12,
+                            }}
+                          />
+                        </PieChart>
+                      </ResponsiveContainer>
+                    ) : (
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={analytics?.funnel ?? []} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                          <XAxis dataKey="stage" tick={{ fontSize: 11, fill: 'var(--muted)' }} />
+                          <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: 'var(--muted)' }} />
+                          <Tooltip
+                            contentStyle={{
+                              background: 'var(--surface-solid, #fff)',
+                              borderColor: 'var(--border)',
+                              borderRadius: 12,
+                              fontSize: 12,
+                            }}
+                          />
+                          <Bar dataKey="count" name="Recipients" fill="#6d4cd9" radius={[8, 8, 0, 0]} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    )}
+                  </div>
+                </Panel>
+              </div>
+
+              {/* Per-Email Delivery & Revert Ledger */}
+              <Panel
+                title="Per-Email Sheet, AI Drafts & Revert Tracking"
+                description="Click any row to read/edit the personalized email or ask the AI agent to rewrite it before sending"
+                actions={
+                  <div className="flex flex-wrap gap-1.5">
+                    {(['all', 'reverted', 'sent', 'queued', 'failed'] as const).map((f) => (
+                      <button
+                        key={f}
+                        type="button"
+                        onClick={() => setStatusFilter(f)}
+                        className={cn(
+                          'rounded-lg px-2.5 py-1 text-xs font-semibold capitalize cursor-pointer',
+                          statusFilter === f
+                            ? 'bg-[var(--accent)] text-white'
+                            : 'bg-[var(--surface-subtle)] text-[var(--muted)] hover:text-[var(--ink)]',
+                        )}
+                      >
+                        {f}
+                      </button>
+                    ))}
+                  </div>
+                }
+              >
+                <DataTable
+                  rows={filteredEmails}
+                  loading={analyticsQ.isLoading}
+                  rowKey={(r, i) => `${r.recipient_id}-${r.step}-${i}`}
+                  onRowClick={openInspector}
+                  emptyTitle="No recipients in this campaign yet"
+                  emptyDescription="Click '+ Excel / CSV' to upload your sheet or 'Scrape Web' to discover VCs and prospects automatically."
+                  columns={[
+                    {
+                      key: 'full_name',
+                      header: 'Recipient',
+                      sortable: true,
+                      render: (r) => (
+                        <div>
+                          <div className="font-semibold">{r.full_name}</div>
+                          <div className="font-mono text-[11px] text-[var(--muted)]">{r.email}</div>
+                        </div>
+                      ),
+                    },
+                    {
+                      key: 'organization',
+                      header: 'Org / Context',
+                      sortable: true,
+                      render: (r) => (
+                        <div>
+                          <div className="font-medium">{r.organization}</div>
+                          {r.note ? (
+                            <div className="max-w-[200px] truncate text-[11px] text-[var(--subtle)]" title={r.note}>
+                              {r.note}
+                            </div>
+                          ) : null}
+                        </div>
+                      ),
+                    },
+                    {
+                      key: 'subject',
+                      header: 'Personalized Subject',
+                      render: (r) => (
+                        <div className="max-w-xs truncate" title={r.subject}>
+                          {r.subject}
+                        </div>
+                      ),
+                    },
+                    {
+                      key: 'status',
+                      header: 'Status',
+                      sortable: true,
+                      render: (r) => (
+                        <StatusBadge
+                          status={r.reverted ? `reverted (${r.reply_class ?? 'reply'})` : r.status}
+                          tone={r.reverted ? 'ok' : r.status === 'failed' ? 'bad' : r.status === 'sent' ? 'info' : 'neutral'}
+                        />
+                      ),
+                    },
+                    {
+                      key: 'sent_at',
+                      header: 'Sent / Thread',
+                      render: (r) => (
+                        <div className="text-xs tabular-nums">
+                          <div>{r.sent_at ? formatDateTime(r.sent_at) : '—'}</div>
+                          {r.thread_id ? (
+                            <div className="font-mono text-[10px] text-[var(--subtle)]">{r.thread_id}</div>
+                          ) : null}
+                        </div>
+                      ),
+                    },
+                    {
+                      key: 'revert',
+                      header: 'Revert',
+                      align: 'right',
+                      render: (r) => (
+                        <div onClick={(e) => e.stopPropagation()}>
+                          {r.reverted ? (
+                            <div className="max-w-[180px] truncate text-xs text-[var(--ok-ink)]" title={r.reply_snippet ?? ''}>
+                              {r.reply_snippet || r.reply_class || 'Replied'}
+                            </div>
+                          ) : (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              icon={<MessageSquareReply className="h-3.5 w-3.5" />}
+                              onClick={() => setRevertTarget({ recipient_id: r.recipient_id, full_name: r.full_name })}
+                            >
+                              Log revert
+                            </Button>
+                          )}
+                        </div>
+                      ),
+                    },
+                  ]}
+                />
+              </Panel>
+            </>
+          ) : null}
+        </div>
       ) : null}
 
       {tab === 'sending_mode' ? (
         <DataTable
-          rows={modes}
+          rows={modesQ.data ?? []}
           loading={modesQ.isLoading}
-          rowKey={(r, i) => r.area ?? r.id ?? i}
+          rowKey={(r, i) => r.area ?? i}
           searchable={false}
-          emptyTitle="No sending mode config"
+          emptyTitle="No sending policies"
           columns={[
-            { key: 'area', header: 'Area', render: (r) => <span className="font-medium capitalize">{r.area}</span> },
-            { key: 'mode', header: 'Mode', render: (r) => <StatusBadge status={r.mode ?? 'draft_only'} /> },
-            { key: 'new_people_a_day', header: 'New people / day', align: 'right', render: (r) => r.new_people_a_day ?? '—' },
+            { key: 'area', header: 'Area', render: (r) => <span className="font-semibold capitalize">{r.area}</span> },
+            { key: 'mode', header: 'Mode', render: (r) => <StatusBadge status={r.mode} /> },
+            { key: 'new_people_a_day', header: 'Daily cap', align: 'right', render: (r) => r.new_people_a_day },
+            { key: 'changed_by', header: 'Updated by', render: (r) => r.changed_by },
           ]}
         />
       ) : null}
 
       {tab === 'do_not_contact' ? (
         <DataTable
-          rows={suppressions}
+          rows={suppQ.data ?? []}
           loading={suppQ.isLoading}
           rowKey={(r, i) => r.id ?? i}
           emptyTitle="No suppressed addresses or domains"
           columns={[
-            { key: 'scope', header: 'Scope', render: (r) => <StatusBadge status={r.scope ?? 'email'} /> },
+            { key: 'scope', header: 'Scope', render: (r) => <StatusBadge status={r.scope} /> },
             { key: 'value', header: 'Address / Domain', render: (r) => <span className="font-mono text-xs">{r.value}</span> },
-            { key: 'reason', header: 'Reason', render: (r) => r.reason ?? '—' },
+            { key: 'reason', header: 'Reason', render: (r) => r.reason },
             {
               key: 'lift',
               header: '',
@@ -128,12 +795,13 @@ export function CampaignsPage() {
                 <Button
                   size="sm"
                   variant="ghost"
+                  icon={<ShieldBan className="h-3.5 w-3.5" />}
                   onClick={async () => {
                     const reason = window.prompt('Reason to lift suppression:');
-                    if (!reason) return;
-                    await api.post(`/api/suppressions/${r.id}/lift`, { reason });
+                    if (!reason || reason.trim().length < 3) return;
+                    await api.post(`/api/v2/suppressions/${r.id}/lift`, { reason: reason.trim() });
                     toast.success('Suppression lifted');
-                    void qc.invalidateQueries({ queryKey: ['suppressions'] });
+                    void qc.invalidateQueries({ queryKey: ['suppressions-v2'] });
                   }}
                 >
                   Lift
@@ -144,76 +812,236 @@ export function CampaignsPage() {
         />
       ) : null}
 
+      {/* Slide-Over Email Inspector & AI Rewrite */}
       <SlideOver
-        open={selectedId !== null}
-        onClose={() => setSelectedId(null)}
-        title={detailQ.data?.name ?? 'Campaign'}
-        description={detailQ.data ? `Audience: ${detailQ.data.audience ?? 'sales'} · State: ${detailQ.data.state ?? 'draft'}` : undefined}
+        open={inspectRow !== null}
+        onClose={() => setInspectRow(null)}
+        title={inspectRow ? `${inspectRow.full_name} · ${inspectRow.organization}` : 'Email draft'}
+        description={inspectRow?.email}
         width="xl"
+        footer={
+          inspectRow ? (
+            <>
+              <Button variant="secondary" onClick={() => setInspectRow(null)}>
+                Close
+              </Button>
+              <Button
+                variant="primary"
+                icon={<Save className="h-3.5 w-3.5" />}
+                onClick={async () => {
+                  if (!activeCampaignId) return;
+                  await api.patch(`/api/v2/campaigns/${activeCampaignId}/emails/${inspectRow.recipient_id}`, {
+                    subject: editSubject,
+                    body_text: editBody,
+                  });
+                  toast.success('Personalized email saved');
+                  setInspectRow(null);
+                  refreshAll();
+                }}
+              >
+                Save email
+              </Button>
+            </>
+          ) : null
+        }
       >
-        {detailQ.data ? (
+        {inspectRow ? (
           <div className="space-y-4">
-            <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="primary" icon={<Play className="h-3.5 w-3.5" />} onClick={() => action.mutate({ id: detailQ.data.id, op: 'start' })}>
-                Start
-              </Button>
-              <Button size="sm" variant="secondary" icon={<Pause className="h-3.5 w-3.5" />} onClick={() => action.mutate({ id: detailQ.data.id, op: 'pause', body: { reason: 'Paused by operator' } })}>
-                Pause
-              </Button>
-              <Button size="sm" variant="secondary" onClick={() => action.mutate({ id: detailQ.data.id, op: 'resume' })}>
-                Resume
-              </Button>
-              <Button size="sm" variant="secondary" icon={<Sparkles className="h-3.5 w-3.5" />} onClick={() => action.mutate({ id: detailQ.data.id, op: 'write' })}>
-                Draft emails with AI
-              </Button>
+            {inspectRow.note ? (
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-3 text-xs text-[var(--ink)]">
+                <div className="font-semibold text-[var(--muted)]">Scraped Thesis / Sheet Context</div>
+                <p className="mt-1">{inspectRow.note}</p>
+              </div>
+            ) : null}
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[var(--ink)]">Subject</label>
+              <input
+                value={editSubject}
+                onChange={(e) => setEditSubject(e.target.value)}
+                className="h-9 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas)] px-3 text-sm text-[var(--ink)]"
+              />
             </div>
-            <Panel title="Recipients">
-              {(detailQ.data.people ?? []).length === 0 ? (
-                <p className="text-xs text-[var(--muted)]">No recipients enrolled yet.</p>
-              ) : (
-                <ul className="divide-y divide-[var(--border)] text-sm">
-                  {(detailQ.data.people ?? []).slice(0, 50).map((p: any) => (
-                    <li key={p.id} className="flex items-center justify-between py-2">
-                      <div>
-                        <div className="font-medium">{p.full_name ?? p.email}</div>
-                        <div className="text-xs text-[var(--muted)]">{p.company_name ?? p.email}</div>
-                      </div>
-                      <StatusBadge status={p.state ?? 'queued'} />
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Panel>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[var(--ink)]">Email body</label>
+              <textarea
+                rows={10}
+                value={editBody}
+                onChange={(e) => setEditBody(e.target.value)}
+                className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas)] p-3 text-sm leading-relaxed text-[var(--ink)]"
+              />
+            </div>
+
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 space-y-2">
+              <div className="text-xs font-semibold text-[var(--ink)]">Ask AI Agent to rewrite this draft</div>
+              <div className="flex gap-2">
+                <input
+                  value={rewritePrompt}
+                  onChange={(e) => setRewritePrompt(e.target.value)}
+                  placeholder="e.g., Make it sharper and reference our deep-tech seed round…"
+                  className="h-9 flex-1 rounded-xl border border-[var(--border-strong)] bg-[var(--canvas)] px-3 text-xs text-[var(--ink)]"
+                />
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={!rewritePrompt.trim()}
+                  icon={<Wand2 className="h-3.5 w-3.5" />}
+                  onClick={async () => {
+                    if (!activeCampaignId) return;
+                    jelly.setExpression('thinking', 'Rewriting draft…');
+                    const res = await api.post<any>(`/api/v2/campaigns/${activeCampaignId}/ai-rewrite`, {
+                      character: activeCampaign?.audience === 'investors' ? 'atlas' : 'scout',
+                      subject: editSubject,
+                      body: editBody,
+                      instruction: rewritePrompt.trim(),
+                    });
+                    setEditBody(res.body);
+                    if (res.subject) setEditSubject(res.subject);
+                    setRewritePrompt('');
+                    jelly.setExpression(res.passed_guardrails ? 'happy' : 'alert', res.jelly?.message);
+                    toast.success('Draft rewritten by agent-service');
+                  }}
+                >
+                  Rewrite
+                </Button>
+              </div>
+            </div>
           </div>
         ) : null}
       </SlideOver>
 
+      {/* AI Scrape VCs / Fundraisers / Leads Drawer */}
       <FormDrawer
-        open={aiOpen}
-        onClose={() => setAiOpen(false)}
-        title="New AI campaign"
-        description="Describe who to target and what to ask; AI finds companies and drafts personalized messages for approval."
-        submitLabel="Create campaign"
+        open={scrapeOpen}
+        onClose={() => setScrapeOpen(false)}
+        title="Scrape VCs, Fundraisers & Leads from the Internet"
+        description="The decoupled agent-service searches & scrapes live websites, extracts published emails & thesis quotes, fills your campaign sheet, and drafts personalized emails."
+        submitLabel="Start Web Scrape & Fill Sheet"
         fields={[
-          { name: 'who', label: 'Target companies / personas', required: true, placeholder: 'Defense drone integrators, autonomous UAV OEMs' },
-          { name: 'places', label: 'Geographies', defaultValue: 'India', span: 1 },
-          { name: 'how_many', label: 'Target count', type: 'number', defaultValue: 15, span: 1 },
-          { name: 'audience', label: 'Audience', type: 'select', defaultValue: 'sales', options: ['sales', 'fundraising'], span: 1 },
-          { name: 'messages', label: 'Messages per person', type: 'number', defaultValue: 3, span: 1 },
-          { name: 'topic', label: 'Topic / Hook', required: true },
-          { name: 'ask', label: 'Call to action', required: true, placeholder: '15-min technical demo next week' },
-          { name: 'sender_name', label: 'Sender name', required: true },
+          {
+            name: 'query',
+            label: 'Who to search & scrape',
+            required: true,
+            placeholder: 'DeepTech aerospace drone seed venture capital funds',
+          },
+          {
+            name: 'audience',
+            label: 'Audience',
+            type: 'select',
+            defaultValue: activeCampaign?.audience ?? 'investors',
+            options: ['investors', 'customers'],
+            span: 1,
+          },
+          { name: 'geography', label: 'Geography', defaultValue: 'India', span: 1 },
+          { name: 'max_results', label: 'Max targets (1–25)', type: 'number', defaultValue: 10, span: 1 },
+          {
+            name: 'character',
+            label: 'AI Agent Character',
+            type: 'select',
+            defaultValue: 'atlas',
+            options: [
+              { value: 'atlas', label: 'Atlas (Fundraising & VCs)' },
+              { value: 'scout', label: 'Scout (B2B Sales)' },
+            ],
+            span: 1,
+          },
+          {
+            name: 'seed_urls',
+            label: 'Optional seed VC / company websites (one per line)',
+            type: 'textarea',
+            placeholder: 'https://specialeinvest.com\nhttps://pi-ventures.in',
+          },
+          { name: 'topic', label: 'Outreach topic', placeholder: 'Aerora Dynamics Seed Round — Autonomous Industrial Drones' },
+          { name: 'ask', label: 'Call to action', defaultValue: '15-minute intro call next week' },
+          { name: 'auto_personalize', label: 'Auto-personalize every scraped contact with AI immediately', type: 'checkbox', defaultValue: true },
         ]}
         onSubmit={async (vals) => {
-          await api.post('/api/campaigns/with-ai', {
-            ...vals,
-            how_many: Number(vals.how_many || 15),
-            messages: Number(vals.messages || 3),
-            search: true,
-            websites: [],
+          const aud = (vals.audience === 'customers' ? 'customers' : 'investors') as 'customers' | 'investors';
+          const cid = await ensureCampaign(vals.query.slice(0, 60), aud);
+          const seedUrls = String(vals.seed_urls || '')
+            .split(/[\n,]+/)
+            .map((s) => s.trim())
+            .filter(Boolean);
+          jelly.setExpression('working', `Scraping web for "${vals.query}"…`);
+          const res = await api.post<any>(`/api/v2/campaigns/${cid}/ai-scrape`, {
+            query: vals.query,
+            geography: vals.geography || 'India',
+            max_results: Number(vals.max_results || 10),
+            seed_urls: seedUrls,
+            character: vals.character || 'atlas',
+            auto_personalize: Boolean(vals.auto_personalize),
+            topic: vals.topic || undefined,
+            ask: vals.ask || undefined,
           });
-          toast.success('AI campaign created');
-          void qc.invalidateQueries({ queryKey: ['campaigns'] });
+          setLastBanner(
+            `Scraped ${res.sites_scanned} site(s): discovered ${res.discovered}, saved +${res.imported} into sheet, personalized ${res.personalized} email(s).`,
+          );
+          jelly.setExpression(res.imported > 0 ? 'excited' : 'curious', res.jelly?.message);
+          toast.success(`Scraped ${res.sites_scanned} sites · +${res.imported} saved · ${res.personalized} personalized`);
+          refreshAll(cid);
+        }}
+      />
+
+      <FormDrawer
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="New campaign"
+        description="Define your template with {{name}}, {{company}}, {{role}}, and {{note}} — then upload Excel/CSV or scrape from the web."
+        submitLabel="Create campaign"
+        fields={[
+          { name: 'name', label: 'Campaign name', required: true, placeholder: 'Seed VC Outreach 2026' },
+          { name: 'audience', label: 'Audience', type: 'select', defaultValue: 'investors', options: ['investors', 'customers'], span: 1 },
+          { name: 'daily_limit', label: 'Daily send limit', type: 'number', defaultValue: 20, span: 1 },
+          { name: 'sender_name', label: 'Sender signature name', required: true, placeholder: 'Rudresh' },
+          { name: 'subject', label: 'Default subject template', required: true, defaultValue: 'Aerora Dynamics × {{company}}' },
+          {
+            name: 'body',
+            label: 'Default email body template',
+            type: 'textarea',
+            required: true,
+            defaultValue: 'Hi {{name}},\n\n{{note}}\n\nWould love to share our brief technical overview relevant to {{company}}.\n\nBest,\n{{sender}}',
+          },
+        ]}
+        onSubmit={async (vals) => {
+          const created = await api.post<CampaignItem>('/api/v2/campaigns', {
+            name: vals.name,
+            audience: vals.audience || 'investors',
+            sender_name: vals.sender_name,
+            daily_limit: Number(vals.daily_limit || 20),
+            steps: [{ position: 1, wait_days: 0, subject: vals.subject, body: vals.body }],
+          });
+          setSelectedId(created.id);
+          jelly.setExpression('happy', `Campaign "${created.name}" created! Upload Excel or Scrape Web next.`);
+          toast.success('Campaign created');
+          void qc.invalidateQueries({ queryKey: ['campaigns-v2'] });
+        }}
+      />
+
+      <FormDrawer
+        open={revertTarget !== null}
+        onClose={() => setRevertTarget(null)}
+        title={`Log revert from ${revertTarget?.full_name ?? 'recipient'}`}
+        submitLabel="Save revert"
+        fields={[
+          { name: 'reply_text', label: 'Reply text / snippet', type: 'textarea', required: true },
+          {
+            name: 'reply_class',
+            label: 'Classification (optional — auto-detected)',
+            type: 'select',
+            options: ['interested', 'question', 'not_now', 'out_of_office', 'bounce', 'unsubscribe', 'other'],
+          },
+        ]}
+        onSubmit={async (vals) => {
+          if (!activeCampaignId || !revertTarget) return;
+          await api.post(`/api/v2/campaigns/${activeCampaignId}/replies`, {
+            recipient_id: revertTarget.recipient_id,
+            reply_text: vals.reply_text,
+            ...(vals.reply_class ? { reply_class: vals.reply_class } : {}),
+          });
+          jelly.setExpression('excited', `Revert logged for ${revertTarget.full_name}!`);
+          toast.success('Revert recorded');
+          refreshAll();
         }}
       />
 
@@ -228,9 +1056,9 @@ export function CampaignsPage() {
           { name: 'reason', label: 'Reason', required: true },
         ]}
         onSubmit={async (vals) => {
-          await api.post('/api/suppressions', vals);
-          toast.success('Added to suppression list');
-          void qc.invalidateQueries({ queryKey: ['suppressions'] });
+          await api.post('/api/v2/suppressions', vals);
+          toast.success('Added to Do Not Contact list');
+          void qc.invalidateQueries({ queryKey: ['suppressions-v2'] });
         }}
       />
     </div>
