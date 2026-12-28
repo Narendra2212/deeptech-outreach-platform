@@ -152,10 +152,11 @@ _RULES: list[tuple[str, str, str]] = [
         r"/api/(campaigns|suppressions|sending-modes|automations|directory|papers)(/.*)?",
         SIGNED_IN,
     ),
-    # Layered v2 Email Campaigns API (audience RBAC + AI guardrails enforced in controller).
+    # Layered v2 API (Email Campaigns, Mail Channels, Unified Agents —
+    # fine-grained RBAC + AI guardrails enforced via Postiz PoliciesGuard).
     (
         r".*",
-        r"/api/v2/(campaigns|suppressions|sending-modes)(/.*)?",
+        r"/api/v2/(campaigns|suppressions|sending-modes|channels|agents)(/.*)?",
         SIGNED_IN,
     ),
     (r"POST", r"/api/agents/runs/.*/(review|approve|reject)", "agents.approve"),

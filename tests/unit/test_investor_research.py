@@ -67,7 +67,9 @@ def _profile(**kw) -> CompanyProfile:
 
 
 def test_vc_skill_pack_and_schemas_imported():
-    root = Path("src/ai_engine/skills/investor_research")
+    from src.ai_engine.skills.registry import SKILLS_ROOT
+
+    root = SKILLS_ROOT / "investor_research"
     skills = {p.parent.name for p in root.rglob("SKILL.md")}
 
     assert {
