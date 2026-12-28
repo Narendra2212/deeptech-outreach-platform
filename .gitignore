@@ -12,6 +12,8 @@ eggs/
 .eggs/
 lib/
 lib64/
+# Keep frontend TypeScript helper library tracked (Python lib/ rule above ignored it)
+!frontend/src/lib/
 parts/
 sdist/
 var/
