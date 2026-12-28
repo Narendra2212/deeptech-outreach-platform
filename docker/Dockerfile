@@ -57,6 +57,8 @@ RUN playwright install --with-deps --only-shell chromium \
 # src/ carries the operator interface too (src/dashboard/frontend), which the
 # API process serves at /ui -- there is no separate frontend build or image.
 COPY src/ ./src/
+COPY packages/ ./packages/
+COPY apps/ ./apps/
 COPY --from=frontend-builder /frontend/dist ./frontend/dist
 COPY alembic/ ./alembic/
 # alembic.ini lives under src/, not at the repo root. It is copied to the root
