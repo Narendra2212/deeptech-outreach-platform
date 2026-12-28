@@ -339,7 +339,9 @@ def test_punch_list_never_invents_placeholders():
 
 
 def test_ir_prompt_playbooks_imported_as_skills():
-    root = Path("src/ai_engine/skills/investor_relations")
+    from src.ai_engine.skills.registry import SKILLS_ROOT
+
+    root = SKILLS_ROOT / "investor_relations"
     names = {p.parent.name for p in root.rglob("SKILL.md")}
 
     assert {"draft-update", "monthly-close", "data-room-audit", "board-meeting"} <= names

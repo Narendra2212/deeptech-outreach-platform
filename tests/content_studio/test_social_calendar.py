@@ -157,8 +157,13 @@ def past(hours=2):
 
 class TestCalendarView:
     def test_a_scheduled_destination_appears(self, manager):
-        target(manager, destination(account()), when=soon(2))
-        page = client_for(manager).get("/admin/social/calendar?view=week").text
+        when = soon(2)
+        target(manager, destination(account()), when=when)
+        page = (
+            client_for(manager)
+            .get(f"/admin/social/calendar?view=week&start={when.date().isoformat()}")
+            .text
+        )
         assert "Launch" in page
         assert "Brand channel" in page
 
