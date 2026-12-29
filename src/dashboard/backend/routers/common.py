@@ -227,9 +227,10 @@ async def messages_out(session, rows) -> list[dict[str, Any]]:
 
 
 def mailbox():
-    from src.integrations.gmail import GmailClient, GmailCredentials
+    from src.integrations.mail_client import resolve_mail_client
 
-    return GmailClient(GmailCredentials.from_settings())
+    client, _ = resolve_mail_client()
+    return client
 
 
 async def read_upload(request: Request, filename: str) -> tuple[bytes, str]:

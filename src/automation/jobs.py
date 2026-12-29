@@ -58,12 +58,8 @@ def skipped(reason: str) -> dict[str, Any]:
 
 
 async def send_mail(ctx: Context) -> dict[str, Any]:
-    from src.integrations.gmail import (
-        GmailAuthError,
-        GmailClient,
-        GmailCredentials,
-        OutreachDispatcher,
-    )
+    from src.integrations.gmail import GmailAuthError, OutreachDispatcher
+    from src.integrations.mail_client import resolve_mail_client
     from src.investors.outreach import sync_sent as sync_investors
     from src.outreach.campaigns import run_due
     from src.outreach.sending import in_working_hours
@@ -72,7 +68,7 @@ async def send_mail(ctx: Context) -> dict[str, Any]:
     if not in_working_hours(ctx.settings.company_timezone):
         return skipped("Outside working hours")
     try:
-        client = GmailClient(GmailCredentials.from_settings())
+        client, _ = resolve_mail_client(ctx.settings)
     except GmailAuthError as exc:
         return skipped(str(exc))
     campaigns = await run_due(ctx.session, ctx.settings)

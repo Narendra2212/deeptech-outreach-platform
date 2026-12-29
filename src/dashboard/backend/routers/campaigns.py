@@ -182,21 +182,22 @@ async def ready(session: Session, caller: Caller):
     model = await get_outreach_model()
     settings = get_settings()
     ai = not isinstance(model, RefusingModel)
-    gmail = all(
-        (
-            settings.gmail_client_id,
-            settings.gmail_client_secret,
-            settings.gmail_refresh_token,
-            settings.gmail_sender_address,
-        )
+    from src.integrations.mail_client import (
+        active_mail_provider,
+        configured_sender_address,
+        is_mail_configured,
     )
+
+    provider = active_mail_provider(settings)
+    gmail = is_mail_configured(settings)
     mine = [a for a in Audience if caller.can(f"{AREA[a]}.write")]
     return {
         "ai": ai,
         "ai_name": model.provider if ai else None,
         "ai_missing": None if ai else model.reason,
         "gmail": gmail,
-        "sender": settings.gmail_sender_address if gmail else None,
+        "mail_provider": provider,
+        "sender": configured_sender_address(settings) if gmail else None,
         "opt_out_link": bool(settings.public_base_url),
         "modes": {a: (await policy_for(session, AREA[a])).mode for a in mine},
         "approves_alone": {
@@ -486,13 +487,13 @@ async def test_mail(campaign_id: int, payload: TestIn, session: Session, caller:
     service, item = await _campaign(session, caller, campaign_id, "write")
     recipient = await _recipient(session, item, payload.recipient_id)
     async with refusals():
-        credentials = GmailCredentials.from_settings()
+        from src.integrations.mail_client import resolve_mail_client
+
+        client, sender_address = resolve_mail_client()
         try:
-            to = await send_test(
-                service, item, recipient, GmailClient(credentials), credentials.sender_address
-            )
+            to = await send_test(service, item, recipient, client, sender_address)
         except GmailSendError as exc:
-            raise HTTPException(status_code=409, detail=f"Gmail refused it: {exc}") from exc
+            raise HTTPException(status_code=409, detail=f"Mail server refused it: {exc}") from exc
         await session.commit()
     return {"sent_to": to}
 

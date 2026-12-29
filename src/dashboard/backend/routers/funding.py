@@ -94,10 +94,9 @@ async def _ai(session) -> dict[str, Any]:
 
 
 def _gmail() -> bool:
-    s = get_settings()
-    return all(
-        (s.gmail_client_id, s.gmail_client_secret, s.gmail_refresh_token, s.gmail_sender_address)
-    )
+    from src.integrations.mail_client import is_mail_configured
+
+    return is_mail_configured(get_settings())
 
 
 # -- following the work ------------------------------------------------------------------

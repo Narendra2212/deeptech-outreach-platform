@@ -167,12 +167,19 @@ async def feature_readiness(session: AsyncSession = Depends(get_session)):
     def ready(*names: str) -> bool:
         return all(n in configured for n in names)
 
+    smtp = ready(
+        "SMTP_HOST",
+        "SMTP_USER",
+        "SMTP_PASSWORD",
+        "SMTP_FROM",
+    )
     gmail = ready(
         "GMAIL_CLIENT_ID",
         "GMAIL_CLIENT_SECRET",
         "GMAIL_REFRESH_TOKEN",
         "GMAIL_SENDER_ADDRESS",
     )
+    mail_ready = smtp or gmail
 
     from apps.agent_service.providers.manager import LLMProviderManager
 
@@ -205,19 +212,25 @@ async def feature_readiness(session: AsyncSession = Depends(get_session)):
             {
                 "key": "outreach_send",
                 "label": "Sending outreach",
-                "ready": gmail,
-                "missing": [
+                "ready": mail_ready,
+                "missing": []
+                if mail_ready
+                else [
                     n
                     for n in (
-                        "GMAIL_CLIENT_ID",
-                        "GMAIL_CLIENT_SECRET",
-                        "GMAIL_REFRESH_TOKEN",
-                        "GMAIL_SENDER_ADDRESS",
+                        "SMTP_HOST",
+                        "SMTP_USER",
+                        "SMTP_PASSWORD",
+                        "SMTP_FROM",
                     )
                     if n not in configured
                 ],
                 "note": (
-                    "Messages can still be drafted and approved; only dispatch " "requires these."
+                    "Active via SMTP (GoDaddy / custom domain)."
+                    if smtp
+                    else "Active via Gmail OAuth."
+                    if gmail
+                    else "Configure SMTP (GoDaddy/custom domain) or Gmail OAuth. Drafting works without these."
                 ),
             },
             {

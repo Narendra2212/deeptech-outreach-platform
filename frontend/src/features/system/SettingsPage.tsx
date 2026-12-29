@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ExternalLink, KeyRound, Sparkles, Trash2 } from 'lucide-react';
+import { ExternalLink, KeyRound, Mail, Sparkles, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/Button';
 import { DataTable } from '@/components/ui/DataTable';
@@ -32,12 +32,18 @@ export function SettingsPage() {
     label: 'Gemini API key (free tier supported)',
     placeholder: 'AIza...',
   };
+  const smtpHostCred = creds.find((c: any) => c.name === 'SMTP_HOST') ?? {
+    name: 'SMTP_HOST',
+    label: 'SMTP host (GoDaddy / custom domain)',
+    placeholder: 'smtpout.secureserver.net',
+  };
+  const outreachFeature = features.find((f: any) => f.key === 'outreach_send');
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Settings & Credentials"
-        description="Fernet-encrypted external credentials (Gemini free tier, OpenAI, Gmail, Search, RazorpayX, ERPNext) and live integration readiness."
+        description="Fernet-encrypted external credentials (Gemini free tier, OpenAI, GoDaddy SMTP, Gmail OAuth, Search, RazorpayX, ERPNext) and live integration readiness."
         actions={
           <Button
             variant="primary"
@@ -89,6 +95,37 @@ export function SettingsPage() {
           </a>
           <Button size="sm" variant="primary" onClick={() => setEditingCred(geminiCred)}>
             {geminiCred?.is_set ? 'Rotate Key' : 'Paste Key'}
+          </Button>
+        </div>
+      </div>
+
+      {/* Outbound Email (GoDaddy SMTP / Gmail) Card */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-[12px] border border-[var(--line-color)] bg-[var(--table-header)] px-5 py-4">
+        <div className="flex items-start gap-3 min-w-0">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[var(--accent-soft)] text-[var(--accent-ink)]">
+            <Mail className="h-5 w-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-semibold text-[var(--ink)]">Outbound Campaign Email</span>
+              <StatusBadge
+                status={outreachFeature?.ready ? 'Ready' : 'Not configured'}
+                tone={outreachFeature?.ready ? 'ok' : 'warn'}
+              />
+            </div>
+            <p className="mt-1 text-xs text-[var(--muted)]">
+              For GoDaddy / custom-domain mailboxes, set{' '}
+              <code className="font-mono">SMTP_HOST</code>, <code className="font-mono">SMTP_PORT</code>,{' '}
+              <code className="font-mono">SMTP_USER</code>, <code className="font-mono">SMTP_PASSWORD</code>, and{' '}
+              <code className="font-mono">SMTP_FROM</code> (Workspace:{' '}
+              <code className="font-mono">smtpout.secureserver.net:465</code>; M365:{' '}
+              <code className="font-mono">smtp.office365.com:587</code>). Gmail OAuth is optional.
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <Button size="sm" variant="secondary" onClick={() => setEditingCred(smtpHostCred)}>
+            {smtpHostCred?.is_set ? 'Update SMTP Host' : 'Configure SMTP'}
           </Button>
         </div>
       </div>
