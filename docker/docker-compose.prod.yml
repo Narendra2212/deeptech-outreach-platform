@@ -93,10 +93,11 @@ services:
 
   agent-service:
     <<: *ours
-    build:
-      context: ..
-      dockerfile: apps/agent_service/Dockerfile
-    image: ${AGENT_ECR_IMAGE:-deeptech-agent-service:latest}
+    # Reuses the SHA-tagged ECR image built by CI (which already packages
+    # apps/agent_service and packages/) while running as an isolated container
+    # with zero DB access. Override AGENT_ECR_IMAGE when a dedicated ECR repo is added.
+    image: ${AGENT_ECR_IMAGE:-${ECR_IMAGE:-deeptech-outreach:latest}}
+    command: ["uvicorn", "apps.agent_service.main:app", "--host", "0.0.0.0", "--port", "8100", "--no-server-header"]
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=3)\""]

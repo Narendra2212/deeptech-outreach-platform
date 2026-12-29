@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, develop]
   pull_request:
-    branches: [main]
+    branches: [main, refactor/service-architecture]
 
 # What a job may do unless it says otherwise. Actions are pinned to a commit: a
 # tag can be moved to other code. Dependabot proposes the updates.
@@ -124,7 +124,8 @@ jobs:
         run: docker build -f docker/Dockerfile -t deeptech-outreach:latest .
 
       - name: Test Docker image
-        run: docker run --rm deeptech-outreach:latest python -c "import src; print('OK')"
+        run: |
+          docker run --rm deeptech-outreach:latest python -c "import src.dashboard.backend.main, apps.agent_service.main; print('OK')"
 
       # Everything below only runs on pushes to main -- PRs and pushes to
       # develop build/smoke-test the image but never touch AWS.
