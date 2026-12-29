@@ -240,9 +240,24 @@ class CampaignController:
                 allow_agent=False,
             ),
         )
-        return _to_campaign_dto(
-            await self._campaigns.approve_and_start(campaign_id, approver=actor.actor_id)
+        approved = await self._campaigns.approve_and_start(campaign_id, approver=actor.actor_id)
+        # Bind content-hashed approvals to all staged messages before any dispatch can occur.
+        await self._tracking.approve_campaign_messages(campaign_id, approver=actor.actor_id)
+        return _to_campaign_dto(approved)
+
+    async def approve_pending_messages(self, campaign_id: int, *, actor: ActorContext) -> dict:
+        """HUMAN-ONLY action — bind content-hash approvals to newly added or edited drafts."""
+        existing = await self._campaigns.get_campaign(campaign_id)
+        self._guards.check_pre(
+            actor=actor,
+            policy=ActionPolicy(
+                action="campaigns.approve_messages",
+                required_permission=f"{existing.area}.approve",
+                allow_agent=False,
+            ),
         )
+        count = await self._tracking.approve_campaign_messages(campaign_id, approver=actor.actor_id)
+        return {"campaign_id": campaign_id, "approved_messages": count}
 
     async def pause_campaign(
         self, campaign_id: int, dto: ReasonRequest, *, actor: ActorContext
@@ -549,6 +564,130 @@ class CampaignController:
             campaign_id, actor=actor.actor_id, limit=dto.limit, dry_run=dto.dry_run
         )
         return DispatchCampaignResponse(**result)
+
+    async def enqueue_dispatch_campaign(
+        self,
+        campaign_id: int,
+        dto: DispatchCampaignRequest,
+        *,
+        actor: ActorContext,
+        idempotency_key: str | None = None,
+    ) -> tuple[DispatchCampaignResponse, str]:
+        """HUMAN-ONLY async dispatch enqueue (returns 202 Accepted + outbox dedupe key)."""
+        campaign = await self._campaigns.get_campaign(campaign_id)
+        self._guards.check_pre(
+            actor=actor,
+            policy=ActionPolicy(
+                action="campaigns.dispatch_gmail",
+                required_permission=f"{campaign.area}.approve",
+                allow_agent=False,
+                max_batch_size=50,
+            ),
+            batch_size=dto.limit,
+        )
+        job, dedupe_key = await self._tracking.enqueue_dispatch(
+            campaign_id,
+            actor=actor.actor_id,
+            limit=dto.limit,
+            dry_run=dto.dry_run,
+            idempotency_key=idempotency_key,
+        )
+        return (
+            DispatchCampaignResponse(
+                job_id=job.id,
+                status=job.status,
+                campaign_id=job.campaign_id,
+                dry_run=job.dry_run,
+                provider=job.provider,
+                attempted=job.attempted,
+                sent=job.sent,
+                failed=job.failed,
+                ambiguous=job.ambiguous,
+                skipped_suppressed=job.skipped_suppressed,
+                error_detail=job.error_detail,
+                results=job.results,
+                created_at=job.created_at,
+                finished_at=job.finished_at,
+            ),
+            dedupe_key,
+        )
+
+    async def get_dispatch_job(
+        self, campaign_id: int, job_id: int, *, actor: ActorContext
+    ) -> DispatchCampaignResponse:
+        campaign = await self._campaigns.get_campaign(campaign_id)
+        self._guards.check_pre(
+            actor=actor,
+            policy=ActionPolicy(
+                action="campaigns.read_dispatch_job",
+                required_permission=f"{campaign.area}.read",
+                allow_agent=True,
+            ),
+        )
+        job = await self._tracking.get_dispatch_job(campaign_id, job_id)
+        return DispatchCampaignResponse(
+            job_id=job.id,
+            status=job.status,
+            campaign_id=job.campaign_id,
+            dry_run=job.dry_run,
+            provider=job.provider,
+            attempted=job.attempted,
+            sent=job.sent,
+            failed=job.failed,
+            ambiguous=job.ambiguous,
+            skipped_suppressed=job.skipped_suppressed,
+            error_detail=job.error_detail,
+            results=job.results,
+            created_at=job.created_at,
+            finished_at=job.finished_at,
+        )
+
+    async def list_dispatch_jobs(
+        self, campaign_id: int, *, actor: ActorContext, limit: int = 20
+    ) -> list[DispatchCampaignResponse]:
+        campaign = await self._campaigns.get_campaign(campaign_id)
+        self._guards.check_pre(
+            actor=actor,
+            policy=ActionPolicy(
+                action="campaigns.list_dispatch_jobs",
+                required_permission=f"{campaign.area}.read",
+                allow_agent=True,
+            ),
+        )
+        jobs = await self._tracking.list_dispatch_jobs(campaign_id, limit=limit)
+        return [
+            DispatchCampaignResponse(
+                job_id=j.id,
+                status=j.status,
+                campaign_id=j.campaign_id,
+                dry_run=j.dry_run,
+                provider=j.provider,
+                attempted=j.attempted,
+                sent=j.sent,
+                failed=j.failed,
+                ambiguous=j.ambiguous,
+                skipped_suppressed=j.skipped_suppressed,
+                error_detail=j.error_detail,
+                results=j.results,
+                created_at=j.created_at,
+                finished_at=j.finished_at,
+            )
+            for j in jobs
+        ]
+
+    async def send_test_email(
+        self, campaign_id: int, *, recipient_id: int, actor: ActorContext
+    ) -> dict:
+        campaign = await self._campaigns.get_campaign(campaign_id)
+        self._guards.check_pre(
+            actor=actor,
+            policy=ActionPolicy(
+                action="campaigns.send_test",
+                required_permission=f"{campaign.area}.write",
+                allow_agent=False,
+            ),
+        )
+        return await self._tracking.send_test_email(campaign_id, recipient_id=recipient_id)
 
     async def sync_replies(
         self,

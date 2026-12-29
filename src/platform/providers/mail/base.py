@@ -18,7 +18,17 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, ClassVar, Literal, Protocol, TypeVar
 
+from src.platform.errors import ExternalServiceError
+
 logger = logging.getLogger(__name__)
+
+
+class MailPreDispatchError(ExternalServiceError):
+    """Provider rejected or failed before dispatch; safe to inspect/redraft."""
+
+
+class MailAmbiguousError(ExternalServiceError):
+    """Provider timed out or returned 5xx; outcome unknown, NEVER auto-retry."""
 
 ReplyClassType = Literal[
     "interested",
@@ -51,6 +61,9 @@ class InboundReplyRecord:
 
 
 class MailSenderPort(Protocol):
+    identifier: ClassVar[str]
+    supports_reply_sync: ClassVar[bool]
+
     async def send(
         self,
         *,
@@ -58,6 +71,9 @@ class MailSenderPort(Protocol):
         subject: str,
         body_text: str,
         thread_id: str | None = None,
+        reply_to: str | None = None,
+        references: str | None = None,
+        unsubscribe_url: str | None = None,
     ) -> MailSendReceipt: ...
 
     async def fetch_replies(
@@ -109,6 +125,8 @@ class MailChannelAbstract(ABC):
     display_name: ClassVar[str]
     priority: ClassVar[int] = 100
     is_live_transport: ClassVar[bool] = True
+    supports_reply_sync: ClassVar[bool] = False
+    supports_drafts: ClassVar[bool] = False
     required_secrets: ClassVar[tuple[str, ...]] = ()
 
     @classmethod
@@ -123,6 +141,8 @@ class MailChannelAbstract(ABC):
             "identifier": cls.identifier,
             "display_name": cls.display_name,
             "is_live_transport": cls.is_live_transport,
+            "supports_reply_sync": cls.supports_reply_sync,
+            "supports_drafts": cls.supports_drafts,
             "configured": cls.is_configured(),
             "required_secrets": list(cls.required_secrets),
         }
@@ -135,6 +155,9 @@ class MailChannelAbstract(ABC):
         subject: str,
         body_text: str,
         thread_id: str | None = None,
+        reply_to: str | None = None,
+        references: str | None = None,
+        unsubscribe_url: str | None = None,
     ) -> MailSendReceipt: ...
 
     @abstractmethod

@@ -407,6 +407,14 @@ async def test_excel_import_gmail_dispatch_revert_sync_and_recharts_analytics():
     with pytest.raises(ForbiddenError, match="human-only action"):
         await ctrl.dispatch_campaign(created.id, DispatchCampaignRequest(limit=10, dry_run=False), actor=AI_SCOUT)
 
+    # Human must submit & approve campaign before live dispatch (HITL gate)
+    with pytest.raises(ConflictError):
+        await ctrl.dispatch_campaign(
+            created.id, DispatchCampaignRequest(limit=10, dry_run=False), actor=HUMAN_FOUNDER
+        )
+    await ctrl.submit_for_approval(created.id, actor=HUMAN_FOUNDER)
+    await ctrl.approve_and_start(created.id, actor=HUMAN_FOUNDER)
+
     # Human dispatches via injected mail_sender
     dispatched = await ctrl.dispatch_campaign(
         created.id, DispatchCampaignRequest(limit=10, dry_run=False), actor=HUMAN_FOUNDER

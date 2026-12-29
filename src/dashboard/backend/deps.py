@@ -15,5 +15,17 @@ async def open_session(request: Request) -> AsyncGenerator[AsyncSession, None]:
         yield session
 
 
+async def managed_session(request: Request) -> AsyncGenerator[AsyncSession, None]:
+    """Request-scoped unit of work: commits on success, rolls back on exception."""
+    async with request.app.state.session_maker() as session:
+        try:
+            yield session
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            raise
+
+
 Session = Annotated[AsyncSession, Depends(open_session)]
+ManagedSession = Annotated[AsyncSession, Depends(managed_session)]
 Caller = Annotated[Principal, Depends(get_principal)]

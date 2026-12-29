@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Protocol
+from datetime import datetime
+from typing import Literal, Protocol
 
 from src.platform.modules.campaigns.domain import (
     AudienceType,
     CampaignEntity,
+    DispatchJobEntity,
     EmailTrackingRecord,
     SendingPolicyEntity,
     SuppressionEntity,
@@ -32,6 +34,48 @@ class CampaignTrackingRepositoryPort(Protocol):
         *,
         limit: int,
     ) -> list[dict]: ...
+
+    async def approve_campaign_messages(
+        self,
+        campaign_id: int,
+        *,
+        approver: str,
+    ) -> int: ...
+
+    async def reserve_dispatch(
+        self,
+        *,
+        campaign_id: int,
+        recipient_id: int,
+        message_id: int,
+        recipient_address: str,
+        step: int,
+        content_sha256: str,
+        provider: str,
+    ) -> int | None: ...
+
+    async def complete_dispatch(
+        self,
+        ledger_id: int,
+        *,
+        status: Literal["sent", "failed_safe", "ambiguous"],
+        provider_message_id: str | None = None,
+        thread_id: str | None = None,
+        rfc_message_id: str | None = None,
+        error_code: str | None = None,
+        error_detail: str | None = None,
+    ) -> None: ...
+
+    async def stage_next_steps(
+        self,
+        campaign: CampaignEntity,
+        *,
+        now: datetime | None = None,
+    ) -> int: ...
+
+    async def count_sent_today(self, campaign_id: int | None = None) -> int: ...
+
+    async def is_suppressed(self, email: str) -> bool: ...
 
     async def record_dispatch_result(
         self,
@@ -118,3 +162,25 @@ class SendingPolicyRepositoryPort(Protocol):
     async def get_by_area(self, area: str) -> SendingPolicyEntity | None: ...
 
     async def upsert(self, entity: SendingPolicyEntity) -> SendingPolicyEntity: ...
+
+
+class DispatchJobRepositoryPort(Protocol):
+    async def enqueue_dispatch_job(
+        self,
+        *,
+        campaign_id: int,
+        requested_by: str,
+        limit: int,
+        dry_run: bool,
+        idempotency_key: str | None = None,
+    ) -> tuple[DispatchJobEntity, str]: ...
+
+    async def get_dispatch_job(
+        self, campaign_id: int, job_id: int
+    ) -> DispatchJobEntity | None: ...
+
+    async def list_dispatch_jobs(
+        self, campaign_id: int, *, limit: int = 20
+    ) -> list[DispatchJobEntity]: ...
+
+    async def update_dispatch_job(self, job: DispatchJobEntity) -> None: ...

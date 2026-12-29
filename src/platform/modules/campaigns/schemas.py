@@ -145,13 +145,39 @@ class DispatchCampaignRequest(StrictDTO):
 
 
 class DispatchCampaignResponse(BaseModel):
+    job_id: int | None = None
+    status: Literal["queued", "running", "completed", "failed", "ambiguous"] = "completed"
     campaign_id: int
     dry_run: bool
-    attempted: int
-    sent: int
-    failed: int
-    skipped_suppressed: int
-    results: list[dict]
+    provider: str | None = None
+    attempted: int = 0
+    sent: int = 0
+    failed: int = 0
+    ambiguous: int = 0
+    skipped_suppressed: int = 0
+    error_detail: str | None = None
+    results: list[dict] = Field(default_factory=list)
+    created_at: datetime | None = None
+    finished_at: datetime | None = None
+
+
+class TestEmailRequest(StrictDTO):
+    recipient_id: int
+
+
+class TestEmailResponse(BaseModel):
+    campaign_id: int
+    sent_to: str
+    provider: str
+
+
+class CampaignReadinessResponse(BaseModel):
+    mail_ready: bool
+    mail_provider: str | None = None
+    sender: str | None = None
+    supports_reply_sync: bool = False
+    opt_out_link: bool = False
+    v2_dispatch_enabled: bool = True
 
 
 class RecordRevertRequest(StrictDTO):
@@ -162,6 +188,9 @@ class RecordRevertRequest(StrictDTO):
 
 class SyncRepliesResponse(BaseModel):
     campaign_id: int
+    supported: bool = True
+    provider: str | None = None
+    reason: str | None = None
     threads_checked: int
     new_reverts: int
     auto_suppressed: int
@@ -196,7 +225,7 @@ class EmailTrackingRowDTO(BaseModel):
     body_preview: str
     body_text: str = ""
     note: str | None = None
-    status: Literal["queued", "sent", "failed", "reverted", "suppressed"]
+    status: Literal["queued", "sent", "failed", "ambiguous", "reverted", "suppressed"]
     sent_at: datetime | None = None
     provider: str | None = None
     provider_message_id: str | None = None
@@ -213,6 +242,7 @@ class CampaignAnalyticsSummaryDTO(BaseModel):
     sent: int
     queued: int
     failed: int
+    ambiguous: int = 0
     suppressed: int
     reverted: int
     reply_rate_pct: float

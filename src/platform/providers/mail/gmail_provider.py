@@ -14,7 +14,9 @@ from src.integrations.gmail import (
 from src.platform.errors import ExternalServiceError
 from src.platform.providers.mail.base import (
     InboundReplyRecord,
+    MailAmbiguousError,
     MailChannelAbstract,
+    MailPreDispatchError,
     MailSendReceipt,
     classify_revert_text,
     register_mail_channel,
@@ -29,6 +31,8 @@ class GmailChannelProvider(MailChannelAbstract):
     display_name = "Google Gmail OAuth"
     priority = 10
     is_live_transport = True
+    supports_reply_sync = True
+    supports_drafts = True
     required_secrets = (
         "GMAIL_CLIENT_ID",
         "GMAIL_CLIENT_SECRET",
@@ -47,6 +51,9 @@ class GmailChannelProvider(MailChannelAbstract):
         subject: str,
         body_text: str,
         thread_id: str | None = None,
+        reply_to: str | None = None,
+        references: str | None = None,
+        unsubscribe_url: str | None = None,
     ) -> MailSendReceipt:
         try:
             creds = GmailCredentials.from_settings()
@@ -55,7 +62,10 @@ class GmailChannelProvider(MailChannelAbstract):
                 recipient=recipient,
                 subject=subject,
                 body_text=body_text,
+                reply_to=reply_to,
                 thread_id=thread_id,
+                references=references,
+                unsubscribe_url=unsubscribe_url,
             )
             return MailSendReceipt(
                 provider=self.identifier,
@@ -63,8 +73,10 @@ class GmailChannelProvider(MailChannelAbstract):
                 thread_id=receipt.thread_id or receipt.provider_message_id,
                 rfc_message_id=receipt.rfc_message_id,
             )
-        except (GmailAuthError, GmailSendError, GmailTransientError) as exc:
-            raise ExternalServiceError(f"Gmail send failed: {exc}") from exc
+        except GmailTransientError as exc:
+            raise MailAmbiguousError(f"Gmail send outcome unknown: {exc}") from exc
+        except (GmailAuthError, GmailSendError) as exc:
+            raise MailPreDispatchError(f"Gmail send failed: {exc}") from exc
 
     async def fetch_replies(self, threads: set[str], *, days: int = 30) -> list[InboundReplyRecord]:
         if not threads:

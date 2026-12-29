@@ -128,6 +128,9 @@ class Settings(BaseSettings):
     smtp_user: str | None = Field(default=None, alias="SMTP_USER")
     smtp_password: str | None = Field(default=None, alias="SMTP_PASSWORD")
     smtp_from: str | None = Field(default=None, alias="SMTP_FROM")
+    campaigns_v2_dispatch_enabled: bool = Field(
+        default=False, alias="CAMPAIGNS_V2_DISPATCH_ENABLED"
+    )
 
     # Email Verification
     verify_emails: bool = Field(default=True, alias="VERIFY_EMAILS")

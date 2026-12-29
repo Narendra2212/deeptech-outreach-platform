@@ -6,11 +6,17 @@ Clean Architecture rule:
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
 
 from src.platform.errors import ConflictError, ValidationError
+
+
+def content_sha256(subject: str, body_text: str) -> str:
+    """Deterministic SHA-256 binding an approval to exact message subject + body."""
+    return hashlib.sha256(f"{subject}\n{body_text}".encode("utf-8")).hexdigest()
 
 AudienceType = Literal["customers", "investors"]
 CampaignStateType = Literal["draft", "pending_approval", "active", "paused", "finished", "cancelled"]
@@ -104,6 +110,46 @@ class CampaignEntity:
             if self.started_at is None:
                 self.started_at = datetime.utcnow()
 
+    def assert_dispatchable(self, *, dry_run: bool = False) -> None:
+        """Enforce HITL invariant: live sends require an approved, active campaign."""
+        if dry_run:
+            if self.state in {"finished", "cancelled"}:
+                raise ConflictError(f"Cannot dry-run emails while campaign is '{self.state}'.")
+            return
+        if self.state != "active":
+            raise ConflictError(
+                f"Campaign must be 'active' before live dispatch (current state: '{self.state}'). "
+                "Submit and approve the campaign as a human first."
+            )
+        if not self.approved_by:
+            raise ConflictError(
+                "Campaign is missing human approval (approved_by). Approve and start before dispatch."
+            )
+
+
+@dataclass(slots=True)
+class DispatchJobEntity:
+    """Async dispatch job tracked in PostgreSQL and returned with HTTP 202."""
+
+    id: int | None
+    campaign_id: int
+    requested_by: str
+    dry_run: bool = False
+    limit: int = 20
+    idempotency_key: str | None = None
+    status: Literal["queued", "running", "completed", "failed", "ambiguous"] = "queued"
+    attempted: int = 0
+    sent: int = 0
+    failed: int = 0
+    ambiguous: int = 0
+    skipped_suppressed: int = 0
+    provider: str | None = None
+    error_detail: str | None = None
+    results: list[dict] = field(default_factory=list)
+    created_at: datetime | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+
 
 @dataclass(slots=True)
 class SuppressionEntity:
@@ -138,7 +184,7 @@ class EmailTrackingRecord:
     step: int
     subject: str
     body_preview: str
-    status: Literal["queued", "sent", "failed", "reverted", "suppressed"] = "queued"
+    status: Literal["queued", "sent", "failed", "ambiguous", "reverted", "suppressed"] = "queued"
     body_text: str = ""
     note: str | None = None
     sent_at: datetime | None = None

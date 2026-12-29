@@ -50,6 +50,7 @@ NEW_SINCE = {
     "company_facts", "grant_details", "grant_rules", "grant_sources",
     "crm_tags", "crm_fields", "crm_values", "crm_lists", "crm_separate",
     "automation_settings", "automation_runs", "sending_policies", "sales_requirements", "sales_site_assessments", "customer_orders", "company_capabilities", "tenders", "tender_requirements",
+    "outbox_events", "campaign_dispatch_jobs",
 }  # fmt: skip
 
 
