@@ -58,6 +58,8 @@ services:
       - FORWARDED_ALLOW_IPS=${FORWARDED_ALLOW_IPS:-127.0.0.1}
       # Where recipients can reach this server, for unsubscribe links.
       - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-}
+      - AGENT_SERVICE_URL=${AGENT_SERVICE_URL:-http://agent-service:8100}
+      - AGENT_SERVICE_TOKEN=${AGENT_SERVICE_TOKEN:-}
       - LLM_PROVIDER=${LLM_PROVIDER:-}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
@@ -80,6 +82,7 @@ services:
     depends_on:
       - db
       - redis
+      - agent-service
     volumes:
       - app_data:/app/data
     deploy:
@@ -87,6 +90,32 @@ services:
         limits:
           memory: 768M
           pids: 512
+
+  agent-service:
+    <<: *ours
+    build:
+      context: ..
+      dockerfile: apps/agent_service/Dockerfile
+    image: ${AGENT_ECR_IMAGE:-deeptech-agent-service:latest}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=3)\""]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    environment:
+      - AGENT_SERVICE_TOKEN=${AGENT_SERVICE_TOKEN:-}
+      - LLM_PROVIDER=${LLM_PROVIDER:-auto}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-helium}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - OPENAI_MODEL=${OPENAI_MODEL:-gpt-4o-mini}
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+          pids: 256
 
   # HTTPS. Runs only when site.conf on the server names a domain.
   caddy:
@@ -153,6 +182,8 @@ services:
       - ALLOW_SHARED_API_KEY=${ALLOW_SHARED_API_KEY:-true}
       # Where recipients can reach this server, for unsubscribe links.
       - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-}
+      - AGENT_SERVICE_URL=${AGENT_SERVICE_URL:-http://agent-service:8100}
+      - AGENT_SERVICE_TOKEN=${AGENT_SERVICE_TOKEN:-}
       - LLM_PROVIDER=${LLM_PROVIDER:-}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}

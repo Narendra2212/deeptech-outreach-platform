@@ -53,6 +53,8 @@ services:
       - REDIS_URL=redis://redis:6379/0
       - CELERY_BROKER_URL=redis://redis:6379/1
       - CELERY_RESULT_BACKEND=redis://redis:6379/2
+      - AGENT_SERVICE_URL=http://agent-service:8100
+      - AGENT_SERVICE_TOKEN=${AGENT_SERVICE_TOKEN:-dev-agent-service-token}
       - SECRET_ENCRYPTION_KEY=${SECRET_ENCRYPTION_KEY:-ZGV2LW9ubHkta2V5LWRvLW5vdC11c2UtaW4tcHJvZHM=}
     depends_on:
       - db

@@ -1415,6 +1415,12 @@ class SendLedger(Base):
             "recipient_normalized", "sequence_step", name="uq_send_ledger_recipient_step"
         ),
         Index("idx_send_ledger_status", "dispatch_status", "reserved_at"),
+        Index(
+            "idx_send_ledger_cooldown_lookup",
+            "recipient_normalized",
+            "dispatch_status",
+            "reserved_at",
+        ),
     )
 
 

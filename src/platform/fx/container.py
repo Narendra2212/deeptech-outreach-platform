@@ -14,8 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.platform.clients.agent_client import (
     HttpAgentServiceClient,
-    InProcessAgentAdapter,
     OutreachAgentPort,
+    UnavailableAgentClient,
 )
 from src.platform.clients.mail_sender import MailSenderPort
 from src.platform.guardrails.pipeline import AgentGuardrailPipeline
@@ -53,9 +53,22 @@ def build_platform_container(
     mail_sender: MailSenderPort | None = None,
     mail_manager: MailChannelManager | None = None,
 ) -> PlatformContainer:
-    resolved_guardrails = guardrails or AgentGuardrailPipeline(
-        daily_token_limit=int(os.getenv("OUTREACH_TOKENS_A_DAY", "500000")),
-    )
+    if guardrails is not None:
+        resolved_guardrails = guardrails
+    else:
+        from src.platform.guardrails.store import InMemoryGuardrailStore, RedisGuardrailStore
+
+        redis_url = os.getenv("REDIS_URL", "").strip()
+        app_env = os.getenv("APP_ENV", "development").strip().lower()
+        store = (
+            RedisGuardrailStore(redis_url)
+            if (redis_url and app_env in {"production", "staging"})
+            else InMemoryGuardrailStore()
+        )
+        resolved_guardrails = AgentGuardrailPipeline(
+            daily_token_limit=int(os.getenv("OUTREACH_TOKENS_A_DAY", "500000")),
+            store=store,
+        )
     if agent_client is None:
         agent_url = os.getenv("AGENT_SERVICE_URL", "").strip()
         if agent_url:
@@ -64,7 +77,7 @@ def build_platform_container(
                 service_token=os.getenv("AGENT_SERVICE_TOKEN", ""),
             )
         else:
-            agent_client = InProcessAgentAdapter()
+            agent_client = UnavailableAgentClient()
 
     resolved_mail_manager = mail_manager or MailChannelManager()
 
