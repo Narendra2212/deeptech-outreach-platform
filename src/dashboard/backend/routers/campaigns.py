@@ -487,9 +487,15 @@ async def test_mail(campaign_id: int, payload: TestIn, session: Session, caller:
     service, item = await _campaign(session, caller, campaign_id, "write")
     recipient = await _recipient(session, item, payload.recipient_id)
     async with refusals():
-        from src.integrations.mail_client import resolve_mail_client
+        from src.integrations.mail_client import is_smtp_configured
+        from src.integrations.smtp import SmtpClient, SmtpCredentials
 
-        client, sender_address = resolve_mail_client()
+        if is_smtp_configured():
+            smtp_creds = SmtpCredentials.from_settings()
+            client, sender_address = SmtpClient(smtp_creds), smtp_creds.sender_address
+        else:
+            credentials = GmailCredentials.from_settings()
+            client, sender_address = GmailClient(credentials), credentials.sender_address
         try:
             to = await send_test(service, item, recipient, client, sender_address)
         except GmailSendError as exc:

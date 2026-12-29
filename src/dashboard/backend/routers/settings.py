@@ -167,19 +167,29 @@ async def feature_readiness(session: AsyncSession = Depends(get_session)):
     def ready(*names: str) -> bool:
         return all(n in configured for n in names)
 
-    smtp = ready(
-        "SMTP_HOST",
-        "SMTP_USER",
-        "SMTP_PASSWORD",
-        "SMTP_FROM",
-    )
-    gmail = ready(
+    smtp_keys = ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM")
+    gmail_keys = (
         "GMAIL_CLIENT_ID",
         "GMAIL_CLIENT_SECRET",
         "GMAIL_REFRESH_TOKEN",
         "GMAIL_SENDER_ADDRESS",
     )
+    smtp = ready(*smtp_keys)
+    gmail = ready(*gmail_keys)
     mail_ready = smtp or gmail
+    # If an operator has started configuring Gmail (and not SMTP), report the
+    # remaining Gmail fields rather than switching them to SMTP mid-setup.
+    any_gmail = any(k in configured for k in gmail_keys)
+    any_smtp = any(k in configured for k in smtp_keys)
+    missing_mail = (
+        []
+        if mail_ready
+        else [
+            n
+            for n in (gmail_keys if (any_gmail and not any_smtp) else smtp_keys)
+            if n not in configured
+        ]
+    )
 
     from apps.agent_service.providers.manager import LLMProviderManager
 
@@ -213,18 +223,7 @@ async def feature_readiness(session: AsyncSession = Depends(get_session)):
                 "key": "outreach_send",
                 "label": "Sending outreach",
                 "ready": mail_ready,
-                "missing": []
-                if mail_ready
-                else [
-                    n
-                    for n in (
-                        "SMTP_HOST",
-                        "SMTP_USER",
-                        "SMTP_PASSWORD",
-                        "SMTP_FROM",
-                    )
-                    if n not in configured
-                ],
+                "missing": missing_mail,
                 "note": (
                     "Active via SMTP (GoDaddy / custom domain)."
                     if smtp
