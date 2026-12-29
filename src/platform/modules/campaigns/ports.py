@@ -77,6 +77,19 @@ class CampaignTrackingRepositoryPort(Protocol):
 
     async def is_suppressed(self, email: str) -> bool: ...
 
+    async def last_sent_within_days(
+        self, email: str, *, days: int
+    ) -> datetime | None: ...
+
+    async def list_sent_history(
+        self,
+        *,
+        search: str | None = None,
+        status: str | None = None,
+        days: int | None = None,
+        limit: int = 200,
+    ) -> list[dict]: ...
+
     async def record_dispatch_result(
         self,
         *,

@@ -422,6 +422,23 @@ class CampaignTrackingService:
                 )
                 continue
 
+            # Cross-campaign cooldown guardrail: never email the same address again within N days.
+            cooldown_days = getattr(settings, "outreach_cooldown_days", 7)
+            if not dry_run and cooldown_days > 0 and hasattr(self._tracking, "last_sent_within_days"):
+                recent_ts = await self._tracking.last_sent_within_days(addr, days=cooldown_days)
+                if recent_ts is not None:
+                    skipped_suppressed += 1
+                    results.append(
+                        {
+                            "recipient_id": item["recipient_id"],
+                            "email": addr,
+                            "status": "cooldown_blocked",
+                            "last_sent_at": recent_ts.isoformat(),
+                            "cooldown_days": cooldown_days,
+                        }
+                    )
+                    continue
+
             digest = content_sha256(item["subject"], item["body_text"])
             unsub_url = unsubscribe_link(addr, settings)
             body_with_footer = item["body_text"]
@@ -553,6 +570,28 @@ class CampaignTrackingService:
             "ambiguous": ambiguous,
             "skipped_suppressed": skipped_suppressed,
             "results": results,
+        }
+
+    async def list_sent_history(
+        self,
+        *,
+        search: str | None = None,
+        status: str | None = None,
+        days: int | None = None,
+        limit: int = 200,
+    ) -> dict:
+        settings = get_settings()
+        items = (
+            await self._tracking.list_sent_history(
+                search=search, status=status, days=days, limit=limit
+            )
+            if hasattr(self._tracking, "list_sent_history")
+            else []
+        )
+        return {
+            "cooldown_days": getattr(settings, "outreach_cooldown_days", 7),
+            "total": len(items),
+            "items": items,
         }
 
     async def send_test_email(

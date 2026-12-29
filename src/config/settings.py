@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     investor_discovery_weekly: bool = Field(default=False, alias="INVESTOR_DISCOVERY_WEEKLY")
     # Most outreach emails sent in one day, over every campaign and person.
     outreach_daily_limit: int = Field(default=50, ge=1, le=500, alias="OUTREACH_DAILY_LIMIT")
+    # Do not email the same address again within this many days across campaigns.
+    outreach_cooldown_days: int = Field(default=7, ge=0, le=365, alias="OUTREACH_COOLDOWN_DAYS")
 
     # ERPNext: ledger, stock, purchasing and production.
     erp_base_url: str | None = Field(default=None, alias="ERP_BASE_URL")

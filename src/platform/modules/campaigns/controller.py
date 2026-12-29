@@ -689,6 +689,57 @@ class CampaignController:
         )
         return await self._tracking.send_test_email(campaign_id, recipient_id=recipient_id)
 
+    async def list_sent_history(
+        self,
+        *,
+        actor: ActorContext,
+        search: str | None = None,
+        status: str | None = None,
+        days: int | None = None,
+        limit: int = 200,
+    ) -> dict:
+        if not (actor.can("sales.read") or actor.can("fundraising.read")):
+            raise ForbiddenError("Requires sales.read or fundraising.read.")
+        return await self._tracking.list_sent_history(
+            search=search, status=status, days=days, limit=limit
+        )
+
+    async def scrape_direct_urls(
+        self,
+        *,
+        urls: list[str],
+        audience: str,
+        actor: ActorContext,
+        trace_id: str | None = None,
+    ) -> dict:
+        area = "fundraising" if audience == "investors" else "sales"
+        self._guards.check_pre(
+            actor=actor,
+            policy=ActionPolicy(
+                action="campaigns.scrape_direct_urls",
+                required_permission=f"{area}.write",
+                allow_agent=True,
+                max_batch_size=25,
+            ),
+            batch_size=len(urls),
+        )
+        req = ScrapeDiscoverRequest(
+            trace_id=trace_id or uuid.uuid4().hex,
+            query="direct url scrape",
+            audience=audience,  # type: ignore[arg-type]
+            geography="",
+            max_results=len(urls),
+            seed_urls=urls,
+            character="atlas" if audience == "investors" else "scout",
+        )
+        res = await self._agent.discover_prospects(req)
+        return {
+            "sites_scanned": res.sites_scanned,
+            "discovered": len(res.prospects),
+            "prospects": [p.model_dump() for p in res.prospects],
+            "skipped_sites": res.skipped_sites,
+        }
+
     async def sync_replies(
         self,
         campaign_id: int,

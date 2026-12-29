@@ -853,6 +853,78 @@ class SqlAlchemyCampaignTrackingRepository:
         )
         return found is not None
 
+    async def last_sent_within_days(
+        self, email: str, *, days: int
+    ) -> datetime | None:
+        if days <= 0:
+            return None
+        norm_email = normalize_email(email)
+        cutoff = utcnow() - timedelta(days=days)
+        ts = await self._session.scalar(
+            select(func.coalesce(SendLedger.completed_at, SendLedger.reserved_at))
+            .where(
+                SendLedger.recipient_normalized == norm_email,
+                SendLedger.dispatch_status.in_(
+                    [DispatchStatus.SENT, DispatchStatus.DISPATCHING, DispatchStatus.AMBIGUOUS]
+                ),
+                func.coalesce(SendLedger.completed_at, SendLedger.reserved_at) >= cutoff,
+            )
+            .order_by(func.coalesce(SendLedger.completed_at, SendLedger.reserved_at).desc())
+            .limit(1)
+        )
+        return ts
+
+    async def list_sent_history(
+        self,
+        *,
+        search: str | None = None,
+        status: str | None = None,
+        days: int | None = None,
+        limit: int = 200,
+    ) -> list[dict]:
+        stmt = (
+            select(SendLedger, OutreachMessage, Campaign)
+            .outerjoin(OutreachMessage, OutreachMessage.id == SendLedger.message_id)
+            .outerjoin(
+                CampaignRecipient,
+                CampaignRecipient.id == OutreachMessage.campaign_recipient_id,
+            )
+            .outerjoin(Campaign, Campaign.id == CampaignRecipient.campaign_id)
+            .order_by(SendLedger.reserved_at.desc())
+            .limit(limit)
+        )
+        if search and search.strip():
+            needle = f"%{search.strip().lower()}%"
+            stmt = stmt.where(func.lower(SendLedger.recipient_normalized).like(needle))
+        if status and status.strip():
+            stmt = stmt.where(SendLedger.dispatch_status == DispatchStatus(status.strip().lower()))
+        if days is not None and days > 0:
+            cutoff = utcnow() - timedelta(days=days)
+            stmt = stmt.where(SendLedger.reserved_at >= cutoff)
+
+        rows = (await self._session.execute(stmt)).all()
+        return [
+            {
+                "ledger_id": ledger.id,
+                "campaign_id": camp.id if camp else None,
+                "campaign_name": camp.name if camp else None,
+                "recipient_email": ledger.recipient_address,
+                "subject": msg.subject if msg else None,
+                "sequence_step": ledger.sequence_step,
+                "provider": ledger.provider,
+                "status": (
+                    ledger.dispatch_status.value
+                    if hasattr(ledger.dispatch_status, "value")
+                    else str(ledger.dispatch_status)
+                ),
+                "sent_at": ledger.completed_at,
+                "reserved_at": ledger.reserved_at,
+                "thread_id": ledger.thread_id,
+                "error_detail": ledger.error_detail,
+            }
+            for ledger, msg, camp in rows
+        ]
+
     async def record_dispatch_result(
         self,
         *,

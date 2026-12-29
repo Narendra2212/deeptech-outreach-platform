@@ -309,3 +309,42 @@ def test_campaign_module_layering_and_zero_router_commits():
 
     router_src = (base / "router.py").read_text()
     assert "session.commit(" not in router_src
+
+
+@pytest.mark.asyncio
+async def test_cooldown_blocks_resending_same_email_within_7_days():
+    from datetime import datetime
+
+    campaign = _make_campaign(state="active", approved_by="founder@aerora.in")
+    repo = _ReserveTrackingRepo(
+        [
+            {
+                "message_id": 99,
+                "recipient_id": 100,
+                "recipient_address": "already@vc.example",
+                "subject": "Second outreach",
+                "body_text": "Checking in again.",
+                "step": 1,
+            }
+        ]
+    )
+
+    async def _recent(email: str, *, days: int):
+        assert days == 7
+        return datetime(2026, 12, 28, 10, 0, 0)
+
+    repo.last_sent_within_days = _recent  # type: ignore[attr-defined]
+    provider = _FakeMailProvider(mode="ok")
+
+    svc = CampaignTrackingService(
+        campaigns=CampaignService(_MemCampaignRepo(campaign)),
+        tracking_repo=repo,  # type: ignore[arg-type]
+        suppressions=SuppressionService(_MemSuppressionRepo()),
+        mail_sender=provider,
+    )
+    result = await svc.dispatch_campaign(1, actor="founder@aerora.in", dry_run=False)
+    assert result["sent"] == 0
+    assert result["skipped_suppressed"] == 1
+    assert result["results"][0]["status"] == "cooldown_blocked"
+    assert len(provider.sent) == 0
+
