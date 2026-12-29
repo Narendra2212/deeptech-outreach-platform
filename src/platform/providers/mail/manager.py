@@ -15,6 +15,7 @@ from typing import Any
 from src.platform.providers.mail import (  # noqa: F401
     dryrun_provider,
     gmail_provider,
+    smtp_provider,
 )
 from src.platform.providers.mail.base import (
     MailChannelAbstract,
@@ -50,9 +51,12 @@ class MailChannelManager:
                 if cls.identifier == override:
                     return cls()
         if prefer_live:
-            for cls in visible:
-                if cls.is_live_transport:
+            live = [cls for cls in visible if cls.is_live_transport]
+            for cls in live:
+                if cls.is_configured():
                     return cls()
+            if live:
+                return live[0]()
         return visible[0]() if visible else dryrun_provider.DryRunChannelProvider()
 
     def list_channels(self) -> list[dict[str, Any]]:

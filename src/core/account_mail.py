@@ -25,11 +25,13 @@ class Letter:
 
 
 def sender() -> Any | None:
-    """The company's mailbox, or nothing when it is not connected."""
-    from src.integrations.gmail import GmailAuthError, GmailClient, GmailCredentials
+    """The company's mailbox (SMTP or Gmail), or nothing when not connected."""
+    from src.integrations.gmail import GmailAuthError
+    from src.integrations.mail_client import resolve_mail_client
 
     try:
-        return GmailClient(GmailCredentials.from_settings())
+        client, _ = resolve_mail_client()
+        return client
     except GmailAuthError:
         return None
 

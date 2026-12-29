@@ -107,38 +107,80 @@ MANAGED_SECRETS: tuple[SecretDescriptor, ...] = (
         placeholder="sk-...",
     ),
     SecretDescriptor(
-        name="GMAIL_CLIENT_ID",
-        label="Gmail OAuth client ID",
+        name="SMTP_HOST",
+        label="SMTP host (GoDaddy / custom domain)",
         group="Outreach email",
-        help_text="From the Google Cloud console, OAuth 2.0 Client IDs.",
-        required_for="Sending outreach",
+        help_text=(
+            "Use smtpout.secureserver.net for GoDaddy Workspace Email, or "
+            "smtp.office365.com for GoDaddy Microsoft 365. Works without Gmail OAuth."
+        ),
+        required_for="Sending outreach via SMTP",
+        placeholder="smtpout.secureserver.net",
+    ),
+    SecretDescriptor(
+        name="SMTP_PORT",
+        label="SMTP port",
+        group="Outreach email",
+        help_text="465 (SSL, default for GoDaddy Workspace) or 587 (STARTTLS, M365).",
+        required_for="Sending outreach via SMTP",
+        placeholder="465",
+    ),
+    SecretDescriptor(
+        name="SMTP_USER",
+        label="SMTP username",
+        group="Outreach email",
+        help_text="Full mailbox address used to sign in to SMTP.",
+        required_for="Sending outreach via SMTP",
+        placeholder="narendra@aeroradynamics.in",
+    ),
+    SecretDescriptor(
+        name="SMTP_PASSWORD",
+        label="SMTP password / app password",
+        group="Outreach email",
+        help_text="Mailbox password (or app password if MFA is enabled on Microsoft 365).",
+        required_for="Sending outreach via SMTP",
+    ),
+    SecretDescriptor(
+        name="SMTP_FROM",
+        label="SMTP sending address",
+        group="Outreach email",
+        help_text="The From address on outgoing campaign and notification emails.",
+        required_for="Sending outreach via SMTP",
+        placeholder="narendra@aeroradynamics.in",
+    ),
+    SecretDescriptor(
+        name="GMAIL_CLIENT_ID",
+        label="Gmail OAuth client ID (optional)",
+        group="Outreach email",
+        help_text="Only for Google Workspace / Gmail accounts. From Google Cloud console, OAuth 2.0 Client IDs.",
+        required_for="Sending outreach via Gmail",
         placeholder="....apps.googleusercontent.com",
     ),
     SecretDescriptor(
         name="GMAIL_CLIENT_SECRET",
-        label="Gmail OAuth client secret",
+        label="Gmail OAuth client secret (optional)",
         group="Outreach email",
-        help_text="Issued alongside the client ID.",
-        required_for="Sending outreach",
+        help_text="Issued alongside the Gmail client ID.",
+        required_for="Sending outreach via Gmail",
     ),
     SecretDescriptor(
         name="GMAIL_REFRESH_TOKEN",
-        label="Gmail refresh token",
+        label="Gmail refresh token (optional)",
         group="Outreach email",
         help_text=(
-            "Obtained once through the consent flow. The gmail.send scope is enough to "
+            "Obtained once through the Google consent flow. The gmail.send scope is enough to "
             "send. Add gmail.compose to leave drafts in Gmail, and gmail.readonly to bring "
             "replies in by themselves; that lets this service read the mailbox. Add "
             "calendar.events and calendar.freebusy to put meetings in Google Calendar when asked."
         ),
-        required_for="Sending outreach",
+        required_for="Sending outreach via Gmail",
     ),
     SecretDescriptor(
         name="GMAIL_SENDER_ADDRESS",
-        label="Sending address",
+        label="Gmail sending address (optional)",
         group="Outreach email",
-        help_text="The From address on investor email.",
-        required_for="Sending outreach",
+        help_text="The From address on Gmail OAuth emails.",
+        required_for="Sending outreach via Gmail",
         placeholder="founder@aerora.example",
     ),
     SecretDescriptor(

@@ -115,7 +115,7 @@ async def test_mail_channel_manager_and_non_throwing_safe_sync(monkeypatch):
     assert "gmail" in ids and "gmail_dry_run" in ids
     assert mgr.resolve_default(prefer_live=True).identifier == "gmail"
 
-    monkeypatch.setenv("HIDDEN_MAIL_CHANNELS", "gmail")
+    monkeypatch.setenv("HIDDEN_MAIL_CHANNELS", "gmail,smtp")
     assert mgr.resolve_default(prefer_live=True).identifier == "gmail_dry_run"
 
     class BrokenChannel(MailChannelAbstract):

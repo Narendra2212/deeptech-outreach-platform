@@ -227,7 +227,7 @@ export function CampaignsPage() {
   const dispatchMail = useMutation({
     mutationFn: async ({ dryRun }: { dryRun: boolean }) => {
       if (!activeCampaignId) throw new Error('Select a campaign first');
-      jelly.setExpression('working', dryRun ? 'Running dry-run dispatch…' : 'Sending via Gmail…');
+      jelly.setExpression('working', dryRun ? 'Running dry-run dispatch…' : 'Sending emails…');
       return api.post<any>(`/api/v2/campaigns/${activeCampaignId}/dispatch`, {
         limit: activeCampaign?.daily_limit ?? 20,
         dry_run: dryRun,
@@ -238,7 +238,7 @@ export function CampaignsPage() {
         res.failed > 0 ? 'alert' : 'proud',
         `${res.dry_run ? 'Simulated' : 'Sent'} ${res.sent} email(s)${res.failed ? `, ${res.failed} failed` : ''}.`,
       );
-      toast.success(`${res.dry_run ? 'Dry-run sent' : 'Gmail sent'}: ${res.sent}, Failed: ${res.failed}`);
+      toast.success(`${res.dry_run ? 'Dry-run sent' : 'Emails sent'}: ${res.sent}, Failed: ${res.failed}`);
       refreshAll();
     },
     onError: (err: Error) => {
@@ -250,7 +250,7 @@ export function CampaignsPage() {
   const syncReplies = useMutation({
     mutationFn: async () => {
       if (!activeCampaignId) throw new Error('Select a campaign first');
-      jelly.setExpression('thinking', 'Checking Gmail threads for reverts…');
+      jelly.setExpression('thinking', 'Checking email threads for reverts…');
       return api.post<any>(`/api/v2/campaigns/${activeCampaignId}/sync-replies?days=30`, {});
     },
     onSuccess: (res) => {
@@ -258,7 +258,7 @@ export function CampaignsPage() {
         res.new_reverts > 0 ? 'excited' : 'happy',
         `Checked ${res.threads_checked} threads — ${res.new_reverts} new revert(s).`,
       );
-      toast.success(`Checked ${res.threads_checked} Gmail threads · ${res.new_reverts} reverts found`);
+      toast.success(`Checked ${res.threads_checked} email threads · ${res.new_reverts} reverts found`);
       refreshAll();
     },
     onError: (err: Error) => {
@@ -310,7 +310,7 @@ export function CampaignsPage() {
 
       <PageHeader
         title="Email Campaigns & AI Outreach"
-        description="Two ways to start: upload your Excel/CSV sheet OR let the AI agent scrape VCs & prospects from the web, personalize every email, then review and send via Gmail."
+        description="Two ways to start: upload your Excel/CSV sheet OR let the AI agent scrape VCs & prospects from the web, personalize every email, then review and send via SMTP (GoDaddy) or Gmail."
         actions={
           tab === 'do_not_contact' ? (
             <Button variant="primary" size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setSuppressOpen(true)}>
@@ -482,7 +482,7 @@ export function CampaignsPage() {
                       icon={<Send className="h-3.5 w-3.5" />}
                       onClick={() => dispatchMail.mutate({ dryRun: false })}
                     >
-                      Send Gmail
+                      Send Email
                     </Button>
                     <Button
                       size="sm"
@@ -518,7 +518,7 @@ export function CampaignsPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted)]">
                   <span>
                     <strong>Flow:</strong> 1) Upload Excel/CSV or Scrape VCs from the web → 2) Click{' '}
-                    <strong>AI Personalize All</strong> &amp; click any row below to inspect/edit → 3) Send via Gmail &amp; track reverts.
+                    <strong>AI Personalize All</strong> &amp; click any row below to inspect/edit → 3) Send via SMTP / Gmail &amp; track reverts.
                   </span>
                   {lastBanner ? (
                     <span className="font-semibold text-[var(--ok-ink)]">{lastBanner}</span>
@@ -550,7 +550,7 @@ export function CampaignsPage() {
                 <Panel
                   className="lg:col-span-2"
                   title="Daily Sent vs. Reverts"
-                  description="Per-day Gmail delivery volume and tracked replies"
+                  description="Per-day email delivery volume and tracked replies"
                 >
                   {(analytics?.daily_series ?? []).length === 0 ? (
                     <div className="flex h-56 items-center justify-center text-xs text-[var(--muted)]">

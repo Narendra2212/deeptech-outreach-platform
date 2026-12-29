@@ -121,6 +121,14 @@ class Settings(BaseSettings):
     gmail_refresh_token: str | None = Field(default=None, alias="GMAIL_REFRESH_TOKEN")
     gmail_sender_address: str | None = Field(default=None, alias="GMAIL_SENDER_ADDRESS")
 
+    # SMTP (GoDaddy, Zoho, Microsoft 365, or any custom-domain mailbox).
+    # Shares the same env var names as Content Studio notifications.
+    smtp_host: str | None = Field(default=None, alias="SMTP_HOST")
+    smtp_port: str | None = Field(default=None, alias="SMTP_PORT")
+    smtp_user: str | None = Field(default=None, alias="SMTP_USER")
+    smtp_password: str | None = Field(default=None, alias="SMTP_PASSWORD")
+    smtp_from: str | None = Field(default=None, alias="SMTP_FROM")
+
     # Email Verification
     verify_emails: bool = Field(default=True, alias="VERIFY_EMAILS")
     smtp_timeout: int = Field(default=10, alias="SMTP_TIMEOUT")
