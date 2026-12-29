@@ -9,10 +9,16 @@ All domain errors are mapped cleanly by src/platform/middleware/error_handler.py
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Header, Query, Request, UploadFile
 
 from packages.contracts.outreach import CharacterInfo, RewriteEmailResponse
-from src.dashboard.backend.deps import Session
+from src.config.settings import get_settings
+from src.dashboard.backend.deps import ManagedSession
+from src.integrations.mail_client import (
+    active_mail_provider,
+    configured_sender_address,
+    is_mail_configured,
+)
 from src.platform.fx.container import PlatformContainer
 from src.platform.modules.campaigns.controller import CampaignController
 from src.platform.modules.campaigns.schemas import (
@@ -25,6 +31,7 @@ from src.platform.modules.campaigns.schemas import (
     AIScrapeCampaignResponse,
     CampaignAnalyticsResponse,
     CampaignListResponse,
+    CampaignReadinessResponse,
     CampaignResponse,
     CreateCampaignRequest,
     CreateSuppressionRequest,
@@ -36,6 +43,8 @@ from src.platform.modules.campaigns.schemas import (
     SendingPolicyResponse,
     SuppressionResponse,
     SyncRepliesResponse,
+    TestEmailRequest,
+    TestEmailResponse,
     UpdateCampaignRequest,
     UpdateRecipientEmailRequest,
     UpdateSendingPolicyRequest,
@@ -49,8 +58,18 @@ def _container(request: Request) -> PlatformContainer:
     return request.app.state.platform_container
 
 
-def _ctrl(request: Request, session: Session) -> CampaignController:
+def _ctrl(request: Request, session: ManagedSession) -> CampaignController:
     return _container(request).campaign_controller(session)
+
+
+def _trigger_dispatch_task(job_id: int, dedupe_key: str) -> None:
+    """Best-effort nudge to Celery; outbox_tick guarantees delivery even if Redis is down."""
+    try:
+        from src.scheduler.tasks import dispatch_campaign_job
+
+        dispatch_campaign_job.apply_async((job_id,), task_id=dedupe_key, retry=False)
+    except Exception:  # noqa: BLE001 - outbox relay guarantees eventual pickup
+        pass
 
 
 @router.get(
@@ -63,13 +82,33 @@ async def list_mail_channels(request: Request) -> dict[str, object]:
 
 
 @router.get(
+    "/campaigns/ready",
+    response_model=CampaignReadinessResponse,
+    dependencies=[Depends(require_policy(Action.READ, Section.CAMPAIGNS))],
+)
+async def campaign_readiness(request: Request) -> CampaignReadinessResponse:
+    """Report live outbound mail provider, sender, reply-sync capability, and opt-out readiness."""
+    settings = get_settings()
+    mail_ready = is_mail_configured(settings)
+    channel = _container(request).resolve_mail_sender()
+    return CampaignReadinessResponse(
+        mail_ready=mail_ready,
+        mail_provider=active_mail_provider(settings),
+        sender=configured_sender_address(settings) if mail_ready else None,
+        supports_reply_sync=bool(getattr(channel, "supports_reply_sync", False)),
+        opt_out_link=bool(settings.public_base_url),
+        v2_dispatch_enabled=bool(settings.campaigns_v2_dispatch_enabled),
+    )
+
+
+@router.get(
     "/campaigns",
     response_model=CampaignListResponse,
     dependencies=[Depends(require_policy(Action.READ, Section.CAMPAIGNS))],
 )
 async def list_campaigns(
     request: Request,
-    session: Session,
+    session: ManagedSession,
     actor: CurrentActor,
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
@@ -86,12 +125,10 @@ async def list_campaigns(
 async def create_campaign(
     dto: CreateCampaignRequest,
     request: Request,
-    session: Session,
+    session: ManagedSession,
     actor: CurrentActor,
 ) -> CampaignResponse:
-    result = await _ctrl(request, session).create_campaign(dto, actor=actor)
-    await session.commit()
-    return result
+    return await _ctrl(request, session).create_campaign(dto, actor=actor)
 
 
 @router.get(
@@ -100,7 +137,7 @@ async def create_campaign(
     dependencies=[Depends(require_policy(Action.READ, Section.CAMPAIGNS))],
 )
 async def get_campaign(
-    campaign_id: int, request: Request, session: Session, actor: CurrentActor
+    campaign_id: int, request: Request, session: ManagedSession, actor: CurrentActor
 ) -> CampaignResponse:
     return await _ctrl(request, session).get_campaign(campaign_id, actor=actor)
 
@@ -114,12 +151,10 @@ async def update_campaign(
     campaign_id: int,
     dto: UpdateCampaignRequest,
     request: Request,
-    session: Session,
+    session: ManagedSession,
     actor: CurrentActor,
 ) -> CampaignResponse:
-    result = await _ctrl(request, session).update_campaign(campaign_id, dto, actor=actor)
-    await session.commit()
-    return result
+    return await _ctrl(request, session).update_campaign(campaign_id, dto, actor=actor)
 
 
 @router.post(
@@ -128,11 +163,9 @@ async def update_campaign(
     dependencies=[Depends(require_policy(Action.UPDATE, Section.CAMPAIGNS))],
 )
 async def submit_campaign(
-    campaign_id: int, request: Request, session: Session, actor: CurrentActor
+    campaign_id: int, request: Request, session: ManagedSession, actor: CurrentActor
 ) -> CampaignResponse:
-    result = await _ctrl(request, session).submit_for_approval(campaign_id, actor=actor)
-    await session.commit()
-    return result
+    return await _ctrl(request, session).submit_for_approval(campaign_id, actor=actor)
 
 
 @router.post(
@@ -141,11 +174,19 @@ async def submit_campaign(
     dependencies=[Depends(require_policy(Action.APPROVE, Section.CAMPAIGNS, allow_agent=False))],
 )
 async def approve_and_start_campaign(
-    campaign_id: int, request: Request, session: Session, actor: CurrentActor
+    campaign_id: int, request: Request, session: ManagedSession, actor: CurrentActor
 ) -> CampaignResponse:
-    result = await _ctrl(request, session).approve_and_start(campaign_id, actor=actor)
-    await session.commit()
-    return result
+    return await _ctrl(request, session).approve_and_start(campaign_id, actor=actor)
+
+
+@router.post(
+    "/campaigns/{campaign_id}/approve-messages",
+    dependencies=[Depends(require_policy(Action.APPROVE, Section.CAMPAIGNS, allow_agent=False))],
+)
+async def approve_campaign_messages(
+    campaign_id: int, request: Request, session: ManagedSession, actor: CurrentActor
+) -> dict:
+    return await _ctrl(request, session).approve_pending_messages(campaign_id, actor=actor)
 
 
 @router.post(
@@ -154,11 +195,9 @@ async def approve_and_start_campaign(
     dependencies=[Depends(require_policy(Action.UPDATE, Section.CAMPAIGNS))],
 )
 async def pause_campaign(
-    campaign_id: int, dto: ReasonRequest, request: Request, session: Session, actor: CurrentActor
+    campaign_id: int, dto: ReasonRequest, request: Request, session: ManagedSession, actor: CurrentActor
 ) -> CampaignResponse:
-    result = await _ctrl(request, session).pause_campaign(campaign_id, dto, actor=actor)
-    await session.commit()
-    return result
+    return await _ctrl(request, session).pause_campaign(campaign_id, dto, actor=actor)
 
 
 @router.post(
@@ -167,11 +206,9 @@ async def pause_campaign(
     dependencies=[Depends(require_policy(Action.APPROVE, Section.CAMPAIGNS, allow_agent=False))],
 )
 async def resume_campaign(
-    campaign_id: int, request: Request, session: Session, actor: CurrentActor
+    campaign_id: int, request: Request, session: ManagedSession, actor: CurrentActor
 ) -> CampaignResponse:
-    result = await _ctrl(request, session).resume_campaign(campaign_id, actor=actor)
-    await session.commit()
-    return result
+    return await _ctrl(request, session).resume_campaign(campaign_id, actor=actor)
 
 
 @router.post(
@@ -180,11 +217,9 @@ async def resume_campaign(
     dependencies=[Depends(require_policy(Action.UPDATE, Section.CAMPAIGNS))],
 )
 async def cancel_campaign(
-    campaign_id: int, dto: ReasonRequest, request: Request, session: Session, actor: CurrentActor
+    campaign_id: int, dto: ReasonRequest, request: Request, session: ManagedSession, actor: CurrentActor
 ) -> CampaignResponse:
-    result = await _ctrl(request, session).cancel_campaign(campaign_id, dto, actor=actor)
-    await session.commit()
-    return result
+    return await _ctrl(request, session).cancel_campaign(campaign_id, dto, actor=actor)
 
 
 @router.post(
@@ -196,17 +231,15 @@ async def ai_draft_campaign(
     campaign_id: int,
     dto: AIDraftCampaignRequest,
     request: Request,
-    session: Session,
+    session: ManagedSession,
     actor: CurrentActor,
 ) -> AIDraftCampaignResponse:
-    result = await _ctrl(request, session).draft_with_ai(
+    return await _ctrl(request, session).draft_with_ai(
         campaign_id,
         dto,
         actor=actor,
         trace_id=getattr(request.state, "request_id", None),
     )
-    await session.commit()
-    return result
 
 
 @router.post(
@@ -218,7 +251,7 @@ async def ai_rewrite_draft(
     campaign_id: int,
     dto: AIRewriteDraftRequest,
     request: Request,
-    session: Session,
+    session: ManagedSession,
     actor: CurrentActor,
 ) -> RewriteEmailResponse:
     return await _ctrl(request, session).rewrite_draft(
@@ -234,7 +267,7 @@ async def ai_rewrite_draft(
     response_model=list[CharacterInfo],
     dependencies=[Depends(require_policy(Action.READ, Section.AGENTS))],
 )
-async def list_agent_characters(request: Request, session: Session) -> list[CharacterInfo]:
+async def list_agent_characters(request: Request, session: ManagedSession) -> list[CharacterInfo]:
     return await _ctrl(request, session).list_characters()
 
 
@@ -244,7 +277,7 @@ async def list_agent_characters(request: Request, session: Session) -> list[Char
     dependencies=[Depends(require_policy(Action.READ, Section.SUPPRESSIONS))],
 )
 async def list_suppressions(
-    request: Request, session: Session, actor: CurrentActor, limit: int = Query(500, ge=1, le=2000)
+    request: Request, session: ManagedSession, actor: CurrentActor, limit: int = Query(500, ge=1, le=2000)
 ) -> list[SuppressionResponse]:
     return await _ctrl(request, session).list_suppressions(actor=actor, limit=limit)
 
@@ -256,11 +289,9 @@ async def list_suppressions(
     dependencies=[Depends(require_policy(Action.CREATE, Section.SUPPRESSIONS))],
 )
 async def add_suppression(
-    dto: CreateSuppressionRequest, request: Request, session: Session, actor: CurrentActor
+    dto: CreateSuppressionRequest, request: Request, session: ManagedSession, actor: CurrentActor
 ) -> SuppressionResponse:
-    result = await _ctrl(request, session).add_suppression(dto, actor=actor)
-    await session.commit()
-    return result
+    return await _ctrl(request, session).add_suppression(dto, actor=actor)
 
 
 @router.post(
@@ -269,11 +300,9 @@ async def add_suppression(
     dependencies=[Depends(require_policy(Action.DELETE, Section.SUPPRESSIONS, allow_agent=False))],
 )
 async def lift_suppression(
-    suppression_id: int, dto: ReasonRequest, request: Request, session: Session, actor: CurrentActor
+    suppression_id: int, dto: ReasonRequest, request: Request, session: ManagedSession, actor: CurrentActor
 ) -> SuppressionResponse:
-    result = await _ctrl(request, session).lift_suppression(suppression_id, dto, actor=actor)
-    await session.commit()
-    return result
+    return await _ctrl(request, session).lift_suppression(suppression_id, dto, actor=actor)
 
 
 @router.get(
@@ -282,7 +311,7 @@ async def lift_suppression(
     dependencies=[Depends(require_policy(Action.READ, Section.CAMPAIGNS))],
 )
 async def list_sending_policies(
-    request: Request, session: Session, actor: CurrentActor
+    request: Request, session: ManagedSession, actor: CurrentActor
 ) -> list[SendingPolicyResponse]:
     return await _ctrl(request, session).list_sending_policies(actor=actor)
 
@@ -296,12 +325,10 @@ async def update_sending_policy(
     area: str,
     dto: UpdateSendingPolicyRequest,
     request: Request,
-    session: Session,
+    session: ManagedSession,
     actor: CurrentActor,
 ) -> SendingPolicyResponse:
-    result = await _ctrl(request, session).update_sending_policy(area, dto, actor=actor)
-    await session.commit()
-    return result
+    return await _ctrl(request, session).update_sending_policy(area, dto, actor=actor)
 
 
 @router.post(
@@ -312,36 +339,96 @@ async def update_sending_policy(
 async def import_campaign_excel(
     campaign_id: int,
     request: Request,
-    session: Session,
+    session: ManagedSession,
     actor: CurrentActor,
     file: UploadFile = File(...),
 ) -> ExcelImportResponse:
     content = await file.read()
-    result = await _ctrl(request, session).import_excel(
+    return await _ctrl(request, session).import_excel(
         campaign_id,
         filename=file.filename or "recipients.xlsx",
         content=content,
         actor=actor,
     )
-    await session.commit()
-    return result
 
 
 @router.post(
     "/campaigns/{campaign_id}/dispatch",
     response_model=DispatchCampaignResponse,
+    status_code=202,
     dependencies=[Depends(require_policy(Action.DISPATCH, Section.CAMPAIGNS, allow_agent=False))],
 )
-async def dispatch_campaign_gmail(
+async def dispatch_campaign_async(
     campaign_id: int,
     dto: DispatchCampaignRequest,
+    background_tasks: BackgroundTasks,
     request: Request,
-    session: Session,
+    session: ManagedSession,
+    actor: CurrentActor,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+) -> DispatchCampaignResponse:
+    """Enqueue an async campaign dispatch via outbox and return 202 Accepted."""
+    job, dedupe_key = await _ctrl(request, session).enqueue_dispatch_campaign(
+        campaign_id,
+        dto,
+        actor=actor,
+        idempotency_key=idempotency_key,
+    )
+    if job.job_id is not None:
+        background_tasks.add_task(_trigger_dispatch_task, job.job_id, dedupe_key)
+    return job
+
+
+@router.get(
+    "/campaigns/{campaign_id}/dispatches",
+    response_model=list[DispatchCampaignResponse],
+    dependencies=[Depends(require_policy(Action.READ, Section.CAMPAIGNS))],
+)
+async def list_campaign_dispatches(
+    campaign_id: int,
+    request: Request,
+    session: ManagedSession,
+    actor: CurrentActor,
+    limit: int = Query(20, ge=1, le=100),
+) -> list[DispatchCampaignResponse]:
+    return await _ctrl(request, session).list_dispatch_jobs(
+        campaign_id, actor=actor, limit=limit
+    )
+
+
+@router.get(
+    "/campaigns/{campaign_id}/dispatches/{job_id}",
+    response_model=DispatchCampaignResponse,
+    dependencies=[Depends(require_policy(Action.READ, Section.CAMPAIGNS))],
+)
+async def get_campaign_dispatch(
+    campaign_id: int,
+    job_id: int,
+    request: Request,
+    session: ManagedSession,
     actor: CurrentActor,
 ) -> DispatchCampaignResponse:
-    result = await _ctrl(request, session).dispatch_campaign(campaign_id, dto, actor=actor)
-    await session.commit()
-    return result
+    return await _ctrl(request, session).get_dispatch_job(
+        campaign_id, job_id, actor=actor
+    )
+
+
+@router.post(
+    "/campaigns/{campaign_id}/test",
+    response_model=TestEmailResponse,
+    dependencies=[Depends(require_policy(Action.UPDATE, Section.CAMPAIGNS, allow_agent=False))],
+)
+async def send_campaign_test_email(
+    campaign_id: int,
+    dto: TestEmailRequest,
+    request: Request,
+    session: ManagedSession,
+    actor: CurrentActor,
+) -> TestEmailResponse:
+    result = await _ctrl(request, session).send_test_email(
+        campaign_id, recipient_id=dto.recipient_id, actor=actor
+    )
+    return TestEmailResponse(**result)
 
 
 @router.post(
@@ -352,13 +439,11 @@ async def dispatch_campaign_gmail(
 async def sync_campaign_replies(
     campaign_id: int,
     request: Request,
-    session: Session,
+    session: ManagedSession,
     actor: CurrentActor,
     days: int = Query(30, ge=1, le=90),
 ) -> SyncRepliesResponse:
-    result = await _ctrl(request, session).sync_replies(campaign_id, days=days, actor=actor)
-    await session.commit()
-    return result
+    return await _ctrl(request, session).sync_replies(campaign_id, days=days, actor=actor)
 
 
 @router.post(
@@ -369,12 +454,10 @@ async def record_campaign_revert(
     campaign_id: int,
     dto: RecordRevertRequest,
     request: Request,
-    session: Session,
+    session: ManagedSession,
     actor: CurrentActor,
 ) -> dict:
-    result = await _ctrl(request, session).record_revert(campaign_id, dto, actor=actor)
-    await session.commit()
-    return result
+    return await _ctrl(request, session).record_revert(campaign_id, dto, actor=actor)
 
 
 @router.get(
@@ -385,7 +468,7 @@ async def record_campaign_revert(
 async def get_campaign_analytics(
     campaign_id: int,
     request: Request,
-    session: Session,
+    session: ManagedSession,
     actor: CurrentActor,
 ) -> CampaignAnalyticsResponse:
     return await _ctrl(request, session).get_analytics(campaign_id, actor=actor)
@@ -400,17 +483,15 @@ async def ai_scrape_campaign(
     campaign_id: int,
     dto: AIScrapeCampaignRequest,
     request: Request,
-    session: Session,
+    session: ManagedSession,
     actor: CurrentActor,
 ) -> AIScrapeCampaignResponse:
-    result = await _ctrl(request, session).scrape_and_fill(
+    return await _ctrl(request, session).scrape_and_fill(
         campaign_id,
         dto,
         actor=actor,
         trace_id=getattr(request.state, "request_id", None),
     )
-    await session.commit()
-    return result
 
 
 @router.post(
@@ -422,17 +503,15 @@ async def ai_personalize_campaign(
     campaign_id: int,
     dto: AIPersonalizeCampaignRequest,
     request: Request,
-    session: Session,
+    session: ManagedSession,
     actor: CurrentActor,
 ) -> AIPersonalizeCampaignResponse:
-    result = await _ctrl(request, session).personalize_saved_recipients(
+    return await _ctrl(request, session).personalize_saved_recipients(
         campaign_id,
         dto,
         actor=actor,
         trace_id=getattr(request.state, "request_id", None),
     )
-    await session.commit()
-    return result
 
 
 @router.patch(
@@ -444,11 +523,9 @@ async def update_recipient_email(
     recipient_id: int,
     dto: UpdateRecipientEmailRequest,
     request: Request,
-    session: Session,
+    session: ManagedSession,
     actor: CurrentActor,
 ) -> dict:
-    result = await _ctrl(request, session).update_recipient_email(
+    return await _ctrl(request, session).update_recipient_email(
         campaign_id, recipient_id, dto, actor=actor
     )
-    await session.commit()
-    return result

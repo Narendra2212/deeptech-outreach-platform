@@ -26,8 +26,14 @@ from src.platform.providers.mail.manager import MailChannelManager
 class PlatformContainer:
     guardrails: AgentGuardrailPipeline
     agent_client: OutreachAgentPort
-    mail_sender: MailSenderPort
+    mail_sender: MailSenderPort | None = None
     mail_manager: MailChannelManager = field(default_factory=MailChannelManager)
+
+    def resolve_mail_sender(self) -> MailSenderPort:
+        """Resolve active mail channel dynamically unless an explicit fake was injected."""
+        if self.mail_sender is not None:
+            return self.mail_sender
+        return self.mail_manager.resolve_default(prefer_live=True)
 
     def campaign_controller(self, session: AsyncSession):
         from src.platform.modules.campaigns.module import build_campaign_controller
@@ -36,7 +42,7 @@ class PlatformContainer:
             session=session,
             guardrails=self.guardrails,
             agent_client=self.agent_client,
-            mail_sender=self.mail_sender,
+            mail_sender=self.resolve_mail_sender(),
         )
 
 
@@ -61,11 +67,10 @@ def build_platform_container(
             agent_client = InProcessAgentAdapter()
 
     resolved_mail_manager = mail_manager or MailChannelManager()
-    resolved_mail = mail_sender or resolved_mail_manager.resolve_default(prefer_live=True)
 
     return PlatformContainer(
         guardrails=resolved_guardrails,
         agent_client=agent_client,
-        mail_sender=resolved_mail,
+        mail_sender=mail_sender,
         mail_manager=resolved_mail_manager,
     )

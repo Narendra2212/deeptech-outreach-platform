@@ -10,8 +10,13 @@ from __future__ import annotations
 
 import hashlib
 from collections import Counter, defaultdict
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 
+from src.config.settings import get_settings
+from src.outreach.replies import footer as unsubscribe_footer
+from src.outreach.replies import unsubscribe_link
+from src.outreach.sending import in_working_hours
 from src.platform.clients.mail_sender import (
     DryRunMailSenderAdapter,
     MailSenderPort,
@@ -22,17 +27,21 @@ from src.platform.modules.campaigns.domain import (
     AudienceType,
     CampaignEntity,
     CampaignStepVO,
+    DispatchJobEntity,
     EmailTrackingRecord,
     SendingModeType,
     SendingPolicyEntity,
     SuppressionEntity,
+    content_sha256,
 )
 from src.platform.modules.campaigns.ports import (
     CampaignRepositoryPort,
     CampaignTrackingRepositoryPort,
+    DispatchJobRepositoryPort,
     SendingPolicyRepositoryPort,
     SuppressionRepositoryPort,
 )
+from src.platform.providers.mail.base import MailAmbiguousError, MailPreDispatchError
 from src.platform.utils.domain import normalize_domain, normalize_email
 from src.platform.utils.excel_parser import ParsedRecipientRow, parse_recipient_sheet
 
@@ -237,11 +246,64 @@ class CampaignTrackingService:
         tracking_repo: CampaignTrackingRepositoryPort,
         suppressions: SuppressionService,
         mail_sender: MailSenderPort,
+        dispatch_jobs: DispatchJobRepositoryPort | None = None,
+        policies: SendingPolicyService | None = None,
     ) -> None:
         self._campaigns = campaigns
         self._tracking = tracking_repo
         self._suppressions = suppressions
         self._mail = mail_sender
+        self._dispatch_jobs = dispatch_jobs
+        self._policies = policies
+
+    async def approve_campaign_messages(self, campaign_id: int, *, approver: str) -> int:
+        if hasattr(self._tracking, "approve_campaign_messages"):
+            return await self._tracking.approve_campaign_messages(campaign_id, approver=approver)
+        return 0
+
+    async def enqueue_dispatch(
+        self,
+        campaign_id: int,
+        *,
+        actor: str,
+        limit: int = 20,
+        dry_run: bool = False,
+        idempotency_key: str | None = None,
+    ) -> tuple[DispatchJobEntity, str]:
+        campaign = await self._campaigns.get_campaign(campaign_id)
+        campaign.assert_dispatchable(dry_run=dry_run)
+        if not dry_run and self._policies is not None:
+            policy = await self._policies.get_by_area(campaign.area)
+            if policy is not None and policy.mode == "draft_only":
+                raise ConflictError(
+                    f"Sending mode for '{campaign.area}' is 'draft_only'. Switch to 'approval' or 'controlled' to send."
+                )
+        if self._dispatch_jobs is None:
+            raise ConflictError("Async dispatch job repository is not configured.")
+        return await self._dispatch_jobs.enqueue_dispatch_job(
+            campaign_id=campaign_id,
+            requested_by=actor,
+            limit=min(limit, campaign.daily_limit),
+            dry_run=dry_run,
+            idempotency_key=idempotency_key,
+        )
+
+    async def get_dispatch_job(self, campaign_id: int, job_id: int) -> DispatchJobEntity:
+        await self._campaigns.get_campaign(campaign_id)
+        if self._dispatch_jobs is None:
+            raise NotFoundError(f"Dispatch job {job_id} not found.")
+        job = await self._dispatch_jobs.get_dispatch_job(campaign_id, job_id)
+        if job is None:
+            raise NotFoundError(f"Dispatch job {job_id} not found for campaign {campaign_id}.")
+        return job
+
+    async def list_dispatch_jobs(
+        self, campaign_id: int, *, limit: int = 20
+    ) -> list[DispatchJobEntity]:
+        await self._campaigns.get_campaign(campaign_id)
+        if self._dispatch_jobs is None:
+            return []
+        return await self._dispatch_jobs.list_dispatch_jobs(campaign_id, limit=limit)
 
     async def import_excel(
         self,
@@ -277,79 +339,200 @@ class CampaignTrackingService:
         actor: str,
         limit: int = 20,
         dry_run: bool = False,
+        respect_working_hours: bool = False,
+        before_send_commit: Callable[[], Awaitable[None]] | None = None,
     ) -> dict:
         campaign = await self._campaigns.get_campaign(campaign_id)
-        if not dry_run and campaign.state not in {"active", "draft", "pending_approval"}:
-            raise ConflictError(f"Cannot dispatch emails while campaign is '{campaign.state}'.")
+        campaign.assert_dispatchable(dry_run=dry_run)
 
-        effective_limit = min(limit, campaign.daily_limit)
+        settings = get_settings()
+        if not dry_run:
+            if respect_working_hours and not in_working_hours(settings.company_timezone):
+                return {
+                    "campaign_id": campaign_id,
+                    "dry_run": False,
+                    "provider": getattr(self._mail, "identifier", "mail"),
+                    "attempted": 0,
+                    "sent": 0,
+                    "failed": 0,
+                    "ambiguous": 0,
+                    "skipped_suppressed": 0,
+                    "results": [],
+                    "note": "Outside working hours",
+                }
+            if self._policies is not None:
+                policy = await self._policies.get_by_area(campaign.area)
+                if policy is not None and policy.mode == "draft_only":
+                    raise ConflictError(
+                        f"Sending mode for '{campaign.area}' is 'draft_only'."
+                    )
+            # Stage any due follow-up sequence steps before selecting pending sends.
+            if hasattr(self._tracking, "stage_next_steps"):
+                await self._tracking.stage_next_steps(campaign)
+
+        remaining_campaign_quota = campaign.daily_limit
+        if not dry_run and hasattr(self._tracking, "count_sent_today"):
+            sent_today = await self._tracking.count_sent_today(campaign_id)
+            remaining_campaign_quota = max(0, campaign.daily_limit - sent_today)
+            global_sent_today = await self._tracking.count_sent_today(None)
+            remaining_global = max(0, settings.outreach_daily_limit - global_sent_today)
+            remaining_campaign_quota = min(remaining_campaign_quota, remaining_global)
+
+        effective_limit = min(limit, remaining_campaign_quota)
+        sender: MailSenderPort = DryRunMailSenderAdapter() if dry_run else self._mail
+        provider_id = getattr(sender, "identifier", "gmail_dry_run" if dry_run else "mail")
+
+        if effective_limit <= 0:
+            return {
+                "campaign_id": campaign_id,
+                "dry_run": dry_run,
+                "provider": provider_id,
+                "attempted": 0,
+                "sent": 0,
+                "failed": 0,
+                "ambiguous": 0,
+                "skipped_suppressed": 0,
+                "results": [],
+            }
+
         pending = await self._tracking.list_pending_dispatches(campaign, limit=effective_limit)
         suppressed_emails, suppressed_domains = await self._suppressions.get_active_sets()
-        sender: MailSenderPort = DryRunMailSenderAdapter() if dry_run else self._mail
+        use_reserve_ledger = (
+            not dry_run
+            and hasattr(self._tracking, "reserve_dispatch")
+            and hasattr(self._tracking, "complete_dispatch")
+        )
 
         sent = 0
         failed = 0
+        ambiguous = 0
         skipped_suppressed = 0
         results: list[dict] = []
 
         for item in pending:
             addr = normalize_email(item["recipient_address"])
             domain = normalize_domain(addr.partition("@")[2])
-            if addr in suppressed_emails or (domain and domain in suppressed_domains):
+            is_blocked = addr in suppressed_emails or (domain and domain in suppressed_domains)
+            if not is_blocked and hasattr(self._tracking, "is_suppressed"):
+                is_blocked = await self._tracking.is_suppressed(addr)
+            if is_blocked:
                 skipped_suppressed += 1
                 results.append(
                     {"recipient_id": item["recipient_id"], "email": addr, "status": "suppressed"}
                 )
                 continue
 
-            digest = hashlib.sha256(
-                f"{item['subject']}\n{item['body_text']}".encode("utf-8")
-            ).hexdigest()
-            try:
-                receipt = await sender.send(
-                    recipient=addr,
-                    subject=item["subject"],
-                    body_text=item["body_text"],
-                )
-                await self._tracking.record_dispatch_result(
+            digest = content_sha256(item["subject"], item["body_text"])
+            unsub_url = unsubscribe_link(addr, settings)
+            body_with_footer = item["body_text"]
+            if not dry_run and "STOP" not in body_with_footer and "unsubscribe" not in body_with_footer.lower():
+                body_with_footer = f"{body_with_footer.rstrip()}\n\n--\n{unsubscribe_footer(addr, settings)}"
+
+            ledger_id: int | None = None
+            if use_reserve_ledger:
+                ledger_id = await self._tracking.reserve_dispatch(
                     campaign_id=campaign_id,
                     recipient_id=item["recipient_id"],
                     message_id=item["message_id"],
                     recipient_address=addr,
                     step=item["step"],
-                    approver=actor,
                     content_sha256=digest,
-                    provider=receipt.provider,
-                    provider_message_id=receipt.provider_message_id,
-                    thread_id=receipt.thread_id,
-                    rfc_message_id=receipt.rfc_message_id,
-                    success=True,
+                    provider=provider_id,
                 )
+                if ledger_id is None:
+                    results.append(
+                        {
+                            "recipient_id": item["recipient_id"],
+                            "email": addr,
+                            "status": "skipped_unapproved_or_reserved",
+                        }
+                    )
+                    continue
+                # Commit reservation BEFORE calling the external mail provider.
+                if before_send_commit is not None:
+                    await before_send_commit()
+
+            try:
+                receipt = await sender.send(
+                    recipient=addr,
+                    subject=item["subject"],
+                    body_text=body_with_footer,
+                    unsubscribe_url=unsub_url,
+                )
+                if use_reserve_ledger and ledger_id is not None:
+                    await self._tracking.complete_dispatch(
+                        ledger_id,
+                        status="sent",
+                        provider_message_id=receipt.provider_message_id,
+                        thread_id=receipt.thread_id,
+                        rfc_message_id=receipt.rfc_message_id,
+                    )
+                else:
+                    await self._tracking.record_dispatch_result(
+                        campaign_id=campaign_id,
+                        recipient_id=item["recipient_id"],
+                        message_id=item["message_id"],
+                        recipient_address=addr,
+                        step=item["step"],
+                        approver=actor,
+                        content_sha256=digest,
+                        provider=receipt.provider,
+                        provider_message_id=receipt.provider_message_id,
+                        thread_id=receipt.thread_id,
+                        rfc_message_id=receipt.rfc_message_id,
+                        success=True,
+                    )
                 sent += 1
                 results.append(
                     {
                         "recipient_id": item["recipient_id"],
                         "email": addr,
                         "status": "sent",
+                        "provider": receipt.provider,
                         "thread_id": receipt.thread_id,
                     }
                 )
-            except Exception as exc:
-                await self._tracking.record_dispatch_result(
-                    campaign_id=campaign_id,
-                    recipient_id=item["recipient_id"],
-                    message_id=item["message_id"],
-                    recipient_address=addr,
-                    step=item["step"],
-                    approver=actor,
-                    content_sha256=digest,
-                    provider="gmail",
-                    provider_message_id=None,
-                    thread_id=None,
-                    rfc_message_id=None,
-                    success=False,
-                    error_detail=str(exc),
+            except MailAmbiguousError as exc:
+                if use_reserve_ledger and ledger_id is not None:
+                    await self._tracking.complete_dispatch(
+                        ledger_id,
+                        status="ambiguous",
+                        error_code="ambiguous_send",
+                        error_detail=str(exc),
+                    )
+                ambiguous += 1
+                results.append(
+                    {
+                        "recipient_id": item["recipient_id"],
+                        "email": addr,
+                        "status": "ambiguous",
+                        "error": str(exc),
+                    }
                 )
+            except (MailPreDispatchError, Exception) as exc:
+                if use_reserve_ledger and ledger_id is not None:
+                    await self._tracking.complete_dispatch(
+                        ledger_id,
+                        status="failed_safe",
+                        error_code="failed_pre_dispatch",
+                        error_detail=str(exc),
+                    )
+                else:
+                    await self._tracking.record_dispatch_result(
+                        campaign_id=campaign_id,
+                        recipient_id=item["recipient_id"],
+                        message_id=item["message_id"],
+                        recipient_address=addr,
+                        step=item["step"],
+                        approver=actor,
+                        content_sha256=digest,
+                        provider=provider_id,
+                        provider_message_id=None,
+                        thread_id=None,
+                        rfc_message_id=None,
+                        success=False,
+                        error_detail=str(exc),
+                    )
                 failed += 1
                 results.append(
                     {
@@ -363,23 +546,81 @@ class CampaignTrackingService:
         return {
             "campaign_id": campaign_id,
             "dry_run": dry_run,
+            "provider": provider_id,
             "attempted": len(pending),
             "sent": sent,
             "failed": failed,
+            "ambiguous": ambiguous,
             "skipped_suppressed": skipped_suppressed,
             "results": results,
         }
 
+    async def send_test_email(
+        self,
+        campaign_id: int,
+        *,
+        recipient_id: int,
+    ) -> dict:
+        from src.integrations.mail_client import configured_sender_address
+
+        await self._campaigns.get_campaign(campaign_id)
+        records = await self._tracking.list_tracking_records(campaign_id)
+        target = next((r for r in records if r.recipient_id == recipient_id), None)
+        if target is None:
+            raise NotFoundError(f"Recipient {recipient_id} not found in campaign {campaign_id}.")
+        sender_addr = configured_sender_address()
+        if not sender_addr:
+            raise ConflictError(
+                "No outbound email is configured. Configure Gmail OAuth or SMTP in Settings first."
+            )
+        receipt = await self._mail.send(
+            recipient=sender_addr,
+            subject=f"[TEST] {target.subject}",
+            body_text=target.body_text or target.body_preview,
+        )
+        return {
+            "campaign_id": campaign_id,
+            "sent_to": sender_addr,
+            "provider": receipt.provider,
+        }
+
     async def sync_replies(self, campaign_id: int, *, days: int = 30) -> dict:
         campaign = await self._campaigns.get_campaign(campaign_id)
+        provider_id = getattr(self._mail, "identifier", "mail")
+        if not getattr(self._mail, "supports_reply_sync", True):
+            return {
+                "campaign_id": campaign_id,
+                "supported": False,
+                "provider": provider_id,
+                "reason": (
+                    f"Channel '{provider_id}' does not support automatic reply sync. "
+                    "Use Gmail OAuth (with gmail.readonly) or record replies manually."
+                ),
+                "threads_checked": 0,
+                "new_reverts": 0,
+                "auto_suppressed": 0,
+            }
+
         threads = await self._tracking.list_sent_threads(campaign_id)
         if not threads:
-            return {"campaign_id": campaign_id, "threads_checked": 0, "new_reverts": 0, "auto_suppressed": 0}
+            return {
+                "campaign_id": campaign_id,
+                "supported": True,
+                "provider": provider_id,
+                "reason": None,
+                "threads_checked": 0,
+                "new_reverts": 0,
+                "auto_suppressed": 0,
+            }
 
         inbound = await self._mail.fetch_replies(set(threads.keys()), days=days)
         new_reverts = 0
         auto_suppressed = 0
+        seen_ids: set[str] = set()
         for msg in inbound:
+            if msg.provider_message_id in seen_ids:
+                continue
+            seen_ids.add(msg.provider_message_id)
             meta = threads.get(msg.thread_id)
             if not meta:
                 continue
@@ -402,6 +643,9 @@ class CampaignTrackingService:
 
         return {
             "campaign_id": campaign_id,
+            "supported": True,
+            "provider": provider_id,
+            "reason": None,
             "threads_checked": len(threads),
             "new_reverts": new_reverts,
             "auto_suppressed": auto_suppressed,
@@ -436,6 +680,7 @@ class CampaignTrackingService:
         reverted_rows = [e for e in emails if e.reverted]
         queued_rows = [e for e in emails if e.status == "queued"]
         failed_rows = [e for e in emails if e.status == "failed"]
+        ambiguous_rows = [e for e in emails if e.status == "ambiguous"]
         suppressed_rows = [e for e in emails if e.status == "suppressed"]
 
         sent_count = len(sent_rows)
@@ -479,6 +724,7 @@ class CampaignTrackingService:
                 "sent": sent_count,
                 "queued": len(queued_rows),
                 "failed": len(failed_rows),
+                "ambiguous": len(ambiguous_rows),
                 "suppressed": len(suppressed_rows),
                 "reverted": reverted_count,
                 "reply_rate_pct": reply_rate,

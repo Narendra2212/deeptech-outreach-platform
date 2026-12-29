@@ -227,13 +227,41 @@ export function CampaignsPage() {
   const dispatchMail = useMutation({
     mutationFn: async ({ dryRun }: { dryRun: boolean }) => {
       if (!activeCampaignId) throw new Error('Select a campaign first');
-      jelly.setExpression('working', dryRun ? 'Running dry-run dispatch…' : 'Sending emails…');
-      return api.post<any>(`/api/v2/campaigns/${activeCampaignId}/dispatch`, {
-        limit: activeCampaign?.daily_limit ?? 20,
-        dry_run: dryRun,
-      });
+      jelly.setExpression('working', dryRun ? 'Queueing dry-run dispatch…' : 'Queueing email dispatch…');
+      const initial = await api.post<any>(
+        `/api/v2/campaigns/${activeCampaignId}/dispatch`,
+        {
+          limit: activeCampaign?.daily_limit ?? 20,
+          dry_run: dryRun,
+        },
+      );
+      if (initial?.job_id && (initial.status === 'queued' || initial.status === 'running')) {
+        // Poll async 202 dispatch job briefly so the operator sees live completion.
+        for (let attempt = 0; attempt < 15; attempt++) {
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          const latest = await api.get<any>(
+            `/api/v2/campaigns/${activeCampaignId}/dispatches/${initial.job_id}`,
+          );
+          if (latest.status !== 'queued' && latest.status !== 'running') {
+            return latest;
+          }
+        }
+      }
+      return initial;
     },
     onSuccess: (res) => {
+      if (res.status === 'queued' || res.status === 'running') {
+        jelly.setExpression('working', `Dispatch job #${res.job_id} queued in worker.`);
+        toast.info(`Dispatch job #${res.job_id} queued — worker will send within the schedule window.`);
+        refreshAll();
+        return;
+      }
+      if (res.status === 'ambiguous' || (res.ambiguous ?? 0) > 0) {
+        jelly.setExpression('alert', `${res.ambiguous} email(s) had an unclear send outcome — review before retrying.`);
+        toast.warning(`Sent: ${res.sent}, Ambiguous (do not retry): ${res.ambiguous}, Failed: ${res.failed}`);
+        refreshAll();
+        return;
+      }
       jelly.setExpression(
         res.failed > 0 ? 'alert' : 'proud',
         `${res.dry_run ? 'Simulated' : 'Sent'} ${res.sent} email(s)${res.failed ? `, ${res.failed} failed` : ''}.`,
@@ -254,6 +282,11 @@ export function CampaignsPage() {
       return api.post<any>(`/api/v2/campaigns/${activeCampaignId}/sync-replies?days=30`, {});
     },
     onSuccess: (res) => {
+      if (res.supported === false) {
+        jelly.setExpression('happy', res.reason ?? 'Automatic reply sync is not supported on this channel.');
+        toast.info(res.reason ?? 'Automatic reply sync is not supported for SMTP — use Gmail OAuth or log replies manually.');
+        return;
+      }
       jelly.setExpression(
         res.new_reverts > 0 ? 'excited' : 'happy',
         `Checked ${res.threads_checked} threads — ${res.new_reverts} new revert(s).`,
@@ -479,6 +512,12 @@ export function CampaignsPage() {
                       size="sm"
                       variant="secondary"
                       loading={dispatchMail.isPending}
+                      disabled={activeCampaign.state !== 'active'}
+                      title={
+                        activeCampaign.state !== 'active'
+                          ? 'Submit and Approve this campaign before live sending'
+                          : 'Queue live email dispatch via worker'
+                      }
                       icon={<Send className="h-3.5 w-3.5" />}
                       onClick={() => dispatchMail.mutate({ dryRun: false })}
                     >
@@ -503,14 +542,25 @@ export function CampaignsPage() {
                         Approve
                       </Button>
                     ) : activeCampaign.state === 'active' ? (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        icon={<Pause className="h-3.5 w-3.5" />}
-                        onClick={() => lifecycleOp.mutate({ op: 'pause', body: { reason: 'Paused by operator' } })}
-                      >
-                        Pause
-                      </Button>
+                      <>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          icon={<CheckCircle2 className="h-3.5 w-3.5" />}
+                          title="Approve newly imported or edited email drafts before sending"
+                          onClick={() => lifecycleOp.mutate({ op: 'approve-messages' })}
+                        >
+                          Approve Drafts
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          icon={<Pause className="h-3.5 w-3.5" />}
+                          onClick={() => lifecycleOp.mutate({ op: 'pause', body: { reason: 'Paused by operator' } })}
+                        >
+                          Pause
+                        </Button>
+                      </>
                     ) : null}
                   </div>
                 }

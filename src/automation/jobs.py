@@ -67,6 +67,8 @@ async def send_mail(ctx: Context) -> dict[str, Any]:
     from src.outreach.sending import in_working_hours
     from src.sales.outreach import sync_sent as sync_customers
 
+    if getattr(ctx.settings, "campaigns_v2_dispatch_enabled", False):
+        return skipped("Legacy send_mail disabled while CAMPAIGNS_V2_DISPATCH_ENABLED is active")
     if not in_working_hours(ctx.settings.company_timezone):
         return skipped("Outside working hours")
     try:

@@ -5,9 +5,12 @@ Swapping SQLAlchemy for pure SQL / dbmate later requires editing ONLY this file.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
+from typing import Literal
+import uuid
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config.constants import (
@@ -41,10 +44,14 @@ from src.platform.modules.campaigns.domain import (
     AudienceType,
     CampaignEntity,
     CampaignStepVO,
+    DispatchJobEntity,
     EmailTrackingRecord,
     SendingPolicyEntity,
     SuppressionEntity,
+    content_sha256,
 )
+from src.platform.outbox.models import CampaignDispatchJob
+from src.platform.outbox.relay import OutboxWriter
 from src.platform.utils.domain import normalize_domain, normalize_email
 from src.platform.utils.excel_parser import ParsedRecipientRow, render_template_text
 from src.sales.enums import ActivityKind, ReplyClass
@@ -532,6 +539,320 @@ class SqlAlchemyCampaignTrackingRepository:
             for msg, rec in rows
         ]
 
+    async def approve_campaign_messages(
+        self,
+        campaign_id: int,
+        *,
+        approver: str,
+    ) -> int:
+        now = utcnow()
+        rows = (
+            await self._session.scalars(
+                select(OutreachMessage)
+                .join(CampaignRecipient, CampaignRecipient.id == OutreachMessage.campaign_recipient_id)
+                .where(
+                    CampaignRecipient.campaign_id == campaign_id,
+                    OutreachMessage.state.in_([MessageState.DRAFT, MessageState.APPROVED]),
+                )
+            )
+        ).all()
+        approved = 0
+        for msg in rows:
+            digest = content_sha256(msg.subject, msg.body_text)
+            existing = await self._session.scalar(
+                select(OutreachApproval).where(
+                    OutreachApproval.message_id == msg.id,
+                    OutreachApproval.content_sha256 == digest,
+                    OutreachApproval.status == ApprovalStatus.ACTIVE,
+                )
+            )
+            if existing is None:
+                self._session.add(
+                    OutreachApproval(
+                        message_id=msg.id,
+                        content_sha256=digest,
+                        approved_by=approver,
+                        approved_at=now,
+                        status=ApprovalStatus.ACTIVE,
+                    )
+                )
+            msg.state = MessageState.APPROVED
+            approved += 1
+        await self._session.flush()
+        return approved
+
+    async def reserve_dispatch(
+        self,
+        *,
+        campaign_id: int,
+        recipient_id: int,
+        message_id: int,
+        recipient_address: str,
+        step: int,
+        content_sha256: str,
+        provider: str,
+    ) -> int | None:
+        now = utcnow()
+        msg = await self._session.get(OutreachMessage, message_id)
+        rec = await self._session.get(CampaignRecipient, recipient_id)
+        if msg is None or rec is None or rec.campaign_id != campaign_id:
+            return None
+
+        # Verify an ACTIVE approval matching the exact content hash exists.
+        approval = await self._session.scalar(
+            select(OutreachApproval)
+            .where(
+                OutreachApproval.message_id == msg.id,
+                OutreachApproval.content_sha256 == content_sha256,
+                OutreachApproval.status == ApprovalStatus.ACTIVE,
+            )
+            .order_by(OutreachApproval.approved_at.desc())
+            .limit(1)
+        )
+        if approval is None:
+            return None
+
+        # Never reserve if a ledger row already exists for this message.
+        existing_ledger = await self._session.scalar(
+            select(SendLedger).where(SendLedger.message_id == msg.id).limit(1)
+        )
+        if existing_ledger is not None:
+            return None
+
+        ledger = SendLedger(
+            message_id=msg.id,
+            approval_id=approval.id,
+            approval_sha256=content_sha256,
+            recipient_person_id=msg.recipient_person_id,
+            recipient_address=recipient_address,
+            recipient_normalized=normalize_email(recipient_address),
+            sequence_step=step,
+            provider=provider,
+            dispatch_status=DispatchStatus.RESERVED,
+            reserved_at=now,
+        )
+        try:
+            async with self._session.begin_nested():
+                self._session.add(ledger)
+                await self._session.flush()
+        except IntegrityError:
+            return None
+
+        # Conditional claim RESERVED -> DISPATCHING
+        claim = await self._session.execute(
+            update(SendLedger)
+            .where(
+                SendLedger.id == ledger.id,
+                SendLedger.dispatch_status == DispatchStatus.RESERVED,
+            )
+            .values(
+                dispatch_status=DispatchStatus.DISPATCHING,
+                dispatch_started_at=now,
+            )
+        )
+        if claim.rowcount != 1:
+            return None
+        await self._session.flush()
+        return ledger.id
+
+    async def complete_dispatch(
+        self,
+        ledger_id: int,
+        *,
+        status: Literal["sent", "failed_safe", "ambiguous"],
+        provider_message_id: str | None = None,
+        thread_id: str | None = None,
+        rfc_message_id: str | None = None,
+        error_code: str | None = None,
+        error_detail: str | None = None,
+    ) -> None:
+        now = utcnow()
+        ledger = await self._session.get(SendLedger, ledger_id)
+        if ledger is None:
+            return
+        # Never overwrite terminal SENT or AMBIGUOUS states.
+        if ledger.dispatch_status in {DispatchStatus.SENT, DispatchStatus.AMBIGUOUS}:
+            return
+
+        status_map = {
+            "sent": DispatchStatus.SENT,
+            "failed_safe": DispatchStatus.FAILED_SAFE,
+            "ambiguous": DispatchStatus.AMBIGUOUS,
+        }
+        ledger.dispatch_status = status_map[status]
+        ledger.provider_message_id = provider_message_id
+        ledger.thread_id = thread_id
+        ledger.rfc_message_id = rfc_message_id
+        ledger.error_code = error_code
+        ledger.error_detail = error_detail
+        if status == "sent":
+            ledger.completed_at = now
+
+        msg = await self._session.get(OutreachMessage, ledger.message_id)
+        if msg is not None:
+            if status == "sent":
+                msg.state = MessageState.SENT
+                if msg.campaign_recipient_id:
+                    rec = await self._session.get(CampaignRecipient, msg.campaign_recipient_id)
+                    if rec is not None and rec.state == RecipientState.READY:
+                        rec.state = RecipientState.ACTIVE
+            elif status == "failed_safe":
+                msg.state = MessageState.FAILED
+        await self._session.flush()
+
+    async def stage_next_steps(
+        self,
+        campaign: CampaignEntity,
+        *,
+        now: datetime | None = None,
+    ) -> int:
+        if campaign.id is None or campaign.state != "active" or len(campaign.steps) <= 1:
+            return 0
+        current = now or utcnow()
+        steps_by_pos = {s.position: s for s in campaign.steps}
+        recipients = (
+            await self._session.scalars(
+                select(CampaignRecipient).where(
+                    CampaignRecipient.campaign_id == campaign.id,
+                    CampaignRecipient.state == RecipientState.ACTIVE,
+                )
+            )
+        ).all()
+
+        staged = 0
+        for rec in recipients:
+            msgs = (
+                await self._session.scalars(
+                    select(OutreachMessage)
+                    .where(OutreachMessage.campaign_recipient_id == rec.id)
+                    .order_by(OutreachMessage.sequence_step.desc())
+                )
+            ).all()
+            if not msgs:
+                continue
+            latest = msgs[0]
+            next_pos = latest.sequence_step + 1
+            next_step = steps_by_pos.get(next_pos)
+            if next_step is None:
+                continue
+            # Previous step must be SENT and wait_days must have elapsed.
+            prev_ledger = await self._session.scalar(
+                select(SendLedger).where(
+                    SendLedger.message_id == latest.id,
+                    SendLedger.dispatch_status == DispatchStatus.SENT,
+                )
+            )
+            if prev_ledger is None or prev_ledger.completed_at is None:
+                continue
+            due_at = prev_ledger.completed_at + timedelta(days=next_step.wait_days)
+            if current < due_at:
+                continue
+
+            full_name = "there"
+            organization = ""
+            role = None
+            if rec.contact_id:
+                contact = await self._session.get(SalesContact, rec.contact_id)
+                if contact:
+                    full_name = contact.full_name
+                    role = contact.title
+                    acc = await self._session.get(SalesAccount, contact.account_id)
+                    if acc:
+                        organization = acc.name
+            elif rec.person_id:
+                person = await self._session.get(InvestorPerson, rec.person_id)
+                if person:
+                    full_name = person.full_name
+                    role = person.title
+                    if person.firm_id:
+                        firm = await self._session.get(InvestorFirm, person.firm_id)
+                        if firm:
+                            organization = firm.name
+
+            subject = render_template_text(
+                next_step.subject or f"Re: {latest.subject}",
+                full_name=full_name,
+                organization=organization,
+                role=role,
+                note=rec.note,
+                sender_name=campaign.sender_name,
+            )
+            body = render_template_text(
+                next_step.body,
+                full_name=full_name,
+                organization=organization,
+                role=role,
+                note=rec.note,
+                sender_name=campaign.sender_name,
+            )
+            new_msg = OutreachMessage(
+                round_id=latest.round_id,
+                sales_contact_id=latest.sales_contact_id,
+                recipient_person_id=latest.recipient_person_id,
+                campaign_recipient_id=rec.id,
+                campaign_position=next_pos,
+                sequence_step=next_pos,
+                recipient_address=latest.recipient_address,
+                recipient_normalized=latest.recipient_normalized,
+                subject=subject,
+                body_text=body,
+                state=MessageState.APPROVED if campaign.approved_by else MessageState.DRAFT,
+            )
+            self._session.add(new_msg)
+            await self._session.flush()
+            if campaign.approved_by:
+                self._session.add(
+                    OutreachApproval(
+                        message_id=new_msg.id,
+                        content_sha256=content_sha256(subject, body),
+                        approved_by=campaign.approved_by,
+                        approved_at=current,
+                        status=ApprovalStatus.ACTIVE,
+                    )
+                )
+            staged += 1
+        await self._session.flush()
+        return staged
+
+    async def count_sent_today(self, campaign_id: int | None = None) -> int:
+        day_start = utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+        stmt = (
+            select(func.count(SendLedger.id))
+            .where(
+                SendLedger.dispatch_status == DispatchStatus.SENT,
+                SendLedger.completed_at >= day_start,
+            )
+        )
+        if campaign_id is not None:
+            stmt = (
+                stmt.join(OutreachMessage, OutreachMessage.id == SendLedger.message_id)
+                .join(CampaignRecipient, CampaignRecipient.id == OutreachMessage.campaign_recipient_id)
+                .where(CampaignRecipient.campaign_id == campaign_id)
+            )
+        return int((await self._session.scalar(stmt)) or 0)
+
+    async def is_suppressed(self, email: str) -> bool:
+        norm_email = normalize_email(email)
+        norm_domain = normalize_domain(norm_email.partition("@")[2])
+        scopes_match = [
+            (Suppression.scope == SuppressionScope.EMAIL)
+            & (Suppression.normalized_value == norm_email),
+            Suppression.scope == SuppressionScope.GLOBAL,
+        ]
+        if norm_domain:
+            scopes_match.append(
+                (Suppression.scope == SuppressionScope.DOMAIN)
+                & (Suppression.normalized_value == norm_domain)
+            )
+        from sqlalchemy import or_
+
+        found = await self._session.scalar(
+            select(Suppression.id)
+            .where(Suppression.active.is_(True), or_(*scopes_match))
+            .limit(1)
+        )
+        return found is not None
+
     async def record_dispatch_result(
         self,
         *,
@@ -729,7 +1050,9 @@ class SqlAlchemyCampaignTrackingRepository:
                 status = "reverted"
             elif ledger and ledger.dispatch_status == DispatchStatus.SENT:
                 status = "sent"
-            elif ledger and ledger.dispatch_status in {DispatchStatus.FAILED_SAFE, DispatchStatus.AMBIGUOUS}:
+            elif ledger and ledger.dispatch_status == DispatchStatus.AMBIGUOUS:
+                status = "ambiguous"
+            elif ledger and ledger.dispatch_status == DispatchStatus.FAILED_SAFE:
                 status = "failed"
             else:
                 status = "queued"
@@ -787,5 +1110,137 @@ class SqlAlchemyCampaignTrackingRepository:
         if msg is not None:
             msg.subject = subject
             msg.body_text = body_text
+            # Editing message text revokes prior content-bound approvals so
+            # unreviewed changes cannot be dispatched until re-approved.
+            await self._session.execute(
+                update(OutreachApproval)
+                .where(
+                    OutreachApproval.message_id == msg.id,
+                    OutreachApproval.status == ApprovalStatus.ACTIVE,
+                )
+                .values(status=ApprovalStatus.REVOKED)
+            )
+            if msg.state == MessageState.APPROVED:
+                msg.state = MessageState.DRAFT
         await self._session.flush()
         return True
+
+
+class SqlAlchemyDispatchJobRepository:
+    """Persists async campaign dispatch jobs and writes outbox events atomically."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+        self._outbox = OutboxWriter(session)
+
+    @staticmethod
+    def _to_entity(row: CampaignDispatchJob) -> DispatchJobEntity:
+        return DispatchJobEntity(
+            id=row.id,
+            campaign_id=row.campaign_id,
+            requested_by=row.requested_by,
+            dry_run=bool(row.dry_run),
+            limit=row.limit,
+            idempotency_key=row.idempotency_key,
+            status=row.status,  # type: ignore[arg-type]
+            attempted=row.attempted,
+            sent=row.sent,
+            failed=row.failed,
+            ambiguous=row.ambiguous,
+            skipped_suppressed=row.skipped_suppressed,
+            provider=row.provider,
+            error_detail=row.error_detail,
+            results=list(row.results or []),
+            created_at=row.created_at,
+            started_at=row.started_at,
+            finished_at=row.finished_at,
+        )
+
+    async def enqueue_dispatch_job(
+        self,
+        *,
+        campaign_id: int,
+        requested_by: str,
+        limit: int,
+        dry_run: bool,
+        idempotency_key: str | None = None,
+    ) -> tuple[DispatchJobEntity, str]:
+        if idempotency_key:
+            existing = await self._session.scalar(
+                select(CampaignDispatchJob).where(
+                    CampaignDispatchJob.campaign_id == campaign_id,
+                    CampaignDispatchJob.idempotency_key == idempotency_key,
+                )
+            )
+            if existing is not None:
+                dedupe = f"campaign.dispatch:{campaign_id}:{existing.id}"
+                return self._to_entity(existing), dedupe
+
+        row = CampaignDispatchJob(
+            campaign_id=campaign_id,
+            requested_by=requested_by,
+            idempotency_key=idempotency_key,
+            dry_run=dry_run,
+            limit=limit,
+            status="queued",
+            results=[],
+            created_at=utcnow(),
+        )
+        self._session.add(row)
+        await self._session.flush()
+        dedupe = f"campaign.dispatch:{campaign_id}:{row.id}:{uuid.uuid4().hex[:8]}"
+        await self._outbox.publish(
+            event_type="campaign.dispatch_requested",
+            aggregate_type="campaign",
+            aggregate_id=campaign_id,
+            payload={
+                "job_id": row.id,
+                "campaign_id": campaign_id,
+                "requested_by": requested_by,
+                "limit": limit,
+                "dry_run": dry_run,
+            },
+            dedupe_key=dedupe,
+        )
+        await self._session.flush()
+        return self._to_entity(row), dedupe
+
+    async def get_dispatch_job(
+        self, campaign_id: int, job_id: int
+    ) -> DispatchJobEntity | None:
+        row = await self._session.get(CampaignDispatchJob, job_id)
+        if row is None or row.campaign_id != campaign_id:
+            return None
+        return self._to_entity(row)
+
+    async def list_dispatch_jobs(
+        self, campaign_id: int, *, limit: int = 20
+    ) -> list[DispatchJobEntity]:
+        rows = (
+            await self._session.scalars(
+                select(CampaignDispatchJob)
+                .where(CampaignDispatchJob.campaign_id == campaign_id)
+                .order_by(CampaignDispatchJob.created_at.desc())
+                .limit(limit)
+            )
+        ).all()
+        return [self._to_entity(r) for r in rows]
+
+    async def update_dispatch_job(self, job: DispatchJobEntity) -> None:
+        if job.id is None:
+            return
+        row = await self._session.get(CampaignDispatchJob, job.id)
+        if row is None:
+            return
+        row.status = job.status
+        row.attempted = job.attempted
+        row.sent = job.sent
+        row.failed = job.failed
+        row.ambiguous = job.ambiguous
+        row.skipped_suppressed = job.skipped_suppressed
+        row.provider = job.provider
+        row.error_detail = job.error_detail
+        row.results = job.results
+        row.started_at = job.started_at
+        row.finished_at = job.finished_at
+        await self._session.flush()

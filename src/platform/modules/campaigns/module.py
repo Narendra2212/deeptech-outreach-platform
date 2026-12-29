@@ -11,6 +11,7 @@ from src.platform.modules.campaigns.controller import CampaignController
 from src.platform.modules.campaigns.repository import (
     SqlAlchemyCampaignRepository,
     SqlAlchemyCampaignTrackingRepository,
+    SqlAlchemyDispatchJobRepository,
     SqlAlchemySendingPolicyRepository,
     SqlAlchemySuppressionRepository,
 )
@@ -31,17 +32,20 @@ def build_campaign_controller(
 ) -> CampaignController:
     campaigns = CampaignService(SqlAlchemyCampaignRepository(session))
     suppressions = SuppressionService(SqlAlchemySuppressionRepository(session))
+    policies = SendingPolicyService(SqlAlchemySendingPolicyRepository(session))
     tracking = CampaignTrackingService(
         campaigns=campaigns,
         tracking_repo=SqlAlchemyCampaignTrackingRepository(session),
         suppressions=suppressions,
         mail_sender=mail_sender,
+        dispatch_jobs=SqlAlchemyDispatchJobRepository(session),
+        policies=policies,
     )
     return CampaignController(
         campaigns=campaigns,
         tracking=tracking,
         suppressions=suppressions,
-        policies=SendingPolicyService(SqlAlchemySendingPolicyRepository(session)),
+        policies=policies,
         agent_client=agent_client,
         guards=guardrails,
     )

@@ -20,6 +20,8 @@ class DryRunChannelProvider(MailChannelAbstract):
     display_name = "Dry-Run Simulator (No External Mail)"
     priority = 999
     is_live_transport = False
+    supports_reply_sync = True
+    supports_drafts = False
     required_secrets = ()
 
     def __init__(self, *, canned_replies: list[InboundReplyRecord] | None = None) -> None:
@@ -37,17 +39,25 @@ class DryRunChannelProvider(MailChannelAbstract):
         subject: str,
         body_text: str,
         thread_id: str | None = None,
+        reply_to: str | None = None,
+        references: str | None = None,
+        unsubscribe_url: str | None = None,
     ) -> MailSendReceipt:
         msg_id = f"dry-{uuid.uuid4().hex[:12]}"
         tid = thread_id or f"thr-{uuid.uuid4().hex[:12]}"
-        self.sent_log.append(
-            {
-                "recipient": recipient,
-                "subject": subject,
-                "body_text": body_text,
-                "thread_id": tid,
-            }
-        )
+        entry: dict[str, str] = {
+            "recipient": recipient,
+            "subject": subject,
+            "body_text": body_text,
+            "thread_id": tid,
+        }
+        if unsubscribe_url:
+            entry["unsubscribe_url"] = unsubscribe_url
+        if reply_to:
+            entry["reply_to"] = reply_to
+        if references:
+            entry["references"] = references
+        self.sent_log.append(entry)
         return MailSendReceipt(
             provider=self.identifier,
             provider_message_id=msg_id,

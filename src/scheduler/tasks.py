@@ -109,11 +109,42 @@ def studio_media():
     return _studio().media()
 
 
+@shared_task(max_retries=0, ignore_result=True)
+def dispatch_campaign_job(job_id: int):
+    """Execute one queued v2 CampaignDispatchJob with reserve-before-send safety."""
+    from src.database.connection import AsyncSessionLocal
+    from src.platform.modules.campaigns.jobs import run_dispatch_job
+
+    return _alone(lambda: run_dispatch_job(AsyncSessionLocal, job_id))
+
+
+@shared_task(ignore_result=True)
+def outbox_tick():
+    """Relay due outbox events and stage due follow-up campaign sequence steps."""
+    from src.database.connection import AsyncSessionLocal
+    from src.platform.modules.campaigns.jobs import (
+        process_outbox_events,
+        stage_and_dispatch_due_sequences,
+    )
+
+    async def work():
+        outbox = await process_outbox_events(AsyncSessionLocal)
+        seq = await stage_and_dispatch_due_sequences(AsyncSessionLocal)
+        return {"outbox": outbox, "sequences": seq}
+
+    return _alone(work)
+
+
 celery_app.conf.beat_schedule = {
     "automation-tick": {
         "task": "src.scheduler.tasks.automation_tick",
         "schedule": timedelta(minutes=1),
         # A backlog of ticks is worth no more than one.
+        "options": {"expires": 55},
+    },
+    "outbox-tick": {
+        "task": "src.scheduler.tasks.outbox_tick",
+        "schedule": timedelta(minutes=1),
         "options": {"expires": 55},
     },
     "studio-tick": {
