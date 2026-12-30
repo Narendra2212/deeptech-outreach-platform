@@ -45,19 +45,29 @@ class SqlAlchemyInvestorDirectoryAdapter:
         if existing is not None:
             return existing.id
 
+        norm_org = organization.strip().lower()
         firm = await self._session.scalar(
-            select(InvestorFirm).where(func.lower(InvestorFirm.name) == organization.lower())
+            select(InvestorFirm).where(
+                (InvestorFirm.normalized_name == norm_org)
+                | (func.lower(InvestorFirm.name) == norm_org)
+            )
         )
         if firm is None:
-            firm = InvestorFirm(name=organization, investor_type="vc")
+            firm = InvestorFirm(
+                name=organization.strip(),
+                normalized_name=norm_org,
+                investor_type="vc",
+            )
             self._session.add(firm)
             await self._session.flush()
 
+        norm_person = full_name.strip().lower()
         person = InvestorPerson(
             firm_id=firm.id,
-            full_name=full_name,
+            full_name=full_name.strip(),
+            normalized_name=norm_person,
             title=role,
-            work_email=email,
+            work_email=email.strip().lower(),
         )
         self._session.add(person)
         await self._session.flush()

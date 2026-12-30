@@ -641,8 +641,8 @@ def test_api_outreach_readiness_needs_every_gmail_credential(client):
 
 def test_api_discovery_readiness_accepts_any_one_provider(client):
     client.put(
-        "/api/settings/credentials/BING_API_KEY",
-        json={"value": "bing-key-value", "actor": "tester"},
+        "/api/settings/credentials/TAVILY_API_KEY",
+        json={"value": "tvly-key-value", "actor": "tester"},
     )
 
     body = client.get("/api/settings/readiness").json()

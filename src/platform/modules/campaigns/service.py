@@ -214,6 +214,9 @@ class SendingPolicyService:
             )
         return out
 
+    async def get_by_area(self, area: str) -> SendingPolicyEntity | None:
+        return await self._repo.get_by_area(area)
+
     async def update_policy(
         self,
         *,
@@ -815,3 +818,20 @@ class CampaignTrackingService:
         )
         if not ok:
             raise NotFoundError(f"Recipient {recipient_id} not found in campaign {campaign_id}.")
+
+    async def update_recipient_note(
+        self,
+        *,
+        campaign_id: int,
+        recipient_id: int,
+        note: str,
+        note_by: str,
+    ) -> bool:
+        if hasattr(self._tracking, "update_recipient_note"):
+            return await self._tracking.update_recipient_note(
+                campaign_id=campaign_id,
+                recipient_id=recipient_id,
+                note=note,
+                note_by=note_by,
+            )
+        return False

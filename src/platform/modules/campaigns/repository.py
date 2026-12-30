@@ -632,7 +632,7 @@ class SqlAlchemyCampaignTrackingRepository:
 
         status_map = {
             "sent": DispatchStatus.SENT,
-            "failed_safe": DispatchStatus.FAILED_SAFE,
+            "failed_safe": DispatchStatus.FAILED_PRE_DISPATCH,
             "ambiguous": DispatchStatus.AMBIGUOUS,
         }
         ledger.dispatch_status = status_map[status]
@@ -653,7 +653,7 @@ class SqlAlchemyCampaignTrackingRepository:
                     if rec is not None and rec.state == RecipientState.READY:
                         rec.state = RecipientState.ACTIVE
             elif status == "failed_safe":
-                msg.state = MessageState.FAILED
+                msg.state = MessageState.FAILED_SAFE
         await self._session.flush()
 
     async def stage_next_steps(
@@ -921,7 +921,7 @@ class SqlAlchemyCampaignTrackingRepository:
             provider_message_id=provider_message_id,
             thread_id=thread_id,
             rfc_message_id=rfc_message_id,
-            dispatch_status=DispatchStatus.SENT if success else DispatchStatus.FAILED_SAFE,
+            dispatch_status=DispatchStatus.SENT if success else DispatchStatus.FAILED_PRE_DISPATCH,
             reserved_at=now,
             dispatch_started_at=now,
             completed_at=now if success else None,
@@ -1043,7 +1043,7 @@ class SqlAlchemyCampaignTrackingRepository:
                 status = "sent"
             elif ledger and ledger.dispatch_status == DispatchStatus.AMBIGUOUS:
                 status = "ambiguous"
-            elif ledger and ledger.dispatch_status == DispatchStatus.FAILED_SAFE:
+            elif ledger and ledger.dispatch_status == DispatchStatus.FAILED_PRE_DISPATCH:
                 status = "failed"
             else:
                 status = "queued"
@@ -1113,6 +1113,22 @@ class SqlAlchemyCampaignTrackingRepository:
             )
             if msg.state == MessageState.APPROVED:
                 msg.state = MessageState.DRAFT
+        await self._session.flush()
+        return True
+
+    async def update_recipient_note(
+        self,
+        *,
+        campaign_id: int,
+        recipient_id: int,
+        note: str,
+        note_by: str,
+    ) -> bool:
+        rec = await self._session.get(CampaignRecipient, recipient_id)
+        if rec is None or rec.campaign_id != campaign_id:
+            return False
+        rec.note = note[:2000]
+        rec.note_by = note_by[:120]
         await self._session.flush()
         return True
 

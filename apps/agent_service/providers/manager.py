@@ -15,6 +15,8 @@ from typing import Any
 from apps.agent_service.providers import (  # noqa: F401
     deterministic_provider,
     gemini_provider,
+    grok_provider,
+    groq_provider,
     openai_provider,
 )
 from apps.agent_service.providers.base import (

@@ -96,6 +96,22 @@ MANAGED_SECRETS: tuple[SecretDescriptor, ...] = (
         placeholder="AIza...",
     ),
     SecretDescriptor(
+        name="GROQ_API_KEY",
+        label="Groq Cloud API key (free tier supported)",
+        group="Language model",
+        help_text="Fast free-tier LLM API (console.groq.com, default llama-3.3-70b-versatile).",
+        required_for="Agent runs & AI email outreach",
+        placeholder="gsk_...",
+    ),
+    SecretDescriptor(
+        name="XAI_API_KEY",
+        label="xAI Grok API key",
+        group="Language model",
+        help_text="xAI Grok API key (console.x.ai, default grok-3-mini).",
+        required_for="Agent runs & AI email outreach",
+        placeholder="xai-...",
+    ),
+    SecretDescriptor(
         name="OPENAI_API_KEY",
         label="OpenAI API key",
         group="Language model",
@@ -149,6 +165,25 @@ MANAGED_SECRETS: tuple[SecretDescriptor, ...] = (
         placeholder="narendra@aeroradynamics.in",
     ),
     SecretDescriptor(
+        name="IMAP_HOST",
+        label="IMAP host (GoDaddy reply sync, optional)",
+        group="Outreach email",
+        help_text=(
+            "Enables automatic reply, bounce & unsubscribe tracking for SMTP mailboxes. "
+            "Use imap.secureserver.net (GoDaddy Workspace) or outlook.office365.com (M365)."
+        ),
+        required_for="Automatic reply sync via IMAP",
+        placeholder="imap.secureserver.net",
+    ),
+    SecretDescriptor(
+        name="IMAP_PORT",
+        label="IMAP port (optional, default 993)",
+        group="Outreach email",
+        help_text="SSL IMAP port (993 for GoDaddy Workspace and Microsoft 365).",
+        required_for="Automatic reply sync via IMAP",
+        placeholder="993",
+    ),
+    SecretDescriptor(
         name="GMAIL_CLIENT_ID",
         label="Gmail OAuth client ID (optional)",
         group="Outreach email",
@@ -184,32 +219,19 @@ MANAGED_SECRETS: tuple[SecretDescriptor, ...] = (
         placeholder="founder@aerora.example",
     ),
     SecretDescriptor(
-        name="GOOGLE_API_KEY",
-        label="Google Custom Search key",
+        name="TAVILY_API_KEY",
+        label="Tavily Search API key (free: 1,000 searches/mo)",
         group="Search providers",
-        help_text="Used for investor, grant and startup discovery.",
+        help_text="Free forever tier at tavily.com (no credit card). Primary search engine for VC, investor, and lead discovery.",
         required_for="Discovery",
-    ),
-    SecretDescriptor(
-        name="GOOGLE_CSE_ID",
-        label="Google Custom Search engine ID",
-        group="Search providers",
-        help_text="The cx value for your programmable search engine.",
-        required_for="Discovery",
-    ),
-    SecretDescriptor(
-        name="BING_API_KEY",
-        label="Bing Search key",
-        group="Search providers",
-        help_text="Optional fallback search provider.",
-        required_for="Discovery (optional)",
+        placeholder="tvly-...",
     ),
     SecretDescriptor(
         name="SERPAPI_KEY",
-        label="SerpAPI key",
+        label="SerpAPI key (free tier supported)",
         group="Search providers",
-        help_text="Optional fallback search provider.",
-        required_for="Discovery (optional)",
+        help_text="Free tier at serpapi.com. Fallback Google SERP JSON API when Tavily is unset or rate-limited.",
+        required_for="Discovery",
     ),
     SecretDescriptor(
         name="ERP_BASE_URL",

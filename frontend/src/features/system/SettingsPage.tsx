@@ -69,17 +69,22 @@ export function SettingsPage() {
                 status={
                   activeLlm?.provider === 'gemini'
                     ? `Gemini · ${activeLlm.model}`
-                    : activeLlm?.provider === 'openai'
-                      ? `OpenAI · ${activeLlm.model}`
-                      : 'Local Template Fallback'
+                    : activeLlm?.provider === 'groq'
+                      ? `Groq · ${activeLlm.model}`
+                      : activeLlm?.provider === 'grok'
+                        ? `xAI Grok · ${activeLlm.model}`
+                        : activeLlm?.provider === 'openai'
+                          ? `OpenAI · ${activeLlm.model}`
+                          : 'Local Template Fallback'
                 }
-                tone={activeLlm?.provider === 'gemini' || activeLlm?.provider === 'openai' ? 'ok' : 'warn'}
+                tone={activeLlm?.has_external_llm ? 'ok' : 'warn'}
               />
             </div>
             <p className="mt-1 text-xs text-[var(--muted)]">
-              Supports Google AI Studio free-tier <code className="font-mono">GEMINI_API_KEY</code> (default{' '}
-              <code className="font-mono">gemini-helium</code>) or <code className="font-mono">OPENAI_API_KEY</code>.
-              Takes effect immediately with zero restart.
+              Supports <code className="font-mono">GEMINI_API_KEY</code> (free tier),{' '}
+              <code className="font-mono">GROQ_API_KEY</code> (free tier),{' '}
+              <code className="font-mono">XAI_API_KEY</code> (xAI Grok), or{' '}
+              <code className="font-mono">OPENAI_API_KEY</code>. Takes effect immediately with zero restart.
             </p>
           </div>
         </div>
@@ -119,7 +124,9 @@ export function SettingsPage() {
               <code className="font-mono">SMTP_USER</code>, <code className="font-mono">SMTP_PASSWORD</code>, and{' '}
               <code className="font-mono">SMTP_FROM</code> (Workspace:{' '}
               <code className="font-mono">smtpout.secureserver.net:465</code>; M365:{' '}
-              <code className="font-mono">smtp.office365.com:587</code>). Gmail OAuth is optional.
+              <code className="font-mono">smtp.office365.com:587</code>). Add{' '}
+              <code className="font-mono">IMAP_HOST</code> (<code className="font-mono">imap.secureserver.net</code>{' '}
+              or <code className="font-mono">outlook.office365.com</code>) for automatic reply &amp; bounce sync.
             </p>
           </div>
         </div>

@@ -91,16 +91,18 @@ class Settings(BaseSettings):
     api_port: int = Field(default=8000, alias="API_PORT")
     api_workers: int = Field(default=4, alias="API_WORKERS")
 
-    # Search Engines
-    google_api_key: str | None = Field(default=None, alias="GOOGLE_API_KEY")
-    google_cse_id: str | None = Field(default=None, alias="GOOGLE_CSE_ID")
-    bing_api_key: str | None = Field(default=None, alias="BING_API_KEY")
+    # Search Engines (Tavily free tier + SerpAPI free tier; DuckDuckGo zero-key fallback)
+    tavily_api_key: str | None = Field(default=None, alias="TAVILY_API_KEY")
     serpapi_key: str | None = Field(default=None, alias="SERPAPI_KEY")
 
-    # Language Models (Gemini free/paid tier & OpenAI)
+    # Language Models (Gemini free tier, Groq free tier, xAI Grok, OpenAI)
     llm_provider: str = Field(default="auto", alias="LLM_PROVIDER")
     gemini_api_key: str | None = Field(default=None, alias="GEMINI_API_KEY")
     gemini_model: str = Field(default="gemini-helium", alias="GEMINI_MODEL")
+    groq_api_key: str | None = Field(default=None, alias="GROQ_API_KEY")
+    groq_model: str = Field(default="llama-3.3-70b-versatile", alias="GROQ_MODEL")
+    xai_api_key: str | None = Field(default=None, alias="XAI_API_KEY")
+    xai_model: str = Field(default="grok-3-mini", alias="XAI_MODEL")
 
     # OpenAI
     openai_api_key: str | None = Field(default=None, alias="OPENAI_API_KEY")
@@ -130,6 +132,10 @@ class Settings(BaseSettings):
     smtp_user: str | None = Field(default=None, alias="SMTP_USER")
     smtp_password: str | None = Field(default=None, alias="SMTP_PASSWORD")
     smtp_from: str | None = Field(default=None, alias="SMTP_FROM")
+    # Optional IMAP reply sync for GoDaddy / custom-domain mailboxes
+    # GoDaddy Workspace: imap.secureserver.net:993 | M365: outlook.office365.com:993
+    imap_host: str | None = Field(default=None, alias="IMAP_HOST")
+    imap_port: str | None = Field(default=None, alias="IMAP_PORT")
     campaigns_v2_dispatch_enabled: bool = Field(
         default=False, alias="CAMPAIGNS_V2_DISPATCH_ENABLED"
     )

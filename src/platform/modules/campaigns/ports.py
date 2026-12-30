@@ -134,6 +134,15 @@ class CampaignTrackingRepositoryPort(Protocol):
         problem: str | None = None,
     ) -> bool: ...
 
+    async def update_recipient_note(
+        self,
+        *,
+        campaign_id: int,
+        recipient_id: int,
+        note: str,
+        note_by: str,
+    ) -> bool: ...
+
 
 class CampaignRepositoryPort(Protocol):
     async def list_campaigns(

@@ -39,6 +39,7 @@ from src.platform.modules.campaigns.schemas import (
     DirectUrlScrapeResponse,
     DispatchCampaignRequest,
     DispatchCampaignResponse,
+    EnrichDomainsResponse,
     ExcelImportResponse,
     ReasonRequest,
     RecordRevertRequest,
@@ -538,6 +539,26 @@ async def ai_scrape_campaign(
         actor=actor,
         trace_id=getattr(request.state, "request_id", None),
     )
+
+
+@router.post(
+    "/campaigns/{campaign_id}/enrich-domains",
+    response_model=EnrichDomainsResponse,
+    dependencies=[Depends(require_policy(Action.AI_RUN, Section.CAMPAIGNS))],
+)
+async def enrich_campaign_domains(
+    campaign_id: int,
+    request: Request,
+    session: ManagedSession,
+    actor: CurrentActor,
+) -> EnrichDomainsResponse:
+    """Crawl each recipient's email domain website to enrich notes before AI personalization."""
+    data = await _ctrl(request, session).enrich_recipient_domains(
+        campaign_id,
+        actor=actor,
+        trace_id=getattr(request.state, "request_id", None),
+    )
+    return EnrichDomainsResponse(**data)
 
 
 @router.post(

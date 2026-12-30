@@ -57,7 +57,7 @@ class SqlAlchemyCrmDirectoryAdapter:
                 name=organization,
                 normalized_name=norm_org,
                 domain=domain or None,
-                source_kind="excel_import",
+                evidence="excel_import",
             )
             self._session.add(account)
             await self._session.flush()
@@ -67,7 +67,7 @@ class SqlAlchemyCrmDirectoryAdapter:
             full_name=full_name,
             title=role,
             email=email,
-            source_kind="excel_import",
+            evidence="excel_import",
         )
         self._session.add(contact)
         await self._session.flush()

@@ -214,6 +214,14 @@ class DirectUrlScrapeResponse(BaseModel):
     skipped_sites: list[dict[str, str]] = Field(default_factory=list)
 
 
+class EnrichDomainsResponse(BaseModel):
+    campaign_id: int
+    domains_scanned: int
+    recipients_enriched: int
+    skipped_freemail: int
+    skipped_sites: list[dict[str, str]] = Field(default_factory=list)
+
+
 class RecordRevertRequest(StrictDTO):
     recipient_id: int
     reply_text: str = Field(min_length=1, max_length=10_000)

@@ -242,6 +242,28 @@ export function CampaignsPage() {
     },
   });
 
+  const enrichDomains = useMutation({
+    mutationFn: async () => {
+      if (!activeCampaignId) throw new Error('Select a campaign first');
+      jelly.setExpression('thinking', 'Scraping each recipient website for thesis & company facts…');
+      return api.post<any>(`/api/v2/campaigns/${activeCampaignId}/enrich-domains`, {});
+    },
+    onSuccess: (res) => {
+      jelly.setExpression(
+        res.recipients_enriched > 0 ? 'proud' : 'happy',
+        `Enriched ${res.recipients_enriched} recipient(s) from ${res.domains_scanned} website(s).`,
+      );
+      toast.success(
+        `Enriched ${res.recipients_enriched} contact(s) from ${res.domains_scanned} domain(s) — now click AI Personalize All`,
+      );
+      refreshAll();
+    },
+    onError: (err: Error) => {
+      jelly.setExpression('alert', err.message);
+      toast.error(err.message);
+    },
+  });
+
   const aiPersonalize = useMutation({
     mutationFn: async () => {
       if (!activeCampaignId) throw new Error('Create or select a campaign first.');
@@ -533,6 +555,16 @@ export function CampaignsPage() {
                       onClick={() => setScrapeOpen(true)}
                     >
                       Scrape Web
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      loading={enrichDomains.isPending}
+                      icon={<Globe className="h-3.5 w-3.5" />}
+                      title="Crawl each recipient's email domain website to enrich notes before AI personalisation"
+                      onClick={() => enrichDomains.mutate()}
+                    >
+                      Enrich Websites
                     </Button>
                     <Button
                       size="sm"
