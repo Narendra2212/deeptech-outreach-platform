@@ -39,13 +39,15 @@ class SqlAlchemyInvestorDirectoryAdapter:
         organization: str,
         role: str | None = None,
     ) -> int:
+        clean_email = email.strip().lower()[:300]
         existing = await self._session.scalar(
-            select(InvestorPerson).where(func.lower(InvestorPerson.work_email) == email.lower())
+            select(InvestorPerson).where(func.lower(InvestorPerson.work_email) == clean_email)
         )
         if existing is not None:
             return existing.id
 
-        norm_org = organization.strip().lower()
+        clean_org = (organization.strip() or "Unknown Firm")[:500]
+        norm_org = clean_org.lower()
         firm = await self._session.scalar(
             select(InvestorFirm).where(
                 (InvestorFirm.normalized_name == norm_org)
@@ -54,20 +56,20 @@ class SqlAlchemyInvestorDirectoryAdapter:
         )
         if firm is None:
             firm = InvestorFirm(
-                name=organization.strip(),
+                name=clean_org,
                 normalized_name=norm_org,
                 investor_type="vc",
             )
             self._session.add(firm)
             await self._session.flush()
 
-        norm_person = full_name.strip().lower()
+        clean_name = (full_name.strip() or clean_email.partition("@")[0])[:300]
         person = InvestorPerson(
             firm_id=firm.id,
-            full_name=full_name.strip(),
-            normalized_name=norm_person,
-            title=role,
-            work_email=email.strip().lower(),
+            full_name=clean_name,
+            normalized_name=clean_name.lower(),
+            title=(role.strip()[:200] if role else None),
+            work_email=clean_email,
         )
         self._session.add(person)
         await self._session.flush()

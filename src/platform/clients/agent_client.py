@@ -16,7 +16,12 @@ from typing import Any, Protocol
 
 import httpx
 
-from packages.contracts.agents import AgentRunRequest, AgentRunResponse
+from packages.contracts.agents import (
+    AgentRunRequest,
+    AgentRunResponse,
+    LLMCompleteRequest,
+    LLMCompleteResponse,
+)
 from packages.contracts.outreach import (
     CharacterInfo,
     DraftSequenceRequest,
@@ -38,37 +43,71 @@ class OutreachAgentPort(Protocol):
     async def suggest_note(self, req: SuggestNoteRequest) -> SuggestNoteResponse: ...
     async def discover_prospects(self, req: ScrapeDiscoverRequest) -> ScrapeDiscoverResponse: ...
     async def run_agent(self, req: AgentRunRequest) -> AgentRunResponse: ...
+    async def complete_llm(self, req: LLMCompleteRequest) -> LLMCompleteResponse: ...
     async def list_skills(self, pack: str | None = None) -> dict[str, Any]: ...
     async def list_tools(self) -> dict[str, Any]: ...
     async def list_providers(self) -> dict[str, Any]: ...
 
 
 class CircuitBreaker:
-    """Minimal thread-safe-in-event-loop circuit breaker."""
+    """Three-state circuit breaker (CLOSED -> OPEN -> single-probe HALF_OPEN)."""
 
-    def __init__(self, *, failure_threshold: int = 5, recovery_timeout_s: float = 30.0) -> None:
+    def __init__(
+        self,
+        *,
+        failure_threshold: int = 5,
+        recovery_timeout_s: float = 30.0,
+        dependency: str = "agent_service",
+    ) -> None:
         self._threshold = failure_threshold
         self._recovery_s = recovery_timeout_s
+        self._dependency = dependency
         self._failures = 0
         self._opened_at: float | None = None
+        self._half_open_in_flight = False
+
+    def _emit_state(self, code: int) -> None:
+        try:
+            from src.platform.observability.metrics import CIRCUIT_BREAKER_STATE
+
+            CIRCUIT_BREAKER_STATE.labels(dependency=self._dependency).set(code)
+        except Exception:  # noqa: BLE001 - metrics must never break calls
+            pass
 
     @property
     def is_open(self) -> bool:
         if self._opened_at is None:
             return False
+        if self._half_open_in_flight:
+            return True
         if time.monotonic() - self._opened_at >= self._recovery_s:
-            # Half-open probe allowed
             return False
         return True
+
+    def allow_request(self) -> bool:
+        """Return True if a request may proceed; admits ONLY ONE probe in half-open."""
+        if self._opened_at is None:
+            return True
+        if self._half_open_in_flight:
+            return False
+        if time.monotonic() - self._opened_at >= self._recovery_s:
+            self._half_open_in_flight = True
+            self._emit_state(2)
+            return True
+        return False
 
     def record_success(self) -> None:
         self._failures = 0
         self._opened_at = None
+        self._half_open_in_flight = False
+        self._emit_state(0)
 
     def record_failure(self) -> None:
         self._failures += 1
-        if self._failures >= self._threshold:
+        if self._half_open_in_flight or self._failures >= self._threshold:
             self._opened_at = time.monotonic()
+            self._half_open_in_flight = False
+            self._emit_state(1)
 
 
 class HttpAgentServiceClient:
@@ -92,7 +131,7 @@ class HttpAgentServiceClient:
         self._transport = transport
 
     async def _request(self, method: str, path: str, *, payload: dict | None = None, trace_id: str = "") -> dict | list:
-        if self._breaker.is_open:
+        if not self._breaker.allow_request():
             raise ExternalServiceError("Agent service circuit breaker is open; try again shortly.")
 
         headers = {"Accept": "application/json"}
@@ -149,6 +188,10 @@ class HttpAgentServiceClient:
         raw = await self._request("POST", "/v1/agent/run", payload=req.model_dump(), trace_id=req.trace_id)
         return AgentRunResponse.model_validate(raw)
 
+    async def complete_llm(self, req: LLMCompleteRequest) -> LLMCompleteResponse:
+        raw = await self._request("POST", "/v1/llm/complete", payload=req.model_dump(), trace_id=req.trace_id)
+        return LLMCompleteResponse.model_validate(raw)
+
     async def list_skills(self, pack: str | None = None) -> dict[str, Any]:
         path = f"/v1/skills?pack={pack}" if pack else "/v1/skills"
         raw = await self._request("GET", path)
@@ -193,6 +236,9 @@ class UnavailableAgentClient:
         return self._fail()
 
     async def run_agent(self, req: AgentRunRequest) -> AgentRunResponse:
+        return self._fail()
+
+    async def complete_llm(self, req: LLMCompleteRequest) -> LLMCompleteResponse:
         return self._fail()
 
     async def list_skills(self, pack: str | None = None) -> dict[str, Any]:

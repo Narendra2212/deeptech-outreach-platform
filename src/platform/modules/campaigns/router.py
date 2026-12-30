@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Header, Query, Request, UploadFile
 
-from packages.contracts.outreach import CharacterInfo, RewriteEmailResponse
+from packages.contracts.outreach import CharacterInfo, RewriteEmailResponse, ScrapeDiscoverRequest
 from src.config.settings import get_settings
 from src.dashboard.backend.deps import ManagedSession
 from src.integrations.mail_client import (
@@ -33,8 +33,10 @@ from src.platform.modules.campaigns.schemas import (
     CampaignListResponse,
     CampaignReadinessResponse,
     CampaignResponse,
+    ClearUnsentRecipientsResponse,
     CreateCampaignRequest,
     CreateSuppressionRequest,
+    DeleteRecipientResponse,
     DirectUrlScrapeRequest,
     DirectUrlScrapeResponse,
     DispatchCampaignRequest,
@@ -135,17 +137,40 @@ async def list_sent_email_history(
 async def scrape_direct_urls(
     dto: DirectUrlScrapeRequest,
     request: Request,
-    session: ManagedSession,
     actor: CurrentActor,
 ) -> DirectUrlScrapeResponse:
-    """Scrape VC/company details (name, published emails, thesis facts) directly from given URLs."""
-    data = await _ctrl(request, session).scrape_direct_urls(
-        urls=dto.urls,
-        audience=dto.audience,
+    """Scrape VC/company details directly from given URLs without holding a DB transaction open."""
+    import uuid
+    from src.platform.guardrails.pipeline import ActionPolicy
+
+    container = _container(request)
+    area = "fundraising" if dto.audience == "investors" else "sales"
+    container.guardrails.check_pre(
         actor=actor,
-        trace_id=getattr(request.state, "request_id", None),
+        policy=ActionPolicy(
+            action="campaigns.scrape_direct_urls",
+            required_permission=f"{area}.write",
+            allow_agent=True,
+            max_batch_size=25,
+        ),
+        batch_size=len(dto.urls),
     )
-    return DirectUrlScrapeResponse(**data)
+    req = ScrapeDiscoverRequest(
+        trace_id=getattr(request.state, "request_id", None) or uuid.uuid4().hex,
+        query="direct url scrape",
+        audience=dto.audience,
+        geography="",
+        max_results=len(dto.urls),
+        seed_urls=dto.urls,
+        character="atlas" if dto.audience == "investors" else "scout",
+    )
+    res = await container.agent_client.discover_prospects(req)
+    return DirectUrlScrapeResponse(
+        sites_scanned=res.sites_scanned,
+        discovered=len(res.prospects),
+        prospects=[p.model_dump() for p in res.prospects],
+        skipped_sites=res.skipped_sites,
+    )
 
 
 @router.get(
@@ -314,8 +339,8 @@ async def ai_rewrite_draft(
     response_model=list[CharacterInfo],
     dependencies=[Depends(require_policy(Action.READ, Section.AGENTS))],
 )
-async def list_agent_characters(request: Request, session: ManagedSession) -> list[CharacterInfo]:
-    return await _ctrl(request, session).list_characters()
+async def list_agent_characters(request: Request) -> list[CharacterInfo]:
+    return await _container(request).agent_client.list_characters()
 
 
 @router.get(
@@ -595,4 +620,39 @@ async def update_recipient_email(
 ) -> dict:
     return await _ctrl(request, session).update_recipient_email(
         campaign_id, recipient_id, dto, actor=actor
+    )
+
+
+@router.delete(
+    "/campaigns/{campaign_id}/recipients/{recipient_id}",
+    response_model=DeleteRecipientResponse,
+    dependencies=[Depends(require_policy(Action.UPDATE, Section.CAMPAIGNS, allow_agent=False))],
+)
+async def delete_campaign_recipient(
+    campaign_id: int,
+    recipient_id: int,
+    request: Request,
+    session: ManagedSession,
+    actor: CurrentActor,
+) -> DeleteRecipientResponse:
+    """Remove a single unsent recipient from a campaign (keeps sent audit history safe)."""
+    return await _ctrl(request, session).delete_recipient(
+        campaign_id, recipient_id, actor=actor
+    )
+
+
+@router.delete(
+    "/campaigns/{campaign_id}/recipients",
+    response_model=ClearUnsentRecipientsResponse,
+    dependencies=[Depends(require_policy(Action.UPDATE, Section.CAMPAIGNS, allow_agent=False))],
+)
+async def clear_campaign_unsent_recipients(
+    campaign_id: int,
+    request: Request,
+    session: ManagedSession,
+    actor: CurrentActor,
+) -> ClearUnsentRecipientsResponse:
+    """Remove all unsent recipients from a campaign (e.g. clear an old Excel upload while keeping sent rows)."""
+    return await _ctrl(request, session).clear_unsent_recipients(
+        campaign_id, actor=actor
     )

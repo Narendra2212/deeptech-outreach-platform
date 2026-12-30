@@ -191,22 +191,20 @@ async def feature_readiness(session: AsyncSession = Depends(get_session)):
         ]
     )
 
-    from apps.agent_service.providers.manager import LLMProviderManager
+    from packages.contracts.providers import (
+        describe_active_llm_from_env,
+        list_llm_providers_from_env,
+        visible_llm_secret_groups,
+    )
 
-    llm_manager = LLMProviderManager()
-    # Polymorphic provider check (Postiz rule: zero provider-specific `if` in generic code)
-    llm_secret_groups = [
-        cls.required_env_vars
-        for cls in llm_manager.visible_provider_classes()
-        if cls.required_env_vars
-    ]
+    llm_secret_groups = visible_llm_secret_groups()
     llm_ready = any(ready(*secret_names) for secret_names in llm_secret_groups)
-    active_llm = llm_manager.describe_active()
+    active_llm = describe_active_llm_from_env()
 
     return {
         "encryption_configured": store.is_configured,
         "active_llm": active_llm,
-        "llm_providers": llm_manager.list_providers(),
+        "llm_providers": list_llm_providers_from_env(),
         "features": [
             {
                 "key": "agents",

@@ -141,18 +141,26 @@ def test_policies_guard_enforces_permissions_and_blocks_agents_from_approvals():
     approve_guard = require_policy(Action.APPROVE, Section.CAMPAIGNS, allow_agent=False)
     read_guard = require_policy(Action.READ, Section.CAMPAIGNS)
 
-    human_writer = ActorContext(
+    human_approver = ActorContext(
         actor_id="founder",
+        kind="human",
+        permissions=frozenset({"sales.read", "sales.write", "sales.approve"}),
+    )
+    assert approve_guard(human_approver) is human_approver
+
+    human_writer_only = ActorContext(
+        actor_id="writer",
         kind="human",
         permissions=frozenset({"sales.read", "sales.write"}),
     )
-    assert approve_guard(human_writer) is human_writer
+    with pytest.raises(ForbiddenError):
+        approve_guard(human_writer_only)
 
     ai_agent = ActorContext(
         actor_id="founder",
         kind="agent",
         agent_id="jelly-1",
-        permissions=frozenset({"sales.read", "sales.write"}),
+        permissions=frozenset({"sales.read", "sales.write", "sales.approve"}),
     )
     with pytest.raises(ForbiddenError):
         approve_guard(ai_agent)

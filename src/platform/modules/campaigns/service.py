@@ -529,7 +529,7 @@ class CampaignTrackingService:
                         "error": str(exc),
                     }
                 )
-            except (MailPreDispatchError, Exception) as exc:
+            except MailPreDispatchError as exc:
                 if use_reserve_ledger and ledger_id is not None:
                     await self._tracking.complete_dispatch(
                         ledger_id,
@@ -562,6 +562,48 @@ class CampaignTrackingService:
                         "error": str(exc),
                     }
                 )
+            except Exception as exc:  # noqa: BLE001 - unknown post-reserve error MUST be AMBIGUOUS
+                if use_reserve_ledger and ledger_id is not None:
+                    await self._tracking.complete_dispatch(
+                        ledger_id,
+                        status="ambiguous",
+                        error_code="unknown_post_reserve_error",
+                        error_detail=str(exc),
+                    )
+                    ambiguous += 1
+                    results.append(
+                        {
+                            "recipient_id": item["recipient_id"],
+                            "email": addr,
+                            "status": "ambiguous",
+                            "error": str(exc),
+                        }
+                    )
+                else:
+                    await self._tracking.record_dispatch_result(
+                        campaign_id=campaign_id,
+                        recipient_id=item["recipient_id"],
+                        message_id=item["message_id"],
+                        recipient_address=addr,
+                        step=item["step"],
+                        approver=actor,
+                        content_sha256=digest,
+                        provider=provider_id,
+                        provider_message_id=None,
+                        thread_id=None,
+                        rfc_message_id=None,
+                        success=False,
+                        error_detail=str(exc),
+                    )
+                    failed += 1
+                    results.append(
+                        {
+                            "recipient_id": item["recipient_id"],
+                            "email": addr,
+                            "status": "failed",
+                            "error": str(exc),
+                        }
+                    )
 
         return {
             "campaign_id": campaign_id,
@@ -797,6 +839,44 @@ class CampaignTrackingService:
     async def list_tracking_records(self, campaign_id: int) -> list[EmailTrackingRecord]:
         await self._campaigns.get_campaign(campaign_id)
         return await self._tracking.list_tracking_records(campaign_id)
+
+    async def delete_recipient(
+        self,
+        *,
+        campaign_id: int,
+        recipient_id: int,
+    ) -> dict:
+        await self._campaigns.get_campaign(campaign_id)
+        outcome = await self._tracking.delete_recipient(
+            campaign_id=campaign_id,
+            recipient_id=recipient_id,
+        )
+        if outcome == "not_found":
+            raise NotFoundError(
+                f"Recipient {recipient_id} not found in campaign {campaign_id}."
+            )
+        if outcome == "already_sent":
+            raise ConflictError(
+                "Cannot delete a recipient that already has a sent, in-flight, or ambiguous email in send_ledger."
+            )
+        return {
+            "campaign_id": campaign_id,
+            "recipient_id": recipient_id,
+            "deleted": True,
+        }
+
+    async def clear_unsent_recipients(
+        self,
+        *,
+        campaign_id: int,
+    ) -> dict:
+        await self._campaigns.get_campaign(campaign_id)
+        counts = await self._tracking.clear_unsent_recipients(campaign_id=campaign_id)
+        return {
+            "campaign_id": campaign_id,
+            "deleted": counts["deleted"],
+            "kept_sent": counts["kept_sent"],
+        }
 
     async def update_recipient_email(
         self,

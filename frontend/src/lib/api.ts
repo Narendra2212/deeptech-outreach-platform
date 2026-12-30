@@ -63,11 +63,12 @@ interface RequestOptions {
   query?: Record<string, string | number | boolean | null | undefined>;
   blob?: boolean;
   file?: BodyInit;
+  idempotencyKey?: string;
 }
 
 async function request<T = unknown>(
   path: string,
-  { method = 'GET', body, query, blob, file }: RequestOptions = {},
+  { method = 'GET', body, query, blob, file, idempotencyKey }: RequestOptions = {},
 ): Promise<T> {
   const url = new URL(path, window.location.origin);
   if (query) {
@@ -83,6 +84,7 @@ async function request<T = unknown>(
   const apiKey = getApiKey();
   if (token) headers.Authorization = `Bearer ${token}`;
   else if (apiKey) headers['X-API-Key'] = apiKey;
+  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (file && !(file instanceof FormData)) {
     headers['Content-Type'] = 'application/octet-stream';
@@ -130,8 +132,12 @@ async function request<T = unknown>(
 export const api = {
   get: <T = any>(path: string, query?: RequestOptions['query']) =>
     request<T>(path, { query }),
-  post: <T = any>(path: string, body?: unknown, query?: RequestOptions['query']) =>
-    request<T>(path, { method: 'POST', body, query }),
+  post: <T = any>(
+    path: string,
+    body?: unknown,
+    query?: RequestOptions['query'],
+    extra?: { idempotencyKey?: string },
+  ) => request<T>(path, { method: 'POST', body, query, idempotencyKey: extra?.idempotencyKey }),
   put: <T = any>(path: string, body?: unknown) =>
     request<T>(path, { method: 'PUT', body }),
   patch: <T = any>(path: string, body?: unknown) =>

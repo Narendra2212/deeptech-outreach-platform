@@ -38,7 +38,7 @@ def _imports_in(path: Path) -> set[str]:
 
 
 def test_platform_never_imports_agent_service():
-    for py_file in Path("src/platform").rglob("*.py"):
+    for py_file in Path("src").rglob("*.py"):
         imports = _imports_in(py_file)
         bad = [m for m in imports if m == "apps.agent_service" or m.startswith("apps.agent_service.")]
         assert not bad, f"{py_file} must not import apps.agent_service in production: {bad}"

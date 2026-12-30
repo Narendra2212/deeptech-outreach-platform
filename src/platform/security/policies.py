@@ -45,8 +45,8 @@ POLICY_PERMISSION_MAP: dict[tuple[Section, Action], tuple[str, ...]] = {
     (Section.CAMPAIGNS, Action.READ): ("sales.read", "fundraising.read"),
     (Section.CAMPAIGNS, Action.CREATE): ("sales.write", "fundraising.write"),
     (Section.CAMPAIGNS, Action.UPDATE): ("sales.write", "fundraising.write"),
-    (Section.CAMPAIGNS, Action.APPROVE): ("sales.write", "fundraising.write"),
-    (Section.CAMPAIGNS, Action.DISPATCH): ("sales.write", "fundraising.write"),
+    (Section.CAMPAIGNS, Action.APPROVE): ("sales.approve", "fundraising.approve"),
+    (Section.CAMPAIGNS, Action.DISPATCH): ("sales.approve", "fundraising.approve"),
     (Section.CAMPAIGNS, Action.AI_RUN): ("sales.write", "fundraising.write", "agents.run"),
     (Section.SUPPRESSIONS, Action.READ): ("sales.read", "fundraising.read"),
     (Section.SUPPRESSIONS, Action.CREATE): ("sales.write", "fundraising.write"),
@@ -70,7 +70,7 @@ def get_actor_context(caller: Caller, request: Request) -> ActorContext:
     if agent_id:
         expected_token = os.getenv("AGENT_SERVICE_TOKEN", "").strip()
         provided_token = (request.headers.get("X-Service-Token") or "").strip()
-        if expected_token and not hmac.compare_digest(provided_token, expected_token):
+        if not expected_token or not hmac.compare_digest(provided_token, expected_token):
             raise ForbiddenError(
                 "Unauthenticated agent identity header: valid X-Service-Token required."
             )

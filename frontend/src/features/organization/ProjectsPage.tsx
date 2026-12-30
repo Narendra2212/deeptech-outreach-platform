@@ -81,7 +81,14 @@ export function ProjectsPage() {
         submitLabel="Create project"
         fields={[
           { name: 'name', label: 'Project name', required: true },
-          { name: 'kind', label: 'Kind', type: 'select', defaultValue: 'product', options: ['product', 'grant', 'customer', 'internal'], span: 1 },
+          {
+            name: 'kind',
+            label: 'Kind',
+            type: 'select',
+            defaultValue: 'prototype',
+            options: ['prototype', 'grant', 'pilot', 'fundraising', 'sales', 'marketing', 'event', 'company', 'other'],
+            span: 1,
+          },
           { name: 'currency', label: 'Currency', defaultValue: 'INR', span: 1 },
           { name: 'starts_on', label: 'Starts on', type: 'date', span: 1 },
           { name: 'target_on', label: 'Target completion', type: 'date', span: 1 },

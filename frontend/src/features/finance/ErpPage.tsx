@@ -38,7 +38,7 @@ export function ErpPage() {
           <div className="flex items-center gap-3">
             <StatusBadge status={statusQ.isLoading ? 'checking' : 'disconnected'} tone="warn" />
             <span className="text-sm text-[var(--muted)]">
-              {statusQ.data?.message ?? 'ERPNext is not connected yet. Configure ERPNext credentials in Settings to sync orders and invoices.'}
+              {statusQ.data?.detail ?? statusQ.data?.message ?? 'ERPNext is not connected yet. Configure ERPNext credentials in Settings to sync orders and invoices.'}
             </span>
           </div>
         </Panel>

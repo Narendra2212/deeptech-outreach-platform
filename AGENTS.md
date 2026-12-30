@@ -3,12 +3,12 @@
 Read the active migration plan first:
 `docs_rs/11_SERVICE_ARCHITECTURE_MIGRATION_PLAN.md`.
 
-Architecture and system-design skills are installed under `.agents/skills/` (copied
-from the HIMS skill library, with provenance in `.agents/skills-lock.json`). Read the
-relevant skill before designing a backend slice:
+Architecture, system-design, and engineering workflow skills live under `.agents/skills/`
+(gitignored local skills including `obra/superpowers` methodology). Read the relevant
+skill before designing or implementing a backend slice:
 
+- Methodology / planning / TDD / verification: `.agents/skills/superpowers/` (`using-superpowers`, `brainstorming`, `writing-plans`, `test-driven-development`, `systematic-debugging`, `verification-before-completion`)
 - Boundaries / service split: `.agents/skills/service-decomposition/SKILL.md`
-- General backend rules: `.agents/skills/hims-backend-architecture/SKILL.md`
 - API contracts / idempotency: `.agents/skills/api-design/SKILL.md`
 - Transactions / outbox / consistency: `.agents/skills/consistency-coordination/SKILL.md`
 - Queues / delivery guarantees: `.agents/skills/messaging-streaming/SKILL.md`

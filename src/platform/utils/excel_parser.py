@@ -16,10 +16,15 @@ _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 _HEADER_ALIASES: dict[str, str] = {
     "email": "email",
+    "email id": "email",
+    "email_id": "email",
     "email address": "email",
     "e-mail": "email",
+    "e-mail address": "email",
     "work email": "email",
     "work_email": "email",
+    "contact email": "email",
+    "official email": "email",
     "mail": "email",
     "name": "full_name",
     "full name": "full_name",
@@ -27,19 +32,32 @@ _HEADER_ALIASES: dict[str, str] = {
     "contact": "full_name",
     "contact name": "full_name",
     "person": "full_name",
+    "partner": "full_name",
+    "partner name": "full_name",
+    "investor name": "full_name",
+    "founder": "full_name",
     "company": "organization",
+    "company name": "organization",
     "organization": "organization",
     "organisation": "organization",
     "firm": "organization",
+    "firm name": "organization",
+    "fund": "organization",
+    "fund name": "organization",
+    "vc": "organization",
+    "vc name": "organization",
+    "investor": "organization",
     "account": "organization",
     "title": "role",
     "role": "role",
     "job title": "role",
     "designation": "role",
+    "position": "role",
     "note": "note",
     "notes": "note",
     "personal note": "note",
     "custom_note": "note",
+    "remarks": "note",
     "subject": "subject",
     "body": "body",
     "message": "body",
@@ -74,7 +92,13 @@ def _normalize_header(raw: object) -> str:
 def _extract_raw_rows(filename: str, content: bytes) -> list[dict[str, str]]:
     lower = filename.lower()
     if lower.endswith(".xlsx") or lower.endswith(".xlsm"):
-        wb = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+        try:
+            wb = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+        except Exception as exc:  # noqa: BLE001
+            raise ValidationError(
+                f"Could not read Excel workbook ({type(exc).__name__}). "
+                "Make sure it is a valid, non-password-protected .xlsx file (or export as .csv)."
+            ) from exc
         try:
             ws = wb.active
             if ws is None:
@@ -155,18 +179,20 @@ def parse_recipient_sheet(filename: str, content: bytes, *, max_rows: int = 1000
         seen_emails.add(email)
 
         local_part, _, domain_part = email.partition("@")
-        full_name = mapped.get("full_name") or local_part.replace(".", " ").replace("_", " ").title()
-        org = mapped.get("organization") or domain_part.split(".")[0].title()
+        full_name = (mapped.get("full_name") or local_part.replace(".", " ").replace("_", " ").title())[:200]
+        org = (mapped.get("organization") or domain_part.split(".")[0].title())[:280]
+        role = (mapped.get("role") or "")[:200] or None
+        subject = (mapped.get("subject") or "")[:480] or None
 
         valid.append(
             ParsedRecipientRow(
                 row_number=idx,
-                email=email,
+                email=email[:300],
                 full_name=full_name,
                 organization=org,
-                role=mapped.get("role") or None,
+                role=role,
                 note=mapped.get("note") or None,
-                subject=mapped.get("subject") or None,
+                subject=subject,
                 body=mapped.get("body") or None,
                 extra=extra,
             )

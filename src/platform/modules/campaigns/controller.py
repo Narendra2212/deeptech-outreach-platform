@@ -41,8 +41,10 @@ from src.platform.modules.campaigns.schemas import (
     CampaignAnalyticsResponse,
     CampaignListResponse,
     CampaignResponse,
+    ClearUnsentRecipientsResponse,
     CreateCampaignRequest,
     CreateSuppressionRequest,
+    DeleteRecipientResponse,
     DispatchCampaignRequest,
     DispatchCampaignResponse,
     EmailTrackingRowDTO,
@@ -852,7 +854,7 @@ class CampaignController:
             actor=actor,
             policy=ActionPolicy(
                 action="campaigns.sync_replies",
-                required_permission=f"{campaign.area}.read",
+                required_permission=f"{campaign.area}.write",
                 allow_agent=True,
             ),
         )
@@ -1146,3 +1148,45 @@ class CampaignController:
             problem=None,
         )
         return {"campaign_id": campaign_id, "recipient_id": recipient_id, "updated": True}
+
+    async def delete_recipient(
+        self,
+        campaign_id: int,
+        recipient_id: int,
+        *,
+        actor: ActorContext,
+    ) -> DeleteRecipientResponse:
+        """HUMAN-ONLY destructive action: delete one unsent recipient row."""
+        campaign = await self._campaigns.get_campaign(campaign_id)
+        self._guards.check_pre(
+            actor=actor,
+            policy=ActionPolicy(
+                action="campaigns.delete_recipient",
+                required_permission=f"{campaign.area}.write",
+                allow_agent=False,
+            ),
+        )
+        res = await self._tracking.delete_recipient(
+            campaign_id=campaign_id,
+            recipient_id=recipient_id,
+        )
+        return DeleteRecipientResponse(**res)
+
+    async def clear_unsent_recipients(
+        self,
+        campaign_id: int,
+        *,
+        actor: ActorContext,
+    ) -> ClearUnsentRecipientsResponse:
+        """HUMAN-ONLY destructive action: remove all unsent recipients (keeps sent audit rows)."""
+        campaign = await self._campaigns.get_campaign(campaign_id)
+        self._guards.check_pre(
+            actor=actor,
+            policy=ActionPolicy(
+                action="campaigns.clear_unsent_recipients",
+                required_permission=f"{campaign.area}.write",
+                allow_agent=False,
+            ),
+        )
+        res = await self._tracking.clear_unsent_recipients(campaign_id=campaign_id)
+        return ClearUnsentRecipientsResponse(**res)

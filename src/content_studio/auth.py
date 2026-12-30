@@ -153,10 +153,12 @@ def _same_origin(request: Request) -> bool:
 
 
 def require_role(min_role: str):
+    from fastapi.concurrency import run_in_threadpool
+
     async def dep(
         request: Request,
     ):  # async so the user is visible to the page renderer (contextvar)
-        user = session_user(request)
+        user = await run_in_threadpool(session_user, request)
         if not user:
             if request.method == "GET":
                 nxt = quote(

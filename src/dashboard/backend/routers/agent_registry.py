@@ -59,9 +59,9 @@ def _fields(agent: Agent) -> list[dict[str, Any]]:
 @router.get("/registry")
 async def list_agents(caller: Caller):
     """Every agent, with its tools and limits, and whether the caller may run it."""
-    from apps.agent_service.providers.manager import LLMProviderManager
+    from packages.contracts.providers import describe_active_llm_from_env
 
-    llm_status = LLMProviderManager().describe_active()
+    llm_status = describe_active_llm_from_env()
     return {
         "model_ready": bool(llm_status["has_external_llm"] or get_settings().openai_api_key),
         "active_llm": llm_status,

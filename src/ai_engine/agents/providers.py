@@ -145,48 +145,57 @@ class OpenAIModel:
 
 
 class AgentServiceModel:
-    """Bridges legacy SkillAgent / src/agents callers onto the Postiz LLMProviderManager.
+    """Bridges legacy SkillAgent / src/agents callers onto the decoupled agent-service over HTTP.
 
-    Unlocks free-tier Gemini (`gemini-helium`) and any future registered provider
-    for CFOAgent, FundraisingAgent, InvestorRelationsAgent, and the 30 named agents.
+    Never imports ``apps.agent_service`` in production paths; talks strictly over
+    ``HttpAgentServiceClient`` using ``LLMCompleteRequest`` / ``LLMCompleteResponse``.
     """
 
     def __init__(self) -> None:
-        from apps.agent_service.providers.manager import LLMProviderManager
+        import os
 
-        self._manager = LLMProviderManager()
-        active = self._manager.resolve_active()
-        if not active.required_env_vars:
+        from packages.contracts.providers import describe_active_llm_from_env
+        from src.platform.clients.agent_client import HttpAgentServiceClient
+
+        active = describe_active_llm_from_env()
+        if not active["has_external_llm"]:
             raise ModelNotConfiguredError(
-                "No external LLM API key is configured. Set GEMINI_API_KEY (free tier) or OPENAI_API_KEY."
+                "No external LLM API key is configured. "
+                "Set GEMINI_API_KEY, GROQ_API_KEY, XAI_API_KEY, or OPENAI_API_KEY."
             )
-        self.model = active.model_name
-        self.provider = active.identifier
+        agent_url = os.getenv("AGENT_SERVICE_URL", "").strip() or "http://agent-service:8100"
+        self._client = HttpAgentServiceClient(
+            base_url=agent_url,
+            service_token=os.getenv("AGENT_SERVICE_TOKEN", ""),
+        )
+        self.model = str(active["model"])
+        self.provider = str(active["provider"])
         self.last_usage: dict[str, int] | None = None
 
     async def complete(self, prompt: str, *, system: str | None = None) -> str:
-        from apps.agent_service.providers.base import ProviderFailure
+        import uuid
 
-        active = self._manager.resolve_active()
-        if not active.required_env_vars:
-            raise ModelNotConfiguredError(
-                "No external LLM API key is configured. Set GEMINI_API_KEY (free tier) or OPENAI_API_KEY."
-            )
+        from packages.contracts.agents import LLMCompleteRequest
+        from src.platform.errors import ExternalServiceError
+
         try:
-            res = await active.complete(
-                system_prompt=system or "",
-                user_prompt=prompt,
-                max_tokens=2000,
-                temperature=0.0,
+            res = await self._client.complete_llm(
+                LLMCompleteRequest(
+                    trace_id=uuid.uuid4().hex,
+                    system_prompt=system or "",
+                    user_prompt=prompt,
+                    max_tokens=2000,
+                    temperature=0.0,
+                )
             )
-        except ProviderFailure as exc:
-            raise ModelCallError(f"{active.identifier} request failed: {exc}") from exc
+        except ExternalServiceError as exc:
+            raise ModelCallError(f"{self.provider} request via agent-service failed: {exc}") from exc
 
         self.model = res.model
-        self.provider = active.identifier
+        self.provider = res.provider
         self.last_usage = {"total": res.tokens_used}
         if not res.text.strip():
-            raise ModelCallError(f"{active.identifier} returned an empty completion")
+            raise ModelCallError(f"{res.provider} returned an empty completion")
         return res.text.strip()
 
 
@@ -295,12 +304,9 @@ def _in_words(provider: str, status: int | None) -> str:
 
 
 def studio_key() -> str:
-    """The xAI key entered in the content studio, so that one key serves both."""
+    """Return the configured xAI API key from Core env/secrets (never queries content_studio DB)."""
     import os
 
-    from src.content_studio import settings as studio
-
-    studio.refresh()
     return os.getenv("XAI_API_KEY", "").strip()
 
 

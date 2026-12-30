@@ -64,7 +64,14 @@ export function CompanyPage() {
         submitLabel="Save fact"
         fields={[
           { name: 'value', label: 'Value', required: true, defaultValue: typeof editing?.value === 'object' ? JSON.stringify(editing?.value) : String(editing?.value ?? '') },
-          { name: 'status', label: 'Status', type: 'select', defaultValue: editing?.status ?? 'claimed', options: ['claimed', 'verified'], span: 1 },
+          {
+            name: 'status',
+            label: 'Status',
+            type: 'select',
+            defaultValue: editing?.status ?? 'unverified',
+            options: ['unverified', 'verified', 'assumption', 'plan'],
+            span: 1,
+          },
           { name: 'as_of', label: 'As of date', type: 'date', defaultValue: editing?.as_of ?? '', span: 1 },
           { name: 'evidence', label: 'Evidence note', defaultValue: editing?.evidence ?? '' },
           { name: 'source_url', label: 'Source URL', defaultValue: editing?.source_url ?? '' },

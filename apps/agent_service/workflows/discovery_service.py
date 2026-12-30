@@ -9,15 +9,16 @@ Architecture rules:
 
 from __future__ import annotations
 
-import ipaddress
+import asyncio
 import os
 import re
-import socket
 from typing import Protocol
 from urllib.parse import parse_qs, quote_plus, unquote, urljoin, urlparse
 
 import httpx
 from bs4 import BeautifulSoup
+
+from packages.net.ssrf import is_safe_public_url
 
 from packages.contracts.outreach import (
     CompanyFactDTO,
@@ -53,35 +54,7 @@ class WebFetcherPort(Protocol):
         ...
 
 
-def is_safe_public_url(raw_url: str) -> bool:
-    """SSRF guardrail: only allow http/https URLs pointing to public, non-private hosts."""
-    try:
-        parsed = urlparse(raw_url)
-    except Exception:
-        return False
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        return False
-    host = parsed.hostname.lower().strip(".")
-    if host in {"localhost", "127.0.0.1", "0.0.0.0", "::1"} or host.endswith(".local") or host.endswith(".internal"):
-        return False
-    try:
-        ip = ipaddress.ip_address(host)
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
-            return False
-        return True
-    except ValueError:
-        pass
-    try:
-        infos = socket.getaddrinfo(host, None)
-        for info in infos:
-            addr = info[4][0]
-            ip = ipaddress.ip_address(addr)
-            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
-                return False
-    except OSError:
-        # Allow DNS failure to surface as fetch error rather than crashing validation
-        return True
-    return True
+# is_safe_public_url is imported from shared fail-closed packages/net/ssrf.py.
 
 
 def _host_of(url: str) -> str:
@@ -183,8 +156,13 @@ def _decode_ddg_href(href: str) -> str:
 class HttpxWebFetcher:
     """HTTP fetcher + web search adapter (Tavily -> SerpAPI -> DuckDuckGo fallback)."""
 
-    def __init__(self, timeout_s: float = 12.0) -> None:
+    def __init__(
+        self,
+        timeout_s: float = 12.0,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
         self._timeout = timeout_s
+        self._transport = transport
         self._headers = {
             "User-Agent": "Mozilla/5.0 (compatible; AeroraResearchBot/1.0; +https://aeroradynamics.com)"
         }
@@ -265,12 +243,27 @@ class HttpxWebFetcher:
             return []
 
     async def fetch_html(self, url: str) -> tuple[str, str]:
-        if not is_safe_public_url(url):
-            raise ValueError(f"Blocked unsafe/private URL: {url}")
-        async with httpx.AsyncClient(timeout=self._timeout, follow_redirects=True, headers=self._headers) as client:
-            resp = await client.get(url)
-            resp.raise_for_status()
-            return str(resp.url), resp.text[:300_000]
+        current = url
+        max_redirects = 5
+        client_kwargs: dict = {
+            "timeout": self._timeout,
+            "follow_redirects": False,
+            "headers": self._headers,
+        }
+        if self._transport is not None:
+            client_kwargs["transport"] = self._transport
+
+        async with httpx.AsyncClient(**client_kwargs) as client:
+            for _ in range(max_redirects + 1):
+                if not await asyncio.to_thread(is_safe_public_url, current):
+                    raise ValueError(f"Blocked unsafe/private URL: {current}")
+                resp = await client.get(current)
+                if resp.status_code in {301, 302, 303, 307, 308} and resp.headers.get("location"):
+                    current = urljoin(current, resp.headers["location"])
+                    continue
+                resp.raise_for_status()
+                return str(resp.url), resp.text[:300_000]
+        raise ValueError(f"Too many redirects fetching URL: {url}")
 
 
 class ProspectDiscoveryService:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import os
 
 from apps.agent_service.characters.registry import CharacterRegistry
 from apps.agent_service.guardrails.outreach_rules import OutreachOutputGuardrails
@@ -13,6 +14,7 @@ from apps.agent_service.providers.manager import LLMProviderManager
 from apps.agent_service.tools.base import PlatformBridgePort
 from apps.agent_service.tools.local_tools import CheckDraftGuardrailsTool, WebScrapeVCTool
 from apps.agent_service.tools.manager import ToolManager
+from apps.agent_service.tools.platform_tools import HttpPlatformBridge
 from apps.agent_service.workflows.discovery_service import ProspectDiscoveryService, WebFetcherPort
 from apps.agent_service.workflows.outreach_service import OutreachAgentService
 from packages.skills.loader import SkillManager, get_skill_manager
@@ -62,13 +64,22 @@ def build_agent_container(
         }
     )
 
+    resolved_bridge = platform_bridge
+    if resolved_bridge is None:
+        core_api_url = os.getenv("CORE_API_URL", "").strip()
+        if core_api_url:
+            resolved_bridge = HttpPlatformBridge(
+                base_url=core_api_url,
+                service_token=os.getenv("AGENT_SERVICE_TOKEN", ""),
+            )
+
     orchestrator = AgentOrchestrator(
         llm=resolved_llm,
         characters=resolved_characters,
         skills=resolved_skills,
         tools=resolved_tools,
         guardrails=resolved_guardrails,
-        platform_bridge=platform_bridge,
+        platform_bridge=resolved_bridge,
     )
 
     return AgentServiceContainer(

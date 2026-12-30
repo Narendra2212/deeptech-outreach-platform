@@ -9,7 +9,7 @@ import { FormDrawer, SlideOver } from '@/components/ui/SlideOver';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { api, formatDate, formatDateTime } from '@/lib/api';
 
-const BOARD_STATES = ['open', 'in_progress', 'blocked', 'review', 'completed'];
+const BOARD_STATES = ['backlog', 'ready', 'in_progress', 'blocked', 'review', 'completed'];
 
 export function TasksPage() {
   const qc = useQueryClient();
@@ -103,17 +103,17 @@ export function TasksPage() {
           columns={[
             { key: 'title', header: 'Task', sortable: true, render: (r) => <span className="font-medium">{r.title}</span> },
             { key: 'assignee_name', header: 'Assignee', render: (r) => r.assignee_name ?? r.assignee?.full_name ?? 'Unassigned' },
-            { key: 'priority', header: 'Priority', sortable: true, render: (r) => <StatusBadge status={r.priority ?? 'normal'} /> },
-            { key: 'state', header: 'State', sortable: true, render: (r) => <StatusBadge status={r.state ?? 'open'} /> },
+            { key: 'priority', header: 'Priority', sortable: true, render: (r) => <StatusBadge status={r.priority ?? 'medium'} /> },
+            { key: 'state', header: 'State', sortable: true, render: (r) => <StatusBadge status={r.state ?? 'ready'} /> },
             { key: 'due_at', header: 'Due', sortable: true, render: (r) => <span className="tabular-nums text-xs">{formatDate(r.due_at ?? r.due_on)}</span> },
           ]}
         />
       ) : null}
 
       {tab === 'board' ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3 xl:grid-cols-5">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3 xl:grid-cols-6">
           {BOARD_STATES.map((st) => {
-            const colTasks = tasks.filter((t: any) => (t.state ?? 'open') === st);
+            const colTasks = tasks.filter((t: any) => (t.state ?? 'ready') === st);
             return (
               <div key={st} className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)]/60 p-3">
                 <div className="mb-3 flex items-center justify-between">
@@ -179,7 +179,7 @@ export function TasksPage() {
         open={selectedId !== null}
         onClose={() => setSelectedId(null)}
         title={detailQ.data?.title ?? 'Task details'}
-        description={detailQ.data ? `State: ${detailQ.data.state ?? 'open'} · Priority: ${detailQ.data.priority ?? 'normal'}` : undefined}
+        description={detailQ.data ? `State: ${detailQ.data.state ?? 'ready'} · Priority: ${detailQ.data.priority ?? 'medium'}` : undefined}
       >
         {detailQ.data ? (
           <div className="space-y-5">
@@ -265,7 +265,7 @@ export function TasksPage() {
         fields={[
           { name: 'title', label: 'Title', required: true },
           { name: 'description', label: 'Description', type: 'textarea' },
-          { name: 'priority', label: 'Priority', type: 'select', defaultValue: 'normal', options: ['low', 'normal', 'high', 'urgent'], span: 1 },
+          { name: 'priority', label: 'Priority', type: 'select', defaultValue: 'medium', options: ['low', 'medium', 'high', 'critical'], span: 1 },
           { name: 'due_at', label: 'Due date', type: 'date', span: 1 },
           { name: 'assignee_id', label: 'Assignee', type: 'select', options: people.map((p: any) => ({ value: String(p.id), label: p.full_name ?? p.name })), span: 1 },
           { name: 'team_id', label: 'Team', type: 'select', options: teams.map((t: any) => ({ value: String(t.id), label: t.name })), span: 1 },
@@ -276,7 +276,7 @@ export function TasksPage() {
           await api.post('/api/tasks', {
             title: vals.title,
             description: vals.description || undefined,
-            priority: vals.priority || 'normal',
+            priority: vals.priority || 'medium',
             due_at: vals.due_at || undefined,
             assignee_id: vals.assignee_id ? Number(vals.assignee_id) : undefined,
             team_id: vals.team_id ? Number(vals.team_id) : undefined,

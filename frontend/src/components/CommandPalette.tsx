@@ -6,9 +6,11 @@ import { useAuth } from '@/lib/auth';
 import { ALL_JUMP_TARGETS, resolveBackendLink } from '@/lib/navigation';
 
 interface SearchResult {
-  kind: string;
-  id: string | number;
-  label: string;
+  type?: string;
+  kind?: string;
+  id?: string | number;
+  title?: string;
+  label?: string;
   subtitle?: string;
   route?: string;
   link?: string;
@@ -21,8 +23,10 @@ interface CommandPaletteProps {
 
 function resolveResultPath(item: SearchResult): string {
   if (item.route || item.link) return resolveBackendLink(item.route ?? item.link);
+  const kind = (item.type ?? item.kind ?? '').toLowerCase();
   const map: Record<string, string> = {
     account: '/growth/sales',
+    company: '/growth/sales',
     lead: '/growth/sales',
     deal: '/growth/sales',
     investor: '/capital/fundraising',
@@ -33,7 +37,7 @@ function resolveResultPath(item: SearchResult): string {
     document: '/system/documents',
     meeting: '/work/meetings',
   };
-  return map[item.kind] ?? '/overview';
+  return map[kind] ?? '/overview';
 }
 
 export function CommandPalette({ open, onClose }: CommandPaletteProps) {
@@ -63,8 +67,11 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     const timer = setTimeout(async () => {
       setSearching(true);
       try {
-        const res = await api.get<{ results?: SearchResult[] } | SearchResult[]>('/api/search', { q });
-        const list = Array.isArray(res) ? res : (res?.results ?? []);
+        const res = await api.get<{ items?: SearchResult[]; results?: SearchResult[] } | SearchResult[]>(
+          '/api/search',
+          { q },
+        );
+        const list = Array.isArray(res) ? res : (res?.items ?? res?.results ?? []);
         setRemote(list.slice(0, 8));
       } catch {
         setRemote([]);
@@ -93,11 +100,13 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     for (const item of navMatches) {
       items.push({ key: `nav-${item.id}`, label: item.label, meta: item.group, path: item.path });
     }
-    for (const r of remote) {
+    for (const [idx, r] of remote.entries()) {
+      const kind = r.type ?? r.kind ?? 'record';
+      const label = r.title ?? r.label ?? 'Untitled';
       items.push({
-        key: `res-${r.kind}-${r.id}`,
-        label: r.label,
-        meta: r.subtitle ? `${r.kind} · ${r.subtitle}` : r.kind,
+        key: `res-${kind}-${r.id ?? idx}`,
+        label,
+        meta: r.subtitle ? `${kind} · ${r.subtitle}` : kind,
         path: resolveResultPath(r),
       });
     }

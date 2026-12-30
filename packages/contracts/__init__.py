@@ -1,5 +1,14 @@
 """Shared typed contracts between core API and decoupled services."""
 
+from packages.contracts.agents import (
+    AgentRunRequest,
+    AgentRunResponse,
+    FinancialFactsDTO,
+    LLMCompleteRequest,
+    LLMCompleteResponse,
+    ProposedActionDTO,
+    ToolTraceDTO,
+)
 from packages.contracts.outreach import (
     CampaignBriefDTO,
     CharacterInfo,
@@ -18,16 +27,31 @@ from packages.contracts.outreach import (
     SuggestNoteRequest,
     SuggestNoteResponse,
 )
+from packages.contracts.providers import (
+    LLM_PROVIDER_SPECS,
+    LLMProviderSpec,
+    describe_active_llm_from_env,
+    list_llm_providers_from_env,
+    visible_llm_secret_groups,
+)
 
 __all__ = [
+    "AgentRunRequest",
+    "AgentRunResponse",
     "CampaignBriefDTO",
     "CharacterInfo",
     "CompanyFactDTO",
     "DraftedEmailDTO",
     "DraftSequenceRequest",
     "DraftSequenceResponse",
+    "FinancialFactsDTO",
     "GuardrailIssueDTO",
     "JellySignalDTO",
+    "LLMCompleteRequest",
+    "LLMCompleteResponse",
+    "LLMProviderSpec",
+    "LLM_PROVIDER_SPECS",
+    "ProposedActionDTO",
     "ProspectContextDTO",
     "RewriteEmailRequest",
     "RewriteEmailResponse",
@@ -36,4 +60,8 @@ __all__ = [
     "ScrapedProspectDTO",
     "SuggestNoteRequest",
     "SuggestNoteResponse",
+    "ToolTraceDTO",
+    "describe_active_llm_from_env",
+    "list_llm_providers_from_env",
+    "visible_llm_secret_groups",
 ]

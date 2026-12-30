@@ -90,7 +90,7 @@ jobs:
         run: |
           pip install --upgrade setuptools
           pip install pip-audit bandit
-          bandit -q -r src -lll
+          bandit -q -r src apps packages -lll
           # Pillow ImageMath crash, no fixed release yet. Nothing here uses ImageMath.
           pip-audit --skip-editable --ignore-vuln CVE-2026-137940
 
@@ -103,6 +103,11 @@ jobs:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/deeptech_outreach_test
           REDIS_URL: redis://localhost:6379/0
         run: pytest --cov=src --cov-report=xml
+
+      - name: Architecture boundary check
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/deeptech_outreach_test
+        run: DEBUG=false pytest tests/unit/test_architecture_boundaries.py -q --no-cov
 
       - name: Upload coverage
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1

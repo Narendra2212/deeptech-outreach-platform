@@ -166,6 +166,20 @@ class LLMProviderAbstract(ABC):
             "docs_url": cls.docs_url,
         }
 
+    @staticmethod
+    def _retry_delay(attempt: int, retry_after_header: str | None = None) -> float:
+        import random
+
+        if retry_after_header:
+            try:
+                parsed = float(retry_after_header.strip())
+                if parsed > 0:
+                    return min(parsed, 5.0)
+            except ValueError:
+                pass
+        base = 0.25 * (2**attempt)
+        return random.uniform(base * 0.5, base * 1.5)
+
     async def _post_json_with_retry(
         self,
         url: str,
@@ -173,7 +187,7 @@ class LLMProviderAbstract(ABC):
         headers: dict[str, str],
         payload: dict[str, Any],
     ) -> dict[str, Any]:
-        """Shared resilient HTTP POST (mirroring Postiz SocialAbstract.fetch)."""
+        """Shared resilient HTTP POST with jittered backoff & Retry-After support."""
         last_exc: Exception | None = None
         for attempt in range(self._max_retries + 1):
             try:
@@ -197,7 +211,7 @@ class LLMProviderAbstract(ABC):
                         body=resp.text,
                     )
                     if attempt < self._max_retries:
-                        await asyncio.sleep(0.25 * (2**attempt))
+                        await asyncio.sleep(self._retry_delay(attempt, resp.headers.get("Retry-After")))
                         last_exc = err
                         continue
                     raise err
@@ -210,7 +224,7 @@ class LLMProviderAbstract(ABC):
                         body=resp.text,
                     )
                     if attempt < self._max_retries:
-                        await asyncio.sleep(0.25 * (2**attempt))
+                        await asyncio.sleep(self._retry_delay(attempt))
                         last_exc = err
                         continue
                     raise err
@@ -230,7 +244,7 @@ class LLMProviderAbstract(ABC):
                     retryable=True,
                 )
                 if attempt < self._max_retries:
-                    await asyncio.sleep(0.25 * (2**attempt))
+                    await asyncio.sleep(self._retry_delay(attempt))
                     continue
                 raise last_exc from exc
 

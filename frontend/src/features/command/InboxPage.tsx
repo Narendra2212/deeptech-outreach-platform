@@ -159,8 +159,8 @@ export function InboxPage() {
           emptyDescription="Create a task or check the full Task planner."
           columns={[
             { key: 'title', header: 'Task', sortable: true, render: (r) => <span className="font-medium">{r.title}</span> },
-            { key: 'priority', header: 'Priority', render: (r) => <StatusBadge status={r.priority ?? 'normal'} /> },
-            { key: 'state', header: 'State', render: (r) => <StatusBadge status={r.state ?? r.status ?? 'open'} /> },
+            { key: 'priority', header: 'Priority', render: (r) => <StatusBadge status={r.priority ?? 'medium'} /> },
+            { key: 'state', header: 'State', render: (r) => <StatusBadge status={r.state ?? r.status ?? 'ready'} /> },
             { key: 'due_at', header: 'Due', render: (r) => <span className="tabular-nums text-xs">{formatDate(r.due_at ?? r.due_on)}</span> },
             {
               key: 'done',
@@ -219,8 +219,8 @@ export function InboxPage() {
             name: 'priority',
             label: 'Priority',
             type: 'select',
-            defaultValue: 'normal',
-            options: ['low', 'normal', 'high', 'urgent'],
+            defaultValue: 'medium',
+            options: ['low', 'medium', 'high', 'critical'],
             span: 1,
           },
           { name: 'due_at', label: 'Due date', type: 'date', span: 1 },
@@ -235,7 +235,7 @@ export function InboxPage() {
           await api.post('/api/tasks', {
             title: vals.title,
             description: vals.description || undefined,
-            priority: vals.priority || 'normal',
+            priority: vals.priority || 'medium',
             due_at: vals.due_at || undefined,
             assignee_id: vals.assignee_id ? Number(vals.assignee_id) : undefined,
             labels: [],

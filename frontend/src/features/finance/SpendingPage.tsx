@@ -77,8 +77,8 @@ export function SpendingPage() {
           columns={[
             { key: 'name', header: 'Budget', sortable: true, render: (r) => <span className="font-medium">{r.name}</span> },
             { key: 'period', header: 'Window', render: (r) => `${formatDate(r.starts_on)} → ${formatDate(r.ends_on)}` },
-            { key: 'total', header: 'Allocated', align: 'right', render: (r) => formatMoney(r.total_allocated ?? r.total) },
-            { key: 'spent', header: 'Spent', align: 'right', render: (r) => formatMoney(r.total_spent ?? r.spent) },
+            { key: 'total', header: 'Allocated', align: 'right', render: (r) => formatMoney(r.totals?.agreed ?? r.total_allocated ?? r.total, r.currency ?? '') },
+            { key: 'spent', header: 'Spent', align: 'right', render: (r) => formatMoney(r.totals?.paid ?? r.totals?.billed ?? r.total_spent ?? r.spent, r.currency ?? '') },
             { key: 'state', header: 'State', render: (r) => <StatusBadge status={r.state ?? 'active'} /> },
           ]}
         />
@@ -118,14 +118,24 @@ export function SpendingPage() {
 
       {tab === 'cash' ? (
         <div className="space-y-4">
-          <StatStrip
-            items={[
-              { label: 'Current balance', value: formatMoney(outlookQ.data?.balance ?? outlookQ.data?.cash) },
-              { label: 'Monthly fixed', value: formatMoney(outlookQ.data?.monthly_fixed) },
-              { label: 'Unpaid bills', value: formatMoney(outlookQ.data?.unpaid_bills) },
-              { label: 'Runway (months)', value: outlookQ.data?.runway_months ?? '—' },
-            ]}
-          />
+          {(() => {
+            const firstCur = Array.isArray(outlookQ.data?.currencies) ? outlookQ.data.currencies[0] : null;
+            const curCode = firstCur?.currency ?? '';
+            const bal = firstCur?.balance?.amount ?? outlookQ.data?.balance ?? outlookQ.data?.cash;
+            const fixed = firstCur?.monthly_fixed ?? firstCur?.fixed_monthly ?? outlookQ.data?.monthly_fixed;
+            const unpaid = firstCur?.unpaid_bills ?? firstCur?.bills_due ?? outlookQ.data?.unpaid_bills;
+            const runway = firstCur?.runway_months ?? outlookQ.data?.runway_months ?? '—';
+            return (
+              <StatStrip
+                items={[
+                  { label: 'Current balance', value: formatMoney(bal, curCode) },
+                  { label: 'Monthly fixed', value: formatMoney(fixed, curCode) },
+                  { label: 'Unpaid bills', value: formatMoney(unpaid, curCode) },
+                  { label: 'Runway (months)', value: runway },
+                ]}
+              />
+            );
+          })()}
           <DataTable
             rows={unwrap(costsQ.data, 'costs')}
             loading={costsQ.isLoading}

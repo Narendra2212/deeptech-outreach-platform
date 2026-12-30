@@ -93,7 +93,10 @@ class Limits:
         request = Request(scope)
         path, now = scope["path"], time.monotonic()
         address = self._address(request)
-        if path in ("/health", "/ui") or path.startswith("/ui/"):
+        if (
+            path in ("/health", "/livez", "/readyz", "/ui", "/app")
+            or path.startswith(("/ui/", "/app/"))
+        ):
             address = None
         if address:
             counters = [self.all]

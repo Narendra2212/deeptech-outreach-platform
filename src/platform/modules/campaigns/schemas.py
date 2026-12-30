@@ -222,6 +222,18 @@ class EnrichDomainsResponse(BaseModel):
     skipped_sites: list[dict[str, str]] = Field(default_factory=list)
 
 
+class DeleteRecipientResponse(BaseModel):
+    campaign_id: int
+    recipient_id: int
+    deleted: bool
+
+
+class ClearUnsentRecipientsResponse(BaseModel):
+    campaign_id: int
+    deleted: int
+    kept_sent: int
+
+
 class RecordRevertRequest(StrictDTO):
     recipient_id: int
     reply_text: str = Field(min_length=1, max_length=10_000)

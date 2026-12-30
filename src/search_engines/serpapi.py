@@ -60,5 +60,6 @@ class SerpAPISearchEngine(BaseSearchEngine):
 
             except Exception as e:
                 logger.error("SerpAPI search error", query=query, error=str(e))
+                raise
 
         return results

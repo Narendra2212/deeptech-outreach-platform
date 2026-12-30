@@ -143,6 +143,19 @@ class CampaignTrackingRepositoryPort(Protocol):
         note_by: str,
     ) -> bool: ...
 
+    async def delete_recipient(
+        self,
+        *,
+        campaign_id: int,
+        recipient_id: int,
+    ) -> Literal["deleted", "not_found", "already_sent"]: ...
+
+    async def clear_unsent_recipients(
+        self,
+        *,
+        campaign_id: int,
+    ) -> dict[str, int]: ...
+
 
 class CampaignRepositoryPort(Protocol):
     async def list_campaigns(

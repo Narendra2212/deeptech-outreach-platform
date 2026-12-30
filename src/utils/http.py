@@ -1,11 +1,12 @@
 """Async HTTP client with rate limiting and retry logic."""
 
 import asyncio
+import time
 from typing import Any
 from urllib.parse import urljoin
 
 import aiohttp
-from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
+from tenacity import retry, retry_if_exception, stop_after_attempt, wait_random_exponential
 
 from src.config.settings import get_settings
 from src.utils.logging import get_logger
@@ -18,6 +19,15 @@ MAX_REDIRECTS = 5
 MAX_BYTES = 5_000_000
 
 
+def _is_retryable_http_error(exc: BaseException) -> bool:
+    """Retry only transient network/timeout/429/5xx errors; never retry 4xx client errors."""
+    if isinstance(exc, asyncio.TimeoutError):
+        return True
+    if isinstance(exc, aiohttp.ClientResponseError):
+        return exc.status == 429 or exc.status >= 500
+    return isinstance(exc, aiohttp.ClientError)
+
+
 class RateLimiter:
     """Token bucket rate limiter."""
 
@@ -25,13 +35,13 @@ class RateLimiter:
         self.rate = rate
         self.burst = burst
         self.tokens = burst
-        self.last_update = asyncio.get_event_loop().time()
+        self.last_update = time.monotonic()
         self._lock = asyncio.Lock()
 
     async def acquire(self) -> None:
         """Acquire a token, waiting if necessary."""
         async with self._lock:
-            now = asyncio.get_event_loop().time()
+            now = time.monotonic()
             elapsed = now - self.last_update
             self.tokens = min(self.burst, self.tokens + elapsed * self.rate)
             self.last_update = now
@@ -84,8 +94,8 @@ class AsyncHTTPClient:
 
     @retry(
         stop=stop_after_attempt(3),
-        wait=wait_exponential(multiplier=1, min=2, max=10),
-        retry=retry_if_exception_type((aiohttp.ClientError, asyncio.TimeoutError)),
+        wait=wait_random_exponential(multiplier=1, min=1, max=10),
+        retry=retry_if_exception(_is_retryable_http_error),
         reraise=True,
     )
     async def get(self, url: str, **kwargs) -> aiohttp.ClientResponse:
