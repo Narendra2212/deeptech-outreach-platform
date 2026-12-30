@@ -53,8 +53,29 @@ export function DocumentsPage() {
         submitLabel="Save document"
         fields={[
           { name: 'title', label: 'Document title', required: true },
-          { name: 'kind', label: 'Kind', type: 'select', defaultValue: 'contract', options: ['contract', 'policy', 'certificate', 'ip', 'board', 'other'], span: 1 },
-          { name: 'access', label: 'Access level', type: 'select', defaultValue: 'company', options: ['company', 'restricted', 'founders'], span: 1 },
+          {
+            name: 'kind',
+            label: 'Kind',
+            type: 'select',
+            defaultValue: 'contract',
+            options: [
+              'contract',
+              'policy',
+              'licence',
+              'intellectual_property',
+              'company_paper',
+              'other',
+            ],
+            span: 1,
+          },
+          {
+            name: 'access',
+            label: 'Access level',
+            type: 'select',
+            defaultValue: 'company',
+            options: ['company', 'confidential'],
+            span: 1,
+          },
           { name: 'party', label: 'Counterparty', span: 1 },
           { name: 'expires_on', label: 'Expiry date', type: 'date', span: 1 },
           { name: 'summary', label: 'Summary', type: 'textarea' },

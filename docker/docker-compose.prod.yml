@@ -108,6 +108,7 @@ services:
       start_period: 15s
       retries: 3
     environment:
+      - CORE_API_URL=${CORE_API_URL:-http://api:8000}
       - AGENT_SERVICE_TOKEN=${AGENT_SERVICE_TOKEN:-}
       - LLM_PROVIDER=${LLM_PROVIDER:-auto}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
@@ -173,7 +174,7 @@ services:
       timeout: 15s
       start_period: 45s
       retries: 3
-    command: celery -A src.scheduler.celery_app worker -l info -c 2
+    command: celery -A src.scheduler.celery_app worker -l info -c 2 -Q mail,celery,media
     environment:
       - APP_ENV=production
       - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
@@ -263,6 +264,12 @@ services:
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     image: postgres:15-alpine
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 15s
+      timeout: 5s
+      start_period: 15s
+      retries: 5
     environment:
       - POSTGRES_USER=${POSTGRES_USER}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
@@ -284,7 +291,14 @@ services:
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     image: redis:7-alpine
     restart: unless-stopped
-    command: redis-server --maxmemory 200mb --maxmemory-policy allkeys-lru
+    # Broker + guardrail locks MUST NOT evict queued tasks or active locks under pressure.
+    command: redis-server --maxmemory 200mb --maxmemory-policy noeviction
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 15s
+      timeout: 5s
+      start_period: 5s
+      retries: 5
     deploy:
       resources:
         limits:

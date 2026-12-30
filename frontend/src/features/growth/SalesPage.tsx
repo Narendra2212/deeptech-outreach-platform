@@ -438,7 +438,7 @@ export function SalesPage({ initialTab = 'leads' }: { initialTab?: SalesTab }) {
         fields={[
           { name: 'name', label: 'Company name', required: true },
           { name: 'domain', label: 'Website domain', placeholder: 'example.com', span: 1 },
-          { name: 'kind', label: 'Kind', type: 'select', defaultValue: 'prospect', options: ['prospect', 'customer', 'partner', 'government'], span: 1 },
+          { name: 'kind', label: 'Kind', type: 'select', defaultValue: 'prospect', options: ['prospect', 'customer', 'partner', 'public_buyer'], span: 1 },
           { name: 'industry', label: 'Industry', span: 1 },
           { name: 'country', label: 'Country', defaultValue: 'India', span: 1 },
           { name: 'city', label: 'City', span: 1 },

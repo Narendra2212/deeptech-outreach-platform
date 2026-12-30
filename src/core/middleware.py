@@ -19,7 +19,18 @@ PUBLIC_PAGES = (
 #: Reachable without signing in. The interface must load before anyone can sign
 #: in to it; it contains markup and code but no data.
 PUBLIC_PATHS = frozenset(
-    {"/health", "/", "/ui", "/ui/", "/app", "/app/", "/api/public/unsubscribe"}
+    {
+        "/health",
+        "/livez",
+        "/readyz",
+        "/metrics",
+        "/",
+        "/ui",
+        "/ui/",
+        "/app",
+        "/app/",
+        "/api/public/unsubscribe",
+    }
     | {f"/api/auth/{page}" for page in PUBLIC_PAGES}
 )
 
@@ -69,7 +80,19 @@ def install(app: FastAPI, settings: Settings, session_maker) -> None:
     @app.middleware("http")
     async def guard(request: Request, call_next):
         path = request.url.path
-        if not is_public(path) and request.method != "OPTIONS":
+        if path.startswith("/internal/v1/"):
+            # Internal service-to-service tool gateway enforces its own fail-closed
+            # X-Service-Token + forwarded caller permission checks in router dependencies.
+            import os
+
+            expected = os.getenv("AGENT_SERVICE_TOKEN", "").strip()
+            provided = (request.headers.get("X-Service-Token") or "").strip()
+            if not expected or not hmac.compare_digest(provided, expected):
+                return JSONResponse(
+                    status_code=401,
+                    content={"detail": "Valid X-Service-Token required"},
+                )
+        elif not is_public(path) and request.method != "OPTIONS":
             principal = await authenticate(request, settings)
             if principal is None:
                 return JSONResponse(status_code=401, content={"detail": "Not signed in"})

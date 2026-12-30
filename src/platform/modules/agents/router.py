@@ -90,10 +90,9 @@ async def list_providers(request: Request) -> dict[str, Any]:
 async def run_agent(
     dto: RunAgentDTO,
     request: Request,
-    session: Session,
     actor: CurrentActor,
 ) -> AgentRunResponse:
-    """Invoke the decoupled AgentOrchestrator with optional deterministic FinancialFacts."""
+    """Invoke the decoupled AgentOrchestrator without holding a DB transaction open during LLM calls."""
     facts_dto: FinancialFactsDTO | None = None
     if dto.opening_cash is not None:
         try:
@@ -104,12 +103,14 @@ async def run_agent(
         from src.ai_engine.skills.context import _facts_from_metrics
         from src.finance.service import FinancialService
 
-        fin_service = FinancialService(session)
-        metrics = await fin_service.latest_metrics(
-            opening_cash=opening_cash,
-            basis=dto.basis,
-            approved_only=dto.for_external_use,
-        )
+        # Short-lived read session: strictly closed BEFORE calling external agent-service HTTP.
+        async with request.app.state.session_maker() as session:
+            fin_service = FinancialService(session)
+            metrics = await fin_service.latest_metrics(
+                opening_cash=opening_cash,
+                basis=dto.basis,
+                approved_only=dto.for_external_use,
+            )
         if metrics is not None:
             facts = _facts_from_metrics(
                 metrics,
@@ -139,4 +140,22 @@ async def run_agent(
         for_external_use=dto.for_external_use,
         max_steps=dto.max_steps,
     )
-    return await _container(request).agent_client.run_agent(req)
+    container = _container(request)
+    from src.platform.guardrails.pipeline import ActionPolicy
+
+    perm = next(
+        (p for p in ("agents.run", "sales.write", "fundraising.write", "finance.read") if actor.can(p)),
+        "agents.run",
+    )
+    container.guardrails.check_pre(
+        actor=actor,
+        policy=ActionPolicy(
+            action="agents.run",
+            required_permission=perm,
+            allow_agent=True,
+        ),
+        estimated_tokens=max(800, dto.max_steps * 400),
+    )
+    resp = await container.agent_client.run_agent(req)
+    container.guardrails.record_tokens(resp.tokens_used)
+    return resp

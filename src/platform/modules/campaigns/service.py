@@ -529,7 +529,7 @@ class CampaignTrackingService:
                         "error": str(exc),
                     }
                 )
-            except (MailPreDispatchError, Exception) as exc:
+            except MailPreDispatchError as exc:
                 if use_reserve_ledger and ledger_id is not None:
                     await self._tracking.complete_dispatch(
                         ledger_id,
@@ -562,6 +562,48 @@ class CampaignTrackingService:
                         "error": str(exc),
                     }
                 )
+            except Exception as exc:  # noqa: BLE001 - unknown post-reserve error MUST be AMBIGUOUS
+                if use_reserve_ledger and ledger_id is not None:
+                    await self._tracking.complete_dispatch(
+                        ledger_id,
+                        status="ambiguous",
+                        error_code="unknown_post_reserve_error",
+                        error_detail=str(exc),
+                    )
+                    ambiguous += 1
+                    results.append(
+                        {
+                            "recipient_id": item["recipient_id"],
+                            "email": addr,
+                            "status": "ambiguous",
+                            "error": str(exc),
+                        }
+                    )
+                else:
+                    await self._tracking.record_dispatch_result(
+                        campaign_id=campaign_id,
+                        recipient_id=item["recipient_id"],
+                        message_id=item["message_id"],
+                        recipient_address=addr,
+                        step=item["step"],
+                        approver=actor,
+                        content_sha256=digest,
+                        provider=provider_id,
+                        provider_message_id=None,
+                        thread_id=None,
+                        rfc_message_id=None,
+                        success=False,
+                        error_detail=str(exc),
+                    )
+                    failed += 1
+                    results.append(
+                        {
+                            "recipient_id": item["recipient_id"],
+                            "email": addr,
+                            "status": "failed",
+                            "error": str(exc),
+                        }
+                    )
 
         return {
             "campaign_id": campaign_id,

@@ -120,17 +120,22 @@ def dispatch_campaign_job(job_id: int):
 
 @shared_task(ignore_result=True)
 def outbox_tick():
-    """Relay due outbox events and stage due follow-up campaign sequence steps."""
+    """Relay due outbox events, sweep stuck dispatch jobs, and stage due sequence steps."""
     from src.database.connection import AsyncSessionLocal
     from src.platform.modules.campaigns.jobs import (
         process_outbox_events,
         stage_and_dispatch_due_sequences,
+        sweep_stuck_dispatch_jobs,
     )
 
+    def _enqueue_dispatch(job_id: int, dedupe_key: str) -> None:
+        dispatch_campaign_job.apply_async((job_id,), task_id=dedupe_key, queue="mail", retry=False)
+
     async def work():
-        outbox = await process_outbox_events(AsyncSessionLocal)
+        swept = await sweep_stuck_dispatch_jobs(AsyncSessionLocal)
+        outbox = await process_outbox_events(AsyncSessionLocal, enqueue_fn=_enqueue_dispatch)
         seq = await stage_and_dispatch_due_sequences(AsyncSessionLocal)
-        return {"outbox": outbox, "sequences": seq}
+        return {"swept": swept, "outbox": outbox, "sequences": seq}
 
     return _alone(work)
 
@@ -155,7 +160,6 @@ celery_app.conf.beat_schedule = {
     "studio-media": {
         "task": "src.scheduler.tasks.studio_media",
         "schedule": timedelta(minutes=1),
-        "options": {"expires": 55},
+        "options": {"expires": 55, "queue": "media"},
     },
 }
-celery_app.conf.task_time_limit = 3900

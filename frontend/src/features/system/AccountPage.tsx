@@ -43,7 +43,10 @@ export function AccountPage() {
             <div className="flex justify-between">
               <dt className="text-[var(--muted)]">Two-step verification</dt>
               <dd>
-                <StatusBadge status={acc.two_factor_enabled ? 'enabled' : 'disabled'} tone={acc.two_factor_enabled ? 'ok' : 'warn'} />
+                <StatusBadge
+                  status={acc.second_step || acc.two_factor_enabled ? 'enabled' : 'disabled'}
+                  tone={acc.second_step || acc.two_factor_enabled ? 'ok' : 'warn'}
+                />
               </dd>
             </div>
           </dl>
@@ -95,9 +98,13 @@ export function AccountPage() {
               variant="secondary"
               icon={<LogOut className="h-3.5 w-3.5" />}
               onClick={async () => {
-                await api.del('/api/auth/sessions');
-                toast.success('Signed out other sessions');
-                void qc.invalidateQueries({ queryKey: ['my-account'] });
+                try {
+                  await api.del('/api/auth/sessions');
+                  toast.success('Signed out other sessions');
+                  void qc.invalidateQueries({ queryKey: ['my-account'] });
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : 'Failed to sign out other devices');
+                }
               }}
             >
               Sign out other devices
@@ -112,16 +119,20 @@ export function AccountPage() {
             {sessions.map((s: any) => (
               <li key={s.id} className="flex items-center justify-between py-2">
                 <div>
-                  <div className="font-medium">{s.user_agent ?? 'Browser session'}</div>
+                  <div className="font-medium">{s.device ?? s.user_agent ?? 'Browser session'}</div>
                   <div className="text-xs text-[var(--muted)]">{formatDateTime(s.created_at)}</div>
                 </div>
                 <Button
                   size="sm"
                   variant="ghost"
                   onClick={async () => {
-                    await api.del(`/api/auth/sessions/${s.id}`);
-                    toast.success('Session ended');
-                    void qc.invalidateQueries({ queryKey: ['my-account'] });
+                    try {
+                      await api.del(`/api/auth/sessions/${s.id}`);
+                      toast.success('Session ended');
+                      void qc.invalidateQueries({ queryKey: ['my-account'] });
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : 'Failed to revoke session');
+                    }
                   }}
                 >
                   Revoke

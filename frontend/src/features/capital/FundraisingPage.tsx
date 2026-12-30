@@ -278,7 +278,14 @@ export function FundraisingPage({ initialTab = 'rounds' }: { initialTab?: Tab })
           { name: 'name', label: 'Round name', required: true, placeholder: 'Seed Round 2026' },
           { name: 'stage', label: 'Stage', type: 'select', defaultValue: 'seed', options: ['pre_seed', 'seed', 'series_a', 'bridge'], span: 1 },
           { name: 'target_amount', label: 'Target amount', span: 1 },
-          { name: 'instrument', label: 'Instrument', defaultValue: 'SAFE', span: 1 },
+          {
+            name: 'instrument',
+            label: 'Instrument',
+            type: 'select',
+            defaultValue: 'safe',
+            options: ['safe', 'equity', 'ccps', 'ccd', 'convertible_note', 'debt', 'undecided'],
+            span: 1,
+          },
           { name: 'country', label: 'Country', defaultValue: 'India', span: 1 },
           { name: 'thesis', label: 'Investment thesis', type: 'textarea' },
         ]}

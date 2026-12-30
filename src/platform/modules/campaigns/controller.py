@@ -854,7 +854,7 @@ class CampaignController:
             actor=actor,
             policy=ActionPolicy(
                 action="campaigns.sync_replies",
-                required_permission=f"{campaign.area}.read",
+                required_permission=f"{campaign.area}.write",
                 allow_agent=True,
             ),
         )

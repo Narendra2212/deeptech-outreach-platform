@@ -437,8 +437,35 @@ async def export_data(
 
 @app.get("/health")
 async def health_check():
-    """Health check endpoint."""
+    """Backwards-compatible liveness endpoint."""
     return {"status": "healthy", "version": "1.0.0"}
+
+
+@app.get("/livez")
+async def liveness_probe():
+    """Dependency-free process liveness probe."""
+    return {"status": "alive", "version": "1.0.0"}
+
+
+@app.get("/readyz")
+async def readiness_probe():
+    """Readiness probe verifying PostgreSQL connectivity within a strict 2s budget."""
+    import asyncio
+
+    from fastapi.responses import JSONResponse
+    from sqlalchemy import text
+
+    try:
+        async with asyncio.timeout(2.0):
+            async with AsyncSessionLocal() as session:
+                await session.execute(text("SELECT 1"))
+        return {"status": "ready", "database": "ok", "version": "1.0.0"}
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Readiness check failed", error=str(exc))
+        return JSONResponse(
+            status_code=503,
+            content={"status": "not_ready", "database": "unavailable"},
+        )
 
 
 if __name__ == "__main__":

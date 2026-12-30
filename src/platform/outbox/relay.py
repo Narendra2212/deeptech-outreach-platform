@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
+import random
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.database.types import utcnow
@@ -45,9 +47,18 @@ class OutboxWriter:
             dedupe_key=dedupe_key,
             available_at=utcnow(),
         )
-        self._session.add(row)
-        await self._session.flush()
-        return row
+        try:
+            async with self._session.begin_nested():
+                self._session.add(row)
+                await self._session.flush()
+            return row
+        except IntegrityError:
+            raced = await self._session.scalar(
+                select(OutboxEvent).where(OutboxEvent.dedupe_key == dedupe_key)
+            )
+            if raced is not None:
+                return raced
+            raise
 
 
 class OutboxRelay:
@@ -90,7 +101,8 @@ class OutboxRelay:
                 row.last_error = None
                 processed += 1
             except Exception as exc:  # noqa: BLE001
-                backoff_secs = min(300, 10 * (2 ** min(row.attempts, 5)))
+                base_secs = min(300, 10 * (2 ** min(row.attempts, 5)))
+                backoff_secs = max(1.0, random.uniform(base_secs * 0.5, base_secs))
                 row.available_at = utcnow() + timedelta(seconds=backoff_secs)
                 row.last_error = str(exc)[:1000]
                 failed += 1

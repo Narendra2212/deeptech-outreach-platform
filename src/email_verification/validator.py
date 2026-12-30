@@ -167,14 +167,23 @@ class EmailValidator:
             return []
 
     async def _verify_smtp(self, email: str, mx_host: str) -> tuple[EmailStatus, str | None]:
-        """Verify email via SMTP."""
+        """Verify email via SMTP after confirming MX host resolves exclusively to public IPs."""
+        from packages.net.ssrf import is_safe_public_host
+
+        if not await asyncio.to_thread(is_safe_public_host, mx_host):
+            return EmailStatus.UNKNOWN, f"Blocked unsafe/private MX host: {mx_host}"
+
+        smtp: smtplib.SMTP | None = None
         try:
             smtp = smtplib.SMTP(timeout=self.timeout)
             await asyncio.to_thread(smtp.connect, mx_host, 25)
             await asyncio.to_thread(smtp.helo, "deeptech-outreach.com")
             await asyncio.to_thread(smtp.mail, "verify@deeptech-outreach.com")
             code, message = await asyncio.to_thread(smtp.rcpt, email)
-            await asyncio.to_thread(smtp.quit)
+            try:
+                await asyncio.to_thread(smtp.quit)
+            except Exception:
+                pass
 
             if code == 250:
                 return (
@@ -194,6 +203,12 @@ class EmailValidator:
         except Exception as e:
             logger.debug("SMTP verification failed", email=email, error=str(e))
             return EmailStatus.UNKNOWN, str(e)
+        finally:
+            if smtp is not None:
+                try:
+                    await asyncio.to_thread(smtp.close)
+                except Exception:
+                    pass
 
     async def batch_verify_async(self, emails: list, max_workers: int = 10) -> list:
         """Verify multiple emails concurrently.

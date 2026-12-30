@@ -111,12 +111,12 @@ export function MarketingPage() {
 
       {tab === 'results' ? (
         <DataTable
-          rows={unwrap(summaryQ.data, 'outputs')}
+          rows={unwrap(summaryQ.data, 'channels')}
           loading={summaryQ.isLoading}
-          rowKey={(r, i) => r.id ?? i}
+          rowKey={(r, i) => r.channel ?? r.id ?? i}
           emptyTitle="No published results recorded yet"
           columns={[
-            { key: 'title', header: 'Post', render: (r) => <span className="font-medium">{r.title ?? '—'}</span> },
+            { key: 'label', header: 'Channel', render: (r) => <span className="font-medium">{r.label ?? r.title ?? r.channel ?? '—'}</span> },
             { key: 'views', header: 'Views', align: 'right', render: (r) => r.views ?? 0 },
             { key: 'reactions', header: 'Reactions', align: 'right', render: (r) => r.reactions ?? 0 },
             { key: 'clicks', header: 'Clicks', align: 'right', render: (r) => r.clicks ?? 0 },
@@ -132,8 +132,22 @@ export function MarketingPage() {
         submitLabel="Create brief"
         fields={[
           { name: 'topic', label: 'Topic', required: true },
-          { name: 'angle', label: 'Angle', defaultValue: 'technical', span: 1 },
-          { name: 'theme', label: 'Theme', defaultValue: 'product', span: 1 },
+          {
+            name: 'angle',
+            label: 'Angle',
+            type: 'select',
+            defaultValue: 'educational',
+            options: ['educational', 'problem', 'how_it_works', 'comparison', 'myth', 'founder', 'product', 'news'],
+            span: 1,
+          },
+          {
+            name: 'theme',
+            label: 'Theme',
+            type: 'select',
+            defaultValue: 'signal',
+            options: ['signal', 'midnight', 'clean', 'sunset'],
+            span: 1,
+          },
           { name: 'audience', label: 'Audience' },
           { name: 'message', label: 'Core message', type: 'textarea' },
           { name: 'call_to_action', label: 'Call to action' },

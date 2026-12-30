@@ -32,6 +32,20 @@ def create_agent_app(
             "model": llm.model_name,
         }
 
+    @app.get("/livez")
+    async def livez() -> dict[str, str]:
+        return {"status": "alive", "service": "agent-service"}
+
+    @app.get("/readyz")
+    async def readyz() -> dict[str, str]:
+        llm = app.state.container.llm
+        return {
+            "status": "ready",
+            "service": "agent-service",
+            "provider": getattr(llm, "provider_name", "custom"),
+            "model": llm.model_name,
+        }
+
     return app
 
 

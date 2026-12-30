@@ -180,7 +180,7 @@ export function AgentsPage() {
       api.post('/api/agents/cfo/run', {
         request: cfoRequest.trim(),
         actor: getOperator(),
-        opening_cash: sessionStorage.getItem('aerora.openingCash') || null,
+        opening_cash: sessionStorage.getItem('aerora.openingCash') || '0',
         skill: null,
         for_external_use: false,
       }),

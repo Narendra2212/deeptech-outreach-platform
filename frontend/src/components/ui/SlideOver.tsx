@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { Button } from './Button';
 
@@ -106,23 +106,38 @@ export function FormDrawer({
   const [values, setValues] = useState<Record<string, any>>({});
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const formId = useId();
+  const fieldsRef = useRef(fields);
+  fieldsRef.current = fields;
 
+  // Initialize only when the drawer opens (or title changes), NOT on parent re-renders
+  // that pass a fresh inline `fields` array reference while the user is typing.
   useEffect(() => {
     if (!open) return;
     const init: Record<string, any> = {};
-    for (const f of fields) {
+    for (const f of fieldsRef.current) {
       init[f.name] = f.defaultValue ?? (f.type === 'checkbox' ? false : '');
     }
     setValues(init);
     setError(null);
-  }, [open, fields]);
+  }, [open, title]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
     setSubmitting(true);
     try {
-      await onSubmit(values);
+      // Omit blank optional strings so strict Pydantic v2 (extra="forbid") optional
+      // dates/decimals/URLs/enums receive undefined instead of "" (preventing 422s).
+      const cleaned: Record<string, any> = {};
+      for (const f of fieldsRef.current) {
+        const v = values[f.name];
+        if (!f.required && typeof v === 'string' && v.trim() === '') {
+          continue;
+        }
+        cleaned[f.name] = v;
+      }
+      await onSubmit(cleaned);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save changes');
@@ -139,16 +154,16 @@ export function FormDrawer({
       description={description}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} disabled={submitting}>
+          <Button variant="secondary" type="button" onClick={onClose} disabled={submitting}>
             Cancel
           </Button>
-          <Button variant="primary" loading={submitting} onClick={handleSubmit}>
+          <Button variant="primary" type="submit" form={formId} loading={submitting}>
             {submitLabel}
           </Button>
         </>
       }
     >
-      <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <form id={formId} onSubmit={handleSubmit} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {error ? (
           <div className="col-span-full rounded-md border border-[var(--bad-border)] bg-[var(--bad-bg)] px-3 py-2 text-xs text-[var(--bad-ink)]">
             {error}

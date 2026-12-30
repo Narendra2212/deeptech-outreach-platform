@@ -23,6 +23,11 @@ class NotFoundError(DomainError):
     error_code = "not_found"
 
 
+class UnauthorizedError(DomainError):
+    status_code = 401
+    error_code = "unauthorized"
+
+
 class ForbiddenError(DomainError):
     status_code = 403
     error_code = "forbidden"

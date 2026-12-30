@@ -66,14 +66,18 @@ export function AdminPage() {
 
       {tab === 'joining' ? (
         <DataTable
-          rows={unwrap(joiningQ.data, 'invitations')}
+          rows={[
+            ...unwrap(joiningQ.data, 'invitations').map((r: any) => ({ ...r, _kind: 'invitation' })),
+            ...unwrap(joiningQ.data, 'asking').map((r: any) => ({ ...r, _kind: 'sign-up request' })),
+          ]}
           loading={joiningQ.isLoading}
-          rowKey={(r, i) => r.id ?? i}
+          rowKey={(r, i) => `${r._kind}-${r.id ?? i}`}
           emptyTitle="No pending invitations or sign-ups"
           columns={[
             { key: 'full_name', header: 'Name', render: (r) => r.full_name ?? '—' },
             { key: 'email', header: 'Email', render: (r) => <span className="font-mono text-xs">{r.email}</span> },
-            { key: 'created_at', header: 'Sent', render: (r) => formatDateTime(r.created_at) },
+            { key: '_kind', header: 'Type', render: (r) => <StatusBadge status={r._kind} tone="neutral" /> },
+            { key: 'expires_at', header: 'Expires / Sent', render: (r) => formatDateTime(r.expires_at ?? r.created_at) },
           ]}
         />
       ) : null}
@@ -127,10 +131,18 @@ export function AdminPage() {
           rowKey={(r, i) => r.id ?? i}
           emptyTitle="No audit events yet"
           columns={[
-            { key: 'at', header: 'Time', render: (r) => <span className="text-xs tabular-nums">{formatDateTime(r.created_at ?? r.at)}</span> },
+            { key: 'at', header: 'Time', render: (r) => <span className="text-xs tabular-nums">{formatDateTime(r.occurred_at ?? r.created_at ?? r.at)}</span> },
             { key: 'actor', header: 'Actor', render: (r) => r.actor ?? r.user_name ?? '—' },
             { key: 'action', header: 'Action', render: (r) => <span className="font-mono text-xs">{r.action}</span> },
-            { key: 'summary', header: 'Details', render: (r) => <span className="text-xs text-[var(--muted)]">{r.summary ?? r.target ?? '—'}</span> },
+            {
+              key: 'summary',
+              header: 'Details',
+              render: (r) => (
+                <span className="text-xs text-[var(--muted)]">
+                  {r.reason ?? r.summary ?? (r.entity_type ? `${r.entity_type} #${r.entity_id ?? ''}`.trim() : r.target ?? '—')}
+                </span>
+              ),
+            },
           ]}
         />
       ) : null}

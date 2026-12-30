@@ -23,9 +23,22 @@ celery_app.conf.update(
     timezone="UTC",
     enable_utc=True,
     task_track_started=True,
-    task_time_limit=3600,
+    # At-least-once delivery: ack only after task finishes; re-queue if worker dies.
+    task_acks_late=True,
+    task_reject_on_worker_lost=True,
+    # Soft limit gives tasks room to clean up before hard kill; visibility_timeout
+    # MUST strictly exceed task_time_limit so Kombu never duplicates an active task.
+    task_soft_time_limit=1500,
+    task_time_limit=1800,
+    broker_transport_options={"visibility_timeout": 7200},
     worker_prefetch_multiplier=1,
     worker_concurrency=settings.celery_worker_concurrency,
+    # Isolate fast email/outbox dispatch from long-running video/media renders.
+    task_routes={
+        "src.scheduler.tasks.dispatch_campaign_job": {"queue": "mail"},
+        "src.scheduler.tasks.outbox_tick": {"queue": "mail"},
+        "src.scheduler.tasks.studio_media": {"queue": "media"},
+    },
 )
 
 

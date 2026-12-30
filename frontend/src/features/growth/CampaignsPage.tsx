@@ -1,19 +1,5 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import {
   CheckCircle2,
   FileSpreadsheet,
@@ -38,6 +24,9 @@ import { DataTable } from '@/components/ui/DataTable';
 import { PageHeader, Panel, StatStrip } from '@/components/ui/PagePrimitives';
 import { FormDrawer, SlideOver } from '@/components/ui/SlideOver';
 import { StatusBadge } from '@/components/ui/StatusBadge';
+import { CampaignAnalyticsCharts } from '@/features/growth/campaigns/CampaignAnalyticsCharts';
+import { SentHistoryTab } from '@/features/growth/campaigns/SentHistoryTab';
+import { UrlScraperTab } from '@/features/growth/campaigns/UrlScraperTab';
 import { api, formatDateTime } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { useJelly } from '@/lib/jelly';
@@ -102,8 +91,6 @@ interface AnalyticsPayload {
   emails: EmailRow[];
 }
 
-const PIE_COLORS = ['#6d4cd9', '#10b981', '#0ea5e9', '#f59e0b', '#f43f5e', '#8b5cf6'];
-
 export function CampaignsPage() {
   const qc = useQueryClient();
   const jelly = useJelly();
@@ -121,15 +108,7 @@ export function CampaignsPage() {
   const [editBody, setEditBody] = useState('');
   const [rewritePrompt, setRewritePrompt] = useState('');
   const [lastBanner, setLastBanner] = useState<string | null>(null);
-  const [directUrlsText, setDirectUrlsText] = useState('');
-  const [directAudience, setDirectAudience] = useState<'investors' | 'customers'>('investors');
-  const [directScrapeRes, setDirectScrapeRes] = useState<{
-    sites_scanned: number;
-    discovered: number;
-    prospects: any[];
-    skipped_sites: { url: string; reason: string }[];
-  } | null>(null);
-  const [sentSearch, setSentSearch] = useState('');
+  const [activeJob, setActiveJob] = useState<{ campaignId: number; jobId: number } | null>(null);
 
   const listQ = useQuery({
     queryKey: ['campaigns-v2'],
@@ -152,38 +131,45 @@ export function CampaignsPage() {
     enabled: tab === 'sending_mode',
   });
 
-  const sentHistoryQ = useQuery({
-    queryKey: ['sent-history-v2', sentSearch],
+  const dispatchJobQ = useQuery({
+    queryKey: ['campaign-v2-dispatch-job', activeJob?.campaignId, activeJob?.jobId],
     queryFn: () =>
-      api.get<{ cooldown_days: number; total: number; items: any[] }>(
-        `/api/v2/campaigns/sent-history?days=90&limit=200${sentSearch.trim() ? `&search=${encodeURIComponent(sentSearch.trim())}` : ''}`,
-      ),
-    enabled: tab === 'sent_history',
+      api.get<any>(`/api/v2/campaigns/${activeJob!.campaignId}/dispatches/${activeJob!.jobId}`),
+    enabled: activeJob !== null,
+    refetchInterval: (query) => {
+      const st = query.state.data?.status;
+      return !st || st === 'queued' || st === 'running' ? 1500 : false;
+    },
   });
 
-  const scrapeDirectUrls = useMutation({
-    mutationFn: async () => {
-      const urls = directUrlsText
-        .split(/[\n,]+/)
-        .map((u) => u.trim())
-        .filter(Boolean);
-      if (urls.length === 0) throw new Error('Paste at least one website URL');
-      jelly.setExpression('thinking', `Scraping ${urls.length} website(s) for VC details…`);
-      return api.post<any>('/api/v2/campaigns/scrape-urls', {
-        urls,
-        audience: directAudience,
-      });
-    },
-    onSuccess: (res) => {
-      setDirectScrapeRes(res);
-      jelly.setExpression('proud', `Found ${res.discovered} prospect(s) from ${res.sites_scanned} site(s).`);
-      toast.success(`Scraped ${res.sites_scanned} site(s) · found ${res.discovered} contact(s)`);
-    },
-    onError: (err: Error) => {
-      jelly.setExpression('alert', err.message);
-      toast.error(err.message);
-    },
-  });
+  useEffect(() => {
+    const res = dispatchJobQ.data;
+    if (!activeJob || !res) return;
+    if (res.status === 'queued' || res.status === 'running') return;
+    if (res.status === 'ambiguous' || (res.ambiguous ?? 0) > 0) {
+      jelly.setExpression(
+        'alert',
+        `${res.ambiguous} email(s) had an unclear send outcome — review before retrying.`,
+      );
+      toast.warning(
+        `Sent: ${res.sent}, Ambiguous (do not retry): ${res.ambiguous}, Failed: ${res.failed}`,
+      );
+    } else if (res.status === 'failed') {
+      jelly.setExpression('alert', res.error_detail ?? 'Dispatch job failed');
+      toast.error(res.error_detail ?? 'Dispatch job failed');
+    } else {
+      jelly.setExpression(
+        res.failed > 0 ? 'alert' : 'proud',
+        `${res.dry_run ? 'Simulated' : 'Sent'} ${res.sent} email(s)${res.failed ? `, ${res.failed} failed` : ''}.`,
+      );
+      toast.success(
+        `${res.dry_run ? 'Dry-run sent' : 'Emails sent'}: ${res.sent}, Failed: ${res.failed}`,
+      );
+    }
+    setActiveJob(null);
+    void qc.invalidateQueries({ queryKey: ['campaigns-v2'] });
+    void qc.invalidateQueries({ queryKey: ['campaign-v2-analytics', activeJob.campaignId] });
+  }, [dispatchJobQ.data, activeJob, jelly, qc]);
 
   const suppQ = useQuery({
     queryKey: ['suppressions-v2'],
@@ -293,31 +279,25 @@ export function CampaignsPage() {
     mutationFn: async ({ dryRun }: { dryRun: boolean }) => {
       if (!activeCampaignId) throw new Error('Select a campaign first');
       jelly.setExpression('working', dryRun ? 'Queueing dry-run dispatch…' : 'Queueing email dispatch…');
-      const initial = await api.post<any>(
+      const idempotencyKey =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `dispatch-${activeCampaignId}-${Date.now()}`;
+      return api.post<any>(
         `/api/v2/campaigns/${activeCampaignId}/dispatch`,
         {
           limit: activeCampaign?.daily_limit ?? 20,
           dry_run: dryRun,
         },
+        undefined,
+        { idempotencyKey },
       );
-      if (initial?.job_id && (initial.status === 'queued' || initial.status === 'running')) {
-        // Poll async 202 dispatch job briefly so the operator sees live completion.
-        for (let attempt = 0; attempt < 15; attempt++) {
-          await new Promise((resolve) => setTimeout(resolve, 1000));
-          const latest = await api.get<any>(
-            `/api/v2/campaigns/${activeCampaignId}/dispatches/${initial.job_id}`,
-          );
-          if (latest.status !== 'queued' && latest.status !== 'running') {
-            return latest;
-          }
-        }
-      }
-      return initial;
     },
     onSuccess: (res) => {
-      if (res.status === 'queued' || res.status === 'running') {
-        jelly.setExpression('working', `Dispatch job #${res.job_id} queued in worker.`);
-        toast.info(`Dispatch job #${res.job_id} queued — worker will send within the schedule window.`);
+      if (res?.job_id && (res.status === 'queued' || res.status === 'running') && activeCampaignId) {
+        setActiveJob({ campaignId: activeCampaignId, jobId: res.job_id });
+        jelly.setExpression('working', `Dispatch job #${res.job_id} queued in worker…`);
+        toast.info(`Dispatch job #${res.job_id} queued — tracking progress live.`);
         refreshAll();
         return;
       }
@@ -719,99 +699,11 @@ export function CampaignsPage() {
               />
 
               {/* Recharts Analytics Row */}
-              <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-                <Panel
-                  className="lg:col-span-2"
-                  title="Daily Sent vs. Reverts"
-                  description="Per-day email delivery volume and tracked replies"
-                >
-                  {(analytics?.daily_series ?? []).length === 0 ? (
-                    <div className="flex h-56 items-center justify-center text-xs text-[var(--muted)]">
-                      Upload an Excel sheet or scrape prospects, then send (or Dry-Run) to populate live graphs.
-                    </div>
-                  ) : (
-                    <div className="h-56 w-full">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <AreaChart data={analytics?.daily_series ?? []} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
-                          <defs>
-                            <linearGradient id="sentGrad" x1="0" y1="0" x2="0" y2="1">
-                              <stop offset="5%" stopColor="#6d4cd9" stopOpacity={0.35} />
-                              <stop offset="95%" stopColor="#6d4cd9" stopOpacity={0.02} />
-                            </linearGradient>
-                            <linearGradient id="revGrad" x1="0" y1="0" x2="0" y2="1">
-                              <stop offset="5%" stopColor="#10b981" stopOpacity={0.4} />
-                              <stop offset="95%" stopColor="#10b981" stopOpacity={0.02} />
-                            </linearGradient>
-                          </defs>
-                          <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                          <XAxis dataKey="date" tick={{ fontSize: 11, fill: 'var(--muted)' }} />
-                          <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: 'var(--muted)' }} />
-                          <Tooltip
-                            contentStyle={{
-                              background: 'var(--surface-solid, #fff)',
-                              borderColor: 'var(--border)',
-                              borderRadius: 12,
-                              fontSize: 12,
-                            }}
-                          />
-                          <Area type="monotone" dataKey="sent" name="Sent" stroke="#6d4cd9" strokeWidth={2} fill="url(#sentGrad)" />
-                          <Area type="monotone" dataKey="reverted" name="Reverts" stroke="#10b981" strokeWidth={2} fill="url(#revGrad)" />
-                        </AreaChart>
-                      </ResponsiveContainer>
-                    </div>
-                  )}
-                </Panel>
-
-                <Panel title="Funnel & Revert Breakdown" description="Imported → Sent → Reverted">
-                  <div className="h-56 w-full">
-                    {(analytics?.reply_breakdown ?? []).length > 0 ? (
-                      <ResponsiveContainer width="100%" height="100%">
-                        <PieChart>
-                          <Pie
-                            data={analytics?.reply_breakdown ?? []}
-                            dataKey="count"
-                            nameKey="name"
-                            cx="50%"
-                            cy="50%"
-                            innerRadius={48}
-                            outerRadius={76}
-                            paddingAngle={3}
-                          >
-                            {(analytics?.reply_breakdown ?? []).map((entry, idx) => (
-                              <Cell key={entry.name} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
-                            ))}
-                          </Pie>
-                          <Tooltip
-                            contentStyle={{
-                              background: 'var(--surface-solid, #fff)',
-                              borderColor: 'var(--border)',
-                              borderRadius: 12,
-                              fontSize: 12,
-                            }}
-                          />
-                        </PieChart>
-                      </ResponsiveContainer>
-                    ) : (
-                      <ResponsiveContainer width="100%" height="100%">
-                        <BarChart data={analytics?.funnel ?? []} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                          <XAxis dataKey="stage" tick={{ fontSize: 11, fill: 'var(--muted)' }} />
-                          <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: 'var(--muted)' }} />
-                          <Tooltip
-                            contentStyle={{
-                              background: 'var(--surface-solid, #fff)',
-                              borderColor: 'var(--border)',
-                              borderRadius: 12,
-                              fontSize: 12,
-                            }}
-                          />
-                          <Bar dataKey="count" name="Recipients" fill="#6d4cd9" radius={[8, 8, 0, 0]} />
-                        </BarChart>
-                      </ResponsiveContainer>
-                    )}
-                  </div>
-                </Panel>
-              </div>
+              <CampaignAnalyticsCharts
+                dailySeries={analytics?.daily_series ?? []}
+                funnel={analytics?.funnel ?? []}
+                replyBreakdown={analytics?.reply_breakdown ?? []}
+              />
 
               {/* Per-Email Delivery & Revert Ledger */}
               <Panel
@@ -951,143 +843,17 @@ export function CampaignsPage() {
       ) : null}
 
       {tab === 'url_scraper' ? (
-        <div className="space-y-4">
-          <Panel
-            title="Direct Website URL Scraper (VCs & Prospects)"
-            description="Paste any public VC fund or company URLs (one per line) to extract organization names, published emails, and thesis quotes directly — also callable via POST /api/v2/campaigns/scrape-urls."
-          >
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center gap-3">
-                <label className="text-xs font-medium text-[var(--muted)]">
-                  Audience:
-                  <select
-                    value={directAudience}
-                    onChange={(e) => setDirectAudience(e.target.value as 'investors' | 'customers')}
-                    className="ml-2 rounded-[8px] border border-[var(--line-color)] bg-[var(--surface-inner)] px-2.5 py-1 text-xs text-[var(--ink)]"
-                  >
-                    <option value="investors">Investors / VCs</option>
-                    <option value="customers">B2B Customers</option>
-                  </select>
-                </label>
-              </div>
-              <textarea
-                rows={5}
-                value={directUrlsText}
-                onChange={(e) => setDirectUrlsText(e.target.value)}
-                placeholder={'https://specialeinvest.com\nhttps://pi-ventures.in\nhttps://blume.vc'}
-                className="w-full rounded-[10px] border border-[var(--line-color)] bg-[var(--surface-inner)] p-3 font-mono text-xs text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
-              />
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  size="sm"
-                  variant="primary"
-                  loading={scrapeDirectUrls.isPending}
-                  icon={<Globe className="h-3.5 w-3.5" />}
-                  onClick={() => scrapeDirectUrls.mutate()}
-                >
-                  Scrape URLs
-                </Button>
-                {directScrapeRes && directScrapeRes.prospects.length > 0 && activeCampaignId ? (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={async () => {
-                      const urls = directUrlsText
-                        .split(/[\n,]+/)
-                        .map((u) => u.trim())
-                        .filter(Boolean);
-                      await api.post(`/api/v2/campaigns/${activeCampaignId}/ai-scrape`, {
-                        query: activeCampaign?.name ?? 'Direct URL scrape',
-                        geography: '',
-                        max_results: Math.min(25, Math.max(1, urls.length)),
-                        seed_urls: urls,
-                        character: directAudience === 'investors' ? 'atlas' : 'scout',
-                        auto_personalize: true,
-                      });
-                      toast.success(`Imported scraped contacts into "${activeCampaign?.name}"`);
-                      refreshAll();
-                      setTab('workspace');
-                    }}
-                  >
-                    Save into Active Campaign ({activeCampaign?.name})
-                  </Button>
-                ) : null}
-              </div>
-            </div>
-          </Panel>
-
-          {directScrapeRes ? (
-            <div className="space-y-4">
-              <DataTable
-                rows={directScrapeRes.prospects}
-                rowKey={(r, i) => r.email ?? r.website ?? i}
-                emptyTitle="No published contacts found on those URLs"
-                columns={[
-                  { key: 'organization', header: 'VC / Organization', render: (r) => <span className="font-semibold text-xs">{r.organization}</span> },
-                  { key: 'email', header: 'Published Email', render: (r) => <span className="font-mono text-xs">{r.email}</span> },
-                  { key: 'website', header: 'Website', render: (r) => <a href={r.website} target="_blank" rel="noreferrer" className="text-xs text-[var(--accent-ink)] underline">{r.website}</a> },
-                  {
-                    key: 'facts',
-                    header: 'Extracted Thesis / Facts',
-                    render: (r) => (
-                      <div className="max-w-md text-xs text-[var(--muted)] line-clamp-2">
-                        {(r.facts ?? []).map((f: any) => f.quote).join(' · ') || '—'}
-                      </div>
-                    ),
-                  },
-                ]}
-              />
-              {directScrapeRes.skipped_sites.length > 0 ? (
-                <Panel title="Skipped URLs">
-                  <ul className="space-y-1 text-xs text-[var(--muted)]">
-                    {directScrapeRes.skipped_sites.map((s, idx) => (
-                      <li key={idx}>
-                        <code className="font-mono">{s.url}</code> — {s.reason}
-                      </li>
-                    ))}
-                  </ul>
-                </Panel>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
+        <UrlScraperTab
+          activeCampaignId={activeCampaignId}
+          activeCampaignName={activeCampaign?.name}
+          onImported={() => {
+            refreshAll();
+            setTab('workspace');
+          }}
+        />
       ) : null}
 
-      {tab === 'sent_history' ? (
-        <div className="space-y-4">
-          <Panel
-            title="Duplicate-Send Cooldown & Sent Ledger"
-            description={`All emails recorded in send_ledger across campaigns. Guardrail active: the same email address will not be emailed again within ${sentHistoryQ.data?.cooldown_days ?? 7} days (configure via OUTREACH_COOLDOWN_DAYS).`}
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                type="text"
-                value={sentSearch}
-                onChange={(e) => setSentSearch(e.target.value)}
-                placeholder="Filter by recipient email…"
-                className="w-72 rounded-[8px] border border-[var(--line-color)] bg-[var(--surface-inner)] px-3 py-1.5 text-xs text-[var(--ink)]"
-              />
-              <Button size="sm" variant="secondary" onClick={() => void sentHistoryQ.refetch()}>
-                Refresh
-              </Button>
-            </div>
-          </Panel>
-          <DataTable
-            rows={sentHistoryQ.data?.items ?? []}
-            loading={sentHistoryQ.isLoading}
-            rowKey={(r, i) => r.ledger_id ?? i}
-            emptyTitle="No emails sent yet"
-            columns={[
-              { key: 'recipient_email', header: 'Recipient', render: (r) => <span className="font-mono text-xs">{r.recipient_email}</span> },
-              { key: 'campaign_name', header: 'Campaign', render: (r) => <span className="text-xs">{r.campaign_name ?? '—'}</span> },
-              { key: 'subject', header: 'Subject', render: (r) => <span className="text-xs text-[var(--muted)]">{r.subject ?? '—'}</span> },
-              { key: 'provider', header: 'Channel', render: (r) => <span className="font-mono text-xs">{r.provider}</span> },
-              { key: 'status', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
-              { key: 'sent_at', header: 'Sent / Reserved At', render: (r) => <span className="text-xs text-[var(--muted)]">{r.sent_at ?? r.reserved_at ?? '—'}</span> },
-            ]}
-          />
-        </div>
-      ) : null}
+      {tab === 'sent_history' ? <SentHistoryTab /> : null}
 
       {tab === 'sending_mode' ? (
         <DataTable

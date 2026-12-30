@@ -25,6 +25,7 @@ export interface ActiveLlmInfo {
   provider: string;
   model: string;
   free_tier_supported?: boolean;
+  has_external_llm?: boolean;
 }
 
 export interface ReadinessStatus {

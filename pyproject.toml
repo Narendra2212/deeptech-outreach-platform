@@ -163,7 +163,7 @@ deeptech = "src.cli.main:app"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["src*"]
+include = ["src*", "packages*", "apps*"]
 
 [tool.black]
 line-length = 100

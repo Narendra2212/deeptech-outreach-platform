@@ -37,6 +37,7 @@ from src.outreach.models import (
     SendingMode,
     SendingPolicy,
 )
+from src.platform.errors import ValidationError
 from src.platform.modules.campaigns.adapters import (
     SqlAlchemyCrmDirectoryAdapter,
     SqlAlchemyInvestorDirectoryAdapter,
@@ -1248,6 +1249,13 @@ class SqlAlchemyDispatchJobRepository:
         dry_run: bool,
         idempotency_key: str | None = None,
     ) -> tuple[DispatchJobEntity, str]:
+        def _assert_same_payload(existing_row: CampaignDispatchJob) -> None:
+            if existing_row.limit != limit or bool(existing_row.dry_run) != bool(dry_run):
+                raise ValidationError(
+                    "Idempotency-Key was already used with a different dispatch payload "
+                    f"(limit={existing_row.limit}, dry_run={bool(existing_row.dry_run)})."
+                )
+
         if idempotency_key:
             existing = await self._session.scalar(
                 select(CampaignDispatchJob).where(
@@ -1256,6 +1264,7 @@ class SqlAlchemyDispatchJobRepository:
                 )
             )
             if existing is not None:
+                _assert_same_payload(existing)
                 dedupe = f"campaign.dispatch:{campaign_id}:{existing.id}"
                 return self._to_entity(existing), dedupe
 
@@ -1269,9 +1278,25 @@ class SqlAlchemyDispatchJobRepository:
             results=[],
             created_at=utcnow(),
         )
-        self._session.add(row)
-        await self._session.flush()
-        dedupe = f"campaign.dispatch:{campaign_id}:{row.id}:{uuid.uuid4().hex[:8]}"
+        try:
+            async with self._session.begin_nested():
+                self._session.add(row)
+                await self._session.flush()
+        except IntegrityError:
+            if idempotency_key:
+                raced = await self._session.scalar(
+                    select(CampaignDispatchJob).where(
+                        CampaignDispatchJob.campaign_id == campaign_id,
+                        CampaignDispatchJob.idempotency_key == idempotency_key,
+                    )
+                )
+                if raced is not None:
+                    _assert_same_payload(raced)
+                    dedupe = f"campaign.dispatch:{campaign_id}:{raced.id}"
+                    return self._to_entity(raced), dedupe
+            raise
+
+        dedupe = f"campaign.dispatch:{campaign_id}:{row.id}"
         await self._outbox.publish(
             event_type="campaign.dispatch_requested",
             aggregate_type="campaign",

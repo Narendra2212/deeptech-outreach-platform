@@ -72,10 +72,10 @@ export function AutomationsPage() {
           rowKey={(r, i) => r.key ?? i}
           emptyTitle="No scheduled jobs"
           columns={[
-            { key: 'name', header: 'Job', sortable: true, render: (r) => <span className="font-medium">{r.name ?? r.key}</span> },
+            { key: 'name', header: 'Job', sortable: true, render: (r) => <span className="font-medium">{r.title ?? r.name ?? r.key}</span> },
             { key: 'schedule', header: 'Cron', render: (r) => <span className="font-mono text-xs text-[var(--muted)]">{r.schedule ?? 'manual'}</span> },
             { key: 'is_enabled', header: 'State', render: (r) => <StatusBadge status={r.is_enabled ? 'enabled' : 'paused'} /> },
-            { key: 'last_run_at', header: 'Last run', render: (r) => <span className="text-xs tabular-nums text-[var(--muted)]">{formatDateTime(r.last_run_at)}</span> },
+            { key: 'last_run_at', header: 'Last run', render: (r) => <span className="text-xs tabular-nums text-[var(--muted)]">{formatDateTime(r.last_run?.started_at ?? r.last_run_at)}</span> },
             {
               key: 'actions',
               header: '',

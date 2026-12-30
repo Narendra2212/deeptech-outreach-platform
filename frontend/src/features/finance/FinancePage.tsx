@@ -11,7 +11,7 @@ import { api, formatMoney, getOperator } from '@/lib/api';
 export function FinancePage() {
   const qc = useQueryClient();
   const [basis, setBasis] = useState(() => sessionStorage.getItem('aerora.basis') || 'actual');
-  const [openingCash, setOpeningCash] = useState(() => sessionStorage.getItem('aerora.openingCash') || '');
+  const [openingCash, setOpeningCash] = useState(() => sessionStorage.getItem('aerora.openingCash') || '0');
 
   const periodsQ = useQuery({
     queryKey: ['finance-periods', basis],
@@ -23,7 +23,7 @@ export function FinancePage() {
     queryFn: () =>
       api.get<any>('/api/finance/metrics', {
         basis,
-        ...(openingCash ? { opening_cash: openingCash } : {}),
+        opening_cash: openingCash.trim() || '0',
       }),
   });
 
@@ -75,10 +75,10 @@ export function FinancePage() {
 
       <StatStrip
         items={[
-          { label: 'Ending cash', value: formatMoney(m.ending_cash ?? m.cash_balance) },
-          { label: 'Monthly burn', value: formatMoney(m.monthly_burn ?? m.net_burn) },
+          { label: 'Ending cash', value: formatMoney(m.cash ?? m.ending_cash ?? m.cash_balance) },
+          { label: 'Monthly burn', value: formatMoney(m.net_burn ?? m.monthly_burn) },
           { label: 'Runway (months)', value: m.runway_months ?? '—' },
-          { label: 'Total revenue', value: formatMoney(m.total_revenue ?? m.revenue) },
+          { label: 'Total revenue', value: formatMoney(m.revenue ?? m.total_revenue) },
         ]}
       />
 
@@ -88,17 +88,70 @@ export function FinancePage() {
         rowKey={(r, i) => r.id ?? i}
         emptyTitle="No financial periods recorded"
         columns={[
-          { key: 'period', header: 'Period', sortable: true, render: (r) => <span className="font-mono text-xs font-medium">{r.period ?? r.month ?? r.id}</span> },
-          { key: 'revenue', header: 'Revenue', align: 'right', render: (r) => formatMoney(r.revenue) },
-          { key: 'expenses', header: 'Expenses', align: 'right', render: (r) => formatMoney(r.expenses ?? r.total_expenses) },
-          { key: 'net', header: 'Net', align: 'right', render: (r) => formatMoney(r.net_income ?? r.net) },
-          { key: 'status', header: 'Status', render: (r) => <StatusBadge status={r.status ?? r.review_status ?? 'draft'} /> },
+          { key: 'period', header: 'Period', sortable: true, render: (r) => <span className="font-mono text-xs font-medium">{r.month ?? r.period ?? r.id}</span> },
+          {
+            key: 'revenue',
+            header: 'Revenue',
+            align: 'right',
+            render: (r) => {
+              const rev =
+                r.revenue ??
+                (r.saas !== undefined
+                  ? String(
+                      Number(r.saas || 0) +
+                        Number(r.ads || 0) +
+                        Number(r.fde || 0) +
+                        Number(r.other_rev || 0),
+                    )
+                  : undefined);
+              return formatMoney(rev);
+            },
+          },
+          {
+            key: 'expenses',
+            header: 'Expenses',
+            align: 'right',
+            render: (r) => {
+              const exp =
+                r.expenses ??
+                r.total_expenses ??
+                (r.payroll !== undefined
+                  ? String(
+                      Number(r.payroll || 0) +
+                        Number(r.infra || 0) +
+                        Number(r.other || 0),
+                    )
+                  : undefined);
+              return formatMoney(exp);
+            },
+          },
+          {
+            key: 'net',
+            header: 'Net',
+            align: 'right',
+            render: (r) => {
+              if (r.net_income !== undefined || r.net !== undefined) {
+                return formatMoney(r.net_income ?? r.net);
+              }
+              if (r.saas !== undefined || r.payroll !== undefined) {
+                const rev =
+                  Number(r.saas || 0) +
+                  Number(r.ads || 0) +
+                  Number(r.fde || 0) +
+                  Number(r.other_rev || 0);
+                const exp = Number(r.payroll || 0) + Number(r.infra || 0) + Number(r.other || 0);
+                return formatMoney(String(rev - exp));
+              }
+              return '—';
+            },
+          },
+          { key: 'status', header: 'Status', render: (r) => <StatusBadge status={r.review_status ?? r.status ?? 'draft'} /> },
           {
             key: 'actions',
             header: '',
             align: 'right',
             render: (r) =>
-              r.status !== 'approved' ? (
+              (r.review_status ?? r.status) !== 'approved' && !r.is_approved ? (
                 <div className="inline-flex gap-1.5">
                   <Button
                     size="sm"

@@ -67,8 +67,12 @@ export function TaxPage() {
                   variant="ghost"
                   icon={<Download className="h-3.5 w-3.5" />}
                   onClick={async () => {
-                    const blob = await api.file(`/api/tax/papers/${r.id}/export`);
-                    downloadBlob(blob, `${r.kind}-${r.period}.zip`);
+                    try {
+                      const blob = await api.file(`/api/tax/papers/${r.id}/export`);
+                      downloadBlob(blob, `${r.kind}-${r.period}.csv`);
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : 'Export failed');
+                    }
                   }}
                 >
                   Export
