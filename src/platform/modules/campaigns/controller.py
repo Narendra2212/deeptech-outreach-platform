@@ -689,6 +689,157 @@ class CampaignController:
         )
         return await self._tracking.send_test_email(campaign_id, recipient_id=recipient_id)
 
+    async def list_sent_history(
+        self,
+        *,
+        actor: ActorContext,
+        search: str | None = None,
+        status: str | None = None,
+        days: int | None = None,
+        limit: int = 200,
+    ) -> dict:
+        if not (actor.can("sales.read") or actor.can("fundraising.read")):
+            raise ForbiddenError("Requires sales.read or fundraising.read.")
+        return await self._tracking.list_sent_history(
+            search=search, status=status, days=days, limit=limit
+        )
+
+    async def scrape_direct_urls(
+        self,
+        *,
+        urls: list[str],
+        audience: str,
+        actor: ActorContext,
+        trace_id: str | None = None,
+    ) -> dict:
+        area = "fundraising" if audience == "investors" else "sales"
+        self._guards.check_pre(
+            actor=actor,
+            policy=ActionPolicy(
+                action="campaigns.scrape_direct_urls",
+                required_permission=f"{area}.write",
+                allow_agent=True,
+                max_batch_size=25,
+            ),
+            batch_size=len(urls),
+        )
+        req = ScrapeDiscoverRequest(
+            trace_id=trace_id or uuid.uuid4().hex,
+            query="direct url scrape",
+            audience=audience,  # type: ignore[arg-type]
+            geography="",
+            max_results=len(urls),
+            seed_urls=urls,
+            character="atlas" if audience == "investors" else "scout",
+        )
+        res = await self._agent.discover_prospects(req)
+        return {
+            "sites_scanned": res.sites_scanned,
+            "discovered": len(res.prospects),
+            "prospects": [p.model_dump() for p in res.prospects],
+            "skipped_sites": res.skipped_sites,
+        }
+
+    async def enrich_recipient_domains(
+        self,
+        campaign_id: int,
+        *,
+        actor: ActorContext,
+        trace_id: str | None = None,
+    ) -> dict:
+        """Auto-enrich uploaded Excel/CSV recipients by scraping their email domain websites."""
+        from urllib.parse import urlparse
+
+        freemail = {
+            "gmail.com",
+            "googlemail.com",
+            "yahoo.com",
+            "yahoo.co.in",
+            "outlook.com",
+            "hotmail.com",
+            "live.com",
+            "icloud.com",
+            "proton.me",
+            "protonmail.com",
+            "rediffmail.com",
+        }
+        campaign = await self._campaigns.get_campaign(campaign_id)
+        self._guards.check_pre(
+            actor=actor,
+            policy=ActionPolicy(
+                action="campaigns.enrich_domains",
+                required_permission=f"{campaign.area}.write",
+                allow_agent=True,
+                max_batch_size=25,
+            ),
+        )
+        records = await self._tracking.list_tracking_records(campaign_id)
+        by_domain: dict[str, list] = {}
+        skipped_freemail = 0
+        for rec in records:
+            dom = rec.email.partition("@")[2].strip().lower()
+            if not dom or dom in freemail:
+                skipped_freemail += 1
+                continue
+            by_domain.setdefault(dom, []).append(rec)
+
+        target_domains = list(by_domain.keys())[:25]
+        if not target_domains:
+            return {
+                "campaign_id": campaign_id,
+                "domains_scanned": 0,
+                "recipients_enriched": 0,
+                "skipped_freemail": skipped_freemail,
+                "skipped_sites": [],
+            }
+
+        req = ScrapeDiscoverRequest(
+            trace_id=trace_id or uuid.uuid4().hex,
+            query="email domain enrichment",
+            audience=campaign.audience,
+            geography="",
+            max_results=len(target_domains),
+            seed_urls=[f"https://{d}" for d in target_domains],
+            character="atlas" if campaign.audience == "investors" else "scout",
+        )
+        res = await self._agent.discover_prospects(req)
+
+        facts_by_domain: dict[str, str] = {}
+        for prospect in res.prospects:
+            host = (urlparse(prospect.website or "").hostname or "").lower().removeprefix("www.")
+            if not host and "@" in (prospect.email or ""):
+                host = prospect.email.partition("@")[2].strip().lower()
+            quotes = [f.quote.strip() for f in (prospect.facts or []) if f.quote.strip()][:3]
+            if host and quotes:
+                facts_by_domain[host] = " | ".join(quotes)
+
+        enriched = 0
+        for dom, recs in by_domain.items():
+            summary = facts_by_domain.get(dom)
+            if not summary:
+                continue
+            for rec in recs:
+                existing_note = (rec.note or "").strip()
+                if summary in existing_note:
+                    continue
+                merged = f"{existing_note}\n\n[Website facts]: {summary}" if existing_note else f"[Website facts]: {summary}"
+                if hasattr(self._tracking, "update_recipient_note"):
+                    await self._tracking.update_recipient_note(
+                        campaign_id=campaign_id,
+                        recipient_id=rec.recipient_id,
+                        note=merged,
+                        note_by="domain_enrichment",
+                    )
+                    enriched += 1
+
+        return {
+            "campaign_id": campaign_id,
+            "domains_scanned": res.sites_scanned,
+            "recipients_enriched": enriched,
+            "skipped_freemail": skipped_freemail,
+            "skipped_sites": res.skipped_sites,
+        }
+
     async def sync_replies(
         self,
         campaign_id: int,

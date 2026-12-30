@@ -58,8 +58,12 @@ services:
       - FORWARDED_ALLOW_IPS=${FORWARDED_ALLOW_IPS:-127.0.0.1}
       # Where recipients can reach this server, for unsubscribe links.
       - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-}
+      - AGENT_SERVICE_URL=${AGENT_SERVICE_URL:-http://agent-service:8100}
+      - AGENT_SERVICE_TOKEN=${AGENT_SERVICE_TOKEN:-}
       - LLM_PROVIDER=${LLM_PROVIDER:-}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - XAI_API_KEY=${XAI_API_KEY:-}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - GMAIL_CLIENT_ID=${GMAIL_CLIENT_ID:-}
       - GMAIL_CLIENT_SECRET=${GMAIL_CLIENT_SECRET:-}
@@ -70,15 +74,17 @@ services:
       - SMTP_USER=${SMTP_USER:-}
       - SMTP_PASSWORD=${SMTP_PASSWORD:-}
       - SMTP_FROM=${SMTP_FROM:-}
+      - IMAP_HOST=${IMAP_HOST:-}
+      - IMAP_PORT=${IMAP_PORT:-993}
       - DEFAULT_MAIL_CHANNEL=${DEFAULT_MAIL_CHANNEL:-}
       - CAMPAIGNS_V2_DISPATCH_ENABLED=${CAMPAIGNS_V2_DISPATCH_ENABLED:-true}
-      - GOOGLE_API_KEY=${GOOGLE_API_KEY:-}
-      - GOOGLE_CSE_ID=${GOOGLE_CSE_ID:-}
-      - BING_API_KEY=${BING_API_KEY:-}
+      - OUTREACH_COOLDOWN_DAYS=${OUTREACH_COOLDOWN_DAYS:-7}
+      - TAVILY_API_KEY=${TAVILY_API_KEY:-}
       - SERPAPI_KEY=${SERPAPI_KEY:-}
     depends_on:
       - db
       - redis
+      - agent-service
     volumes:
       - app_data:/app/data
     deploy:
@@ -86,6 +92,39 @@ services:
         limits:
           memory: 768M
           pids: 512
+
+  agent-service:
+    <<: *ours
+    # Reuses the SHA-tagged ECR image built by CI (which already packages
+    # apps/agent_service and packages/) while running as an isolated container
+    # with zero DB access. Override AGENT_ECR_IMAGE when a dedicated ECR repo is added.
+    image: ${AGENT_ECR_IMAGE:-${ECR_IMAGE:-deeptech-outreach:latest}}
+    command: ["uvicorn", "apps.agent_service.main:app", "--host", "0.0.0.0", "--port", "8100", "--no-server-header"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=3)\""]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    environment:
+      - AGENT_SERVICE_TOKEN=${AGENT_SERVICE_TOKEN:-}
+      - LLM_PROVIDER=${LLM_PROVIDER:-auto}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-helium}
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - GROQ_MODEL=${GROQ_MODEL:-llama-3.3-70b-versatile}
+      - XAI_API_KEY=${XAI_API_KEY:-}
+      - XAI_MODEL=${XAI_MODEL:-grok-3-mini}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - OPENAI_MODEL=${OPENAI_MODEL:-gpt-4o-mini}
+      - TAVILY_API_KEY=${TAVILY_API_KEY:-}
+      - SERPAPI_KEY=${SERPAPI_KEY:-}
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+          pids: 256
 
   # HTTPS. Runs only when site.conf on the server names a domain.
   caddy:
@@ -152,8 +191,12 @@ services:
       - ALLOW_SHARED_API_KEY=${ALLOW_SHARED_API_KEY:-true}
       # Where recipients can reach this server, for unsubscribe links.
       - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-}
+      - AGENT_SERVICE_URL=${AGENT_SERVICE_URL:-http://agent-service:8100}
+      - AGENT_SERVICE_TOKEN=${AGENT_SERVICE_TOKEN:-}
       - LLM_PROVIDER=${LLM_PROVIDER:-}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - XAI_API_KEY=${XAI_API_KEY:-}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - GMAIL_CLIENT_ID=${GMAIL_CLIENT_ID:-}
       - GMAIL_CLIENT_SECRET=${GMAIL_CLIENT_SECRET:-}
@@ -164,11 +207,12 @@ services:
       - SMTP_USER=${SMTP_USER:-}
       - SMTP_PASSWORD=${SMTP_PASSWORD:-}
       - SMTP_FROM=${SMTP_FROM:-}
+      - IMAP_HOST=${IMAP_HOST:-}
+      - IMAP_PORT=${IMAP_PORT:-993}
       - DEFAULT_MAIL_CHANNEL=${DEFAULT_MAIL_CHANNEL:-}
       - CAMPAIGNS_V2_DISPATCH_ENABLED=${CAMPAIGNS_V2_DISPATCH_ENABLED:-true}
-      - GOOGLE_API_KEY=${GOOGLE_API_KEY:-}
-      - GOOGLE_CSE_ID=${GOOGLE_CSE_ID:-}
-      - BING_API_KEY=${BING_API_KEY:-}
+      - OUTREACH_COOLDOWN_DAYS=${OUTREACH_COOLDOWN_DAYS:-7}
+      - TAVILY_API_KEY=${TAVILY_API_KEY:-}
       - SERPAPI_KEY=${SERPAPI_KEY:-}
     depends_on:
       - db

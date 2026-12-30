@@ -10,12 +10,12 @@ Implements microservices-patterns:
 from __future__ import annotations
 
 import asyncio
+import random
 import time
 from typing import Any, Protocol
 
 import httpx
 
-from apps.agent_service.fx.container import AgentServiceContainer, build_agent_container
 from packages.contracts.agents import AgentRunRequest, AgentRunResponse
 from packages.contracts.outreach import (
     CharacterInfo,
@@ -120,7 +120,8 @@ class HttpAgentServiceClient:
                 last_err = exc
                 self._breaker.record_failure()
                 if attempt < self._max_retries:
-                    await asyncio.sleep(0.15 * (2**attempt))
+                    jitter = random.uniform(0.0, 0.15)
+                    await asyncio.sleep(0.15 * (2**attempt) + jitter)
 
         raise ExternalServiceError(f"Agent service unavailable after retries: {last_err}")
 
@@ -162,43 +163,43 @@ class HttpAgentServiceClient:
         return dict(raw) if isinstance(raw, dict) else {"providers": raw}
 
 
-class InProcessAgentAdapter:
-    """Dev/single-container adapter calling the decoupled agent-service strictly via contracts.
+class UnavailableAgentClient:
+    """Fail-closed production placeholder when AGENT_SERVICE_URL is not configured.
 
-    Still enforces 100% contract isolation (no shared DB session or ORM objects).
+    Core services never import apps.agent_service in production paths. When
+    AGENT_SERVICE_URL is unset, AI routes return a clean 503 ExternalServiceError
+    while non-AI email campaign workflows continue operating normally.
     """
 
-    def __init__(self, container: AgentServiceContainer | None = None) -> None:
-        self._container = container or build_agent_container()
+    def _fail(self) -> Any:
+        raise ExternalServiceError(
+            "Agent service is not configured. Set AGENT_SERVICE_URL "
+            "(e.g. http://agent-service:8100) and AGENT_SERVICE_TOKEN."
+        )
 
     async def list_characters(self) -> list[CharacterInfo]:
-        return self._container.characters.list_all()
+        return self._fail()
 
     async def draft_sequence(self, req: DraftSequenceRequest) -> DraftSequenceResponse:
-        return await self._container.outreach_service.draft_sequence(req)
+        return self._fail()
 
     async def rewrite_email(self, req: RewriteEmailRequest) -> RewriteEmailResponse:
-        return await self._container.outreach_service.rewrite_email(req)
+        return self._fail()
 
     async def suggest_note(self, req: SuggestNoteRequest) -> SuggestNoteResponse:
-        return await self._container.outreach_service.suggest_note(req)
+        return self._fail()
 
     async def discover_prospects(self, req: ScrapeDiscoverRequest) -> ScrapeDiscoverResponse:
-        return await self._container.discovery_service.discover(req)
+        return self._fail()
 
     async def run_agent(self, req: AgentRunRequest) -> AgentRunResponse:
-        return await self._container.orchestrator.run(req)
+        return self._fail()
 
     async def list_skills(self, pack: str | None = None) -> dict[str, Any]:
-        items = self._container.skills.manifest(pack=pack)
-        return {"packs": list(self._container.skills.packs), "total": len(items), "items": items}
+        return self._fail()
 
     async def list_tools(self) -> dict[str, Any]:
-        items = self._container.tools.list_all()
-        return {"total": len(items), "items": items}
+        return self._fail()
 
     async def list_providers(self) -> dict[str, Any]:
-        return {
-            "active": self._container.llm_manager.describe_active(),
-            "providers": self._container.llm_manager.list_providers(),
-        }
+        return self._fail()

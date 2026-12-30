@@ -10,10 +10,11 @@ Architecture rules:
 from __future__ import annotations
 
 import ipaddress
+import os
 import re
 import socket
 from typing import Protocol
-from urllib.parse import quote_plus, urljoin, urlparse
+from urllib.parse import parse_qs, quote_plus, unquote, urljoin, urlparse
 
 import httpx
 from bs4 import BeautifulSoup
@@ -169,8 +170,18 @@ def _find_contact_subpage(soup: BeautifulSoup, base_url: str) -> str | None:
     return None
 
 
+def _decode_ddg_href(href: str) -> str:
+    """Unwrap DuckDuckGo redirect URLs (`//duckduckgo.com/l/?uddg=https%3A...`)."""
+    if "uddg=" in href:
+        parsed = urlparse(href if href.startswith(("http://", "https://")) else f"https:{href}")
+        uddg = parse_qs(parsed.query).get("uddg")
+        if uddg:
+            return unquote(uddg[0])
+    return href
+
+
 class HttpxWebFetcher:
-    """Default lightweight HTTP fetcher + DuckDuckGo HTML search adapter."""
+    """HTTP fetcher + web search adapter (Tavily -> SerpAPI -> DuckDuckGo fallback)."""
 
     def __init__(self, timeout_s: float = 12.0) -> None:
         self._timeout = timeout_s
@@ -178,24 +189,80 @@ class HttpxWebFetcher:
             "User-Agent": "Mozilla/5.0 (compatible; AeroraResearchBot/1.0; +https://aeroradynamics.com)"
         }
 
-    async def search_urls(self, query: str, *, max_results: int) -> list[str]:
-        search_url = f"https://html.duckduckgo.com/html/?q={quote_plus(query)}"
+    def _filter_urls(self, raw_urls: list[str], *, cap: int) -> list[str]:
         urls: list[str] = []
+        for href in raw_urls:
+            u = (href or "").strip()
+            if u.startswith(("http://", "https://")) and not _is_publisher(u) and is_safe_public_url(u):
+                if u not in urls:
+                    urls.append(u)
+            if len(urls) >= cap:
+                break
+        return urls
+
+    async def _search_tavily(self, query: str, *, api_key: str, cap: int) -> list[str]:
+        async with httpx.AsyncClient(timeout=self._timeout) as client:
+            resp = await client.post(
+                "https://api.tavily.com/search",
+                json={
+                    "api_key": api_key,
+                    "query": query,
+                    "max_results": min(20, cap),
+                    "include_answer": False,
+                },
+            )
+            resp.raise_for_status()
+            data = resp.json()
+        return self._filter_urls([item.get("url", "") for item in data.get("results", [])], cap=cap)
+
+    async def _search_serpapi(self, query: str, *, api_key: str, cap: int) -> list[str]:
+        async with httpx.AsyncClient(timeout=self._timeout) as client:
+            resp = await client.get(
+                "https://serpapi.com/search",
+                params={"api_key": api_key, "engine": "google", "q": query, "num": min(30, cap)},
+            )
+            resp.raise_for_status()
+            data = resp.json()
+        return self._filter_urls(
+            [item.get("link", "") for item in data.get("organic_results", [])], cap=cap
+        )
+
+    async def _search_ddg(self, query: str, *, cap: int) -> list[str]:
+        search_url = f"https://html.duckduckgo.com/html/?q={quote_plus(query)}"
+        async with httpx.AsyncClient(
+            timeout=self._timeout, follow_redirects=True, headers=self._headers
+        ) as client:
+            resp = await client.get(search_url)
+            resp.raise_for_status()
+        soup = BeautifulSoup(resp.text, "html.parser")
+        raw = [_decode_ddg_href(str(a["href"])) for a in soup.select("a.result__a[href]")]
+        return self._filter_urls(raw, cap=cap)
+
+    async def search_urls(self, query: str, *, max_results: int) -> list[str]:
+        cap = max_results * 2
+        tavily_key = os.getenv("TAVILY_API_KEY", "").strip()
+        if tavily_key:
+            try:
+                urls = await self._search_tavily(query, api_key=tavily_key, cap=cap)
+                if urls:
+                    return urls
+            except Exception:
+                pass
+
+        serpapi_key = os.getenv("SERPAPI_KEY", "").strip()
+        if serpapi_key:
+            try:
+                urls = await self._search_serpapi(query, api_key=serpapi_key, cap=cap)
+                if urls:
+                    return urls
+            except Exception:
+                pass
+
+        # Zero-key fallback: DuckDuckGo HTML
         try:
-            async with httpx.AsyncClient(timeout=self._timeout, follow_redirects=True, headers=self._headers) as client:
-                resp = await client.get(search_url)
-                resp.raise_for_status()
-            soup = BeautifulSoup(resp.text, "html.parser")
-            for a in soup.select("a.result__a[href]"):
-                href = str(a["href"])
-                if href.startswith("http") and not _is_publisher(href) and is_safe_public_url(href):
-                    if href not in urls:
-                        urls.append(href)
-                if len(urls) >= max_results * 2:
-                    break
+            return await self._search_ddg(query, cap=cap)
         except Exception:
             return []
-        return urls
 
     async def fetch_html(self, url: str) -> tuple[str, str]:
         if not is_safe_public_url(url):

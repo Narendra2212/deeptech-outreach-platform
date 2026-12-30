@@ -108,7 +108,7 @@ export function CampaignsPage() {
   const jelly = useJelly();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const [tab, setTab] = useState<'workspace' | 'sending_mode' | 'do_not_contact'>('workspace');
+  const [tab, setTab] = useState<'workspace' | 'url_scraper' | 'sent_history' | 'sending_mode' | 'do_not_contact'>('workspace');
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [statusFilter, setStatusFilter] = useState<'all' | 'reverted' | 'sent' | 'queued' | 'failed'>('all');
   const [createOpen, setCreateOpen] = useState(false);
@@ -120,6 +120,15 @@ export function CampaignsPage() {
   const [editBody, setEditBody] = useState('');
   const [rewritePrompt, setRewritePrompt] = useState('');
   const [lastBanner, setLastBanner] = useState<string | null>(null);
+  const [directUrlsText, setDirectUrlsText] = useState('');
+  const [directAudience, setDirectAudience] = useState<'investors' | 'customers'>('investors');
+  const [directScrapeRes, setDirectScrapeRes] = useState<{
+    sites_scanned: number;
+    discovered: number;
+    prospects: any[];
+    skipped_sites: { url: string; reason: string }[];
+  } | null>(null);
+  const [sentSearch, setSentSearch] = useState('');
 
   const listQ = useQuery({
     queryKey: ['campaigns-v2'],
@@ -140,6 +149,39 @@ export function CampaignsPage() {
     queryKey: ['sending-modes-v2'],
     queryFn: () => api.get<any[]>('/api/v2/sending-modes'),
     enabled: tab === 'sending_mode',
+  });
+
+  const sentHistoryQ = useQuery({
+    queryKey: ['sent-history-v2', sentSearch],
+    queryFn: () =>
+      api.get<{ cooldown_days: number; total: number; items: any[] }>(
+        `/api/v2/campaigns/sent-history?days=90&limit=200${sentSearch.trim() ? `&search=${encodeURIComponent(sentSearch.trim())}` : ''}`,
+      ),
+    enabled: tab === 'sent_history',
+  });
+
+  const scrapeDirectUrls = useMutation({
+    mutationFn: async () => {
+      const urls = directUrlsText
+        .split(/[\n,]+/)
+        .map((u) => u.trim())
+        .filter(Boolean);
+      if (urls.length === 0) throw new Error('Paste at least one website URL');
+      jelly.setExpression('thinking', `Scraping ${urls.length} website(s) for VC details…`);
+      return api.post<any>('/api/v2/campaigns/scrape-urls', {
+        urls,
+        audience: directAudience,
+      });
+    },
+    onSuccess: (res) => {
+      setDirectScrapeRes(res);
+      jelly.setExpression('proud', `Found ${res.discovered} prospect(s) from ${res.sites_scanned} site(s).`);
+      toast.success(`Scraped ${res.sites_scanned} site(s) · found ${res.discovered} contact(s)`);
+    },
+    onError: (err: Error) => {
+      jelly.setExpression('alert', err.message);
+      toast.error(err.message);
+    },
   });
 
   const suppQ = useQuery({
@@ -193,6 +235,28 @@ export function CampaignsPage() {
       jelly.setExpression('excited', `Imported ${res.imported} rows! Ready for AI personalization.`);
       toast.success(`Imported ${res.imported} rows from ${res.filename}`);
       refreshAll(cid);
+    },
+    onError: (err: Error) => {
+      jelly.setExpression('alert', err.message);
+      toast.error(err.message);
+    },
+  });
+
+  const enrichDomains = useMutation({
+    mutationFn: async () => {
+      if (!activeCampaignId) throw new Error('Select a campaign first');
+      jelly.setExpression('thinking', 'Scraping each recipient website for thesis & company facts…');
+      return api.post<any>(`/api/v2/campaigns/${activeCampaignId}/enrich-domains`, {});
+    },
+    onSuccess: (res) => {
+      jelly.setExpression(
+        res.recipients_enriched > 0 ? 'proud' : 'happy',
+        `Enriched ${res.recipients_enriched} recipient(s) from ${res.domains_scanned} website(s).`,
+      );
+      toast.success(
+        `Enriched ${res.recipients_enriched} contact(s) from ${res.domains_scanned} domain(s) — now click AI Personalize All`,
+      );
+      refreshAll();
     },
     onError: (err: Error) => {
       jelly.setExpression('alert', err.message);
@@ -376,6 +440,8 @@ export function CampaignsPage() {
         }
         tabs={[
           { id: 'workspace', label: 'Campaigns & Analytics', count: campaigns.length },
+          { id: 'url_scraper', label: 'URL Scraper' },
+          { id: 'sent_history', label: 'Sent History & Cooldown' },
           { id: 'sending_mode', label: 'Sending modes' },
           { id: 'do_not_contact', label: 'Do not contact' },
         ]}
@@ -489,6 +555,16 @@ export function CampaignsPage() {
                       onClick={() => setScrapeOpen(true)}
                     >
                       Scrape Web
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      loading={enrichDomains.isPending}
+                      icon={<Globe className="h-3.5 w-3.5" />}
+                      title="Crawl each recipient's email domain website to enrich notes before AI personalisation"
+                      onClick={() => enrichDomains.mutate()}
+                    >
+                      Enrich Websites
                     </Button>
                     <Button
                       size="sm"
@@ -808,6 +884,145 @@ export function CampaignsPage() {
               </Panel>
             </>
           ) : null}
+        </div>
+      ) : null}
+
+      {tab === 'url_scraper' ? (
+        <div className="space-y-4">
+          <Panel
+            title="Direct Website URL Scraper (VCs & Prospects)"
+            description="Paste any public VC fund or company URLs (one per line) to extract organization names, published emails, and thesis quotes directly — also callable via POST /api/v2/campaigns/scrape-urls."
+          >
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="text-xs font-medium text-[var(--muted)]">
+                  Audience:
+                  <select
+                    value={directAudience}
+                    onChange={(e) => setDirectAudience(e.target.value as 'investors' | 'customers')}
+                    className="ml-2 rounded-[8px] border border-[var(--line-color)] bg-[var(--surface-inner)] px-2.5 py-1 text-xs text-[var(--ink)]"
+                  >
+                    <option value="investors">Investors / VCs</option>
+                    <option value="customers">B2B Customers</option>
+                  </select>
+                </label>
+              </div>
+              <textarea
+                rows={5}
+                value={directUrlsText}
+                onChange={(e) => setDirectUrlsText(e.target.value)}
+                placeholder={'https://specialeinvest.com\nhttps://pi-ventures.in\nhttps://blume.vc'}
+                className="w-full rounded-[10px] border border-[var(--line-color)] bg-[var(--surface-inner)] p-3 font-mono text-xs text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  loading={scrapeDirectUrls.isPending}
+                  icon={<Globe className="h-3.5 w-3.5" />}
+                  onClick={() => scrapeDirectUrls.mutate()}
+                >
+                  Scrape URLs
+                </Button>
+                {directScrapeRes && directScrapeRes.prospects.length > 0 && activeCampaignId ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={async () => {
+                      const urls = directUrlsText
+                        .split(/[\n,]+/)
+                        .map((u) => u.trim())
+                        .filter(Boolean);
+                      await api.post(`/api/v2/campaigns/${activeCampaignId}/ai-scrape`, {
+                        query: activeCampaign?.name ?? 'Direct URL scrape',
+                        geography: '',
+                        max_results: Math.min(25, Math.max(1, urls.length)),
+                        seed_urls: urls,
+                        character: directAudience === 'investors' ? 'atlas' : 'scout',
+                        auto_personalize: true,
+                      });
+                      toast.success(`Imported scraped contacts into "${activeCampaign?.name}"`);
+                      refreshAll();
+                      setTab('workspace');
+                    }}
+                  >
+                    Save into Active Campaign ({activeCampaign?.name})
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          </Panel>
+
+          {directScrapeRes ? (
+            <div className="space-y-4">
+              <DataTable
+                rows={directScrapeRes.prospects}
+                rowKey={(r, i) => r.email ?? r.website ?? i}
+                emptyTitle="No published contacts found on those URLs"
+                columns={[
+                  { key: 'organization', header: 'VC / Organization', render: (r) => <span className="font-semibold text-xs">{r.organization}</span> },
+                  { key: 'email', header: 'Published Email', render: (r) => <span className="font-mono text-xs">{r.email}</span> },
+                  { key: 'website', header: 'Website', render: (r) => <a href={r.website} target="_blank" rel="noreferrer" className="text-xs text-[var(--accent-ink)] underline">{r.website}</a> },
+                  {
+                    key: 'facts',
+                    header: 'Extracted Thesis / Facts',
+                    render: (r) => (
+                      <div className="max-w-md text-xs text-[var(--muted)] line-clamp-2">
+                        {(r.facts ?? []).map((f: any) => f.quote).join(' · ') || '—'}
+                      </div>
+                    ),
+                  },
+                ]}
+              />
+              {directScrapeRes.skipped_sites.length > 0 ? (
+                <Panel title="Skipped URLs">
+                  <ul className="space-y-1 text-xs text-[var(--muted)]">
+                    {directScrapeRes.skipped_sites.map((s, idx) => (
+                      <li key={idx}>
+                        <code className="font-mono">{s.url}</code> — {s.reason}
+                      </li>
+                    ))}
+                  </ul>
+                </Panel>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {tab === 'sent_history' ? (
+        <div className="space-y-4">
+          <Panel
+            title="Duplicate-Send Cooldown & Sent Ledger"
+            description={`All emails recorded in send_ledger across campaigns. Guardrail active: the same email address will not be emailed again within ${sentHistoryQ.data?.cooldown_days ?? 7} days (configure via OUTREACH_COOLDOWN_DAYS).`}
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={sentSearch}
+                onChange={(e) => setSentSearch(e.target.value)}
+                placeholder="Filter by recipient email…"
+                className="w-72 rounded-[8px] border border-[var(--line-color)] bg-[var(--surface-inner)] px-3 py-1.5 text-xs text-[var(--ink)]"
+              />
+              <Button size="sm" variant="secondary" onClick={() => void sentHistoryQ.refetch()}>
+                Refresh
+              </Button>
+            </div>
+          </Panel>
+          <DataTable
+            rows={sentHistoryQ.data?.items ?? []}
+            loading={sentHistoryQ.isLoading}
+            rowKey={(r, i) => r.ledger_id ?? i}
+            emptyTitle="No emails sent yet"
+            columns={[
+              { key: 'recipient_email', header: 'Recipient', render: (r) => <span className="font-mono text-xs">{r.recipient_email}</span> },
+              { key: 'campaign_name', header: 'Campaign', render: (r) => <span className="text-xs">{r.campaign_name ?? '—'}</span> },
+              { key: 'subject', header: 'Subject', render: (r) => <span className="text-xs text-[var(--muted)]">{r.subject ?? '—'}</span> },
+              { key: 'provider', header: 'Channel', render: (r) => <span className="font-mono text-xs">{r.provider}</span> },
+              { key: 'status', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
+              { key: 'sent_at', header: 'Sent / Reserved At', render: (r) => <span className="text-xs text-[var(--muted)]">{r.sent_at ?? r.reserved_at ?? '—'}</span> },
+            ]}
+          />
         </div>
       ) : null}
 

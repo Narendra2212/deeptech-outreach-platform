@@ -35,12 +35,16 @@ from src.platform.modules.campaigns.schemas import (
     CampaignResponse,
     CreateCampaignRequest,
     CreateSuppressionRequest,
+    DirectUrlScrapeRequest,
+    DirectUrlScrapeResponse,
     DispatchCampaignRequest,
     DispatchCampaignResponse,
+    EnrichDomainsResponse,
     ExcelImportResponse,
     ReasonRequest,
     RecordRevertRequest,
     SendingPolicyResponse,
+    SentEmailHistoryResponse,
     SuppressionResponse,
     SyncRepliesResponse,
     TestEmailRequest,
@@ -98,7 +102,50 @@ async def campaign_readiness(request: Request) -> CampaignReadinessResponse:
         supports_reply_sync=bool(getattr(channel, "supports_reply_sync", False)),
         opt_out_link=bool(settings.public_base_url),
         v2_dispatch_enabled=bool(settings.campaigns_v2_dispatch_enabled),
+        cooldown_days=settings.outreach_cooldown_days,
     )
+
+
+@router.get(
+    "/campaigns/sent-history",
+    response_model=SentEmailHistoryResponse,
+    dependencies=[Depends(require_policy(Action.READ, Section.CAMPAIGNS))],
+)
+async def list_sent_email_history(
+    request: Request,
+    session: ManagedSession,
+    actor: CurrentActor,
+    search: str | None = Query(default=None, max_length=200),
+    status: str | None = Query(default=None, max_length=40),
+    days: int | None = Query(default=30, ge=1, le=365),
+    limit: int = Query(200, ge=1, le=500),
+) -> SentEmailHistoryResponse:
+    """List every email recorded in send_ledger across campaigns + active cooldown window."""
+    data = await _ctrl(request, session).list_sent_history(
+        actor=actor, search=search, status=status, days=days, limit=limit
+    )
+    return SentEmailHistoryResponse(**data)
+
+
+@router.post(
+    "/campaigns/scrape-urls",
+    response_model=DirectUrlScrapeResponse,
+    dependencies=[Depends(require_policy(Action.AI_RUN, Section.CAMPAIGNS))],
+)
+async def scrape_direct_urls(
+    dto: DirectUrlScrapeRequest,
+    request: Request,
+    session: ManagedSession,
+    actor: CurrentActor,
+) -> DirectUrlScrapeResponse:
+    """Scrape VC/company details (name, published emails, thesis facts) directly from given URLs."""
+    data = await _ctrl(request, session).scrape_direct_urls(
+        urls=dto.urls,
+        audience=dto.audience,
+        actor=actor,
+        trace_id=getattr(request.state, "request_id", None),
+    )
+    return DirectUrlScrapeResponse(**data)
 
 
 @router.get(
@@ -492,6 +539,26 @@ async def ai_scrape_campaign(
         actor=actor,
         trace_id=getattr(request.state, "request_id", None),
     )
+
+
+@router.post(
+    "/campaigns/{campaign_id}/enrich-domains",
+    response_model=EnrichDomainsResponse,
+    dependencies=[Depends(require_policy(Action.AI_RUN, Section.CAMPAIGNS))],
+)
+async def enrich_campaign_domains(
+    campaign_id: int,
+    request: Request,
+    session: ManagedSession,
+    actor: CurrentActor,
+) -> EnrichDomainsResponse:
+    """Crawl each recipient's email domain website to enrich notes before AI personalization."""
+    data = await _ctrl(request, session).enrich_recipient_domains(
+        campaign_id,
+        actor=actor,
+        trace_id=getattr(request.state, "request_id", None),
+    )
+    return EnrichDomainsResponse(**data)
 
 
 @router.post(

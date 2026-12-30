@@ -17,16 +17,17 @@ from src.platform.providers.mail.base import (
     MailChannelAbstract,
     MailPreDispatchError,
     MailSendReceipt,
+    classify_revert_text,
     register_mail_channel,
 )
 
 
 @register_mail_channel
 class SmtpChannelProvider(MailChannelAbstract):
-    """Outbound SMTP channel delegating to :class:`SmtpClient`."""
+    """Outbound SMTP channel (+ optional IMAP reply sync) delegating to :class:`SmtpClient`."""
 
     identifier = "smtp"
-    display_name = "SMTP (GoDaddy / Custom Domain)"
+    display_name = "SMTP / IMAP (GoDaddy / Custom Domain)"
     priority = 15
     is_live_transport = True
     supports_reply_sync = False
@@ -41,6 +42,20 @@ class SmtpChannelProvider(MailChannelAbstract):
     @classmethod
     def is_configured(cls) -> bool:
         return all(bool(os.getenv(k, "").strip()) for k in cls.required_secrets)
+
+    @classmethod
+    def is_imap_configured(cls) -> bool:
+        return bool(os.getenv("IMAP_HOST", "").strip())
+
+    @classmethod
+    def describe_metadata(cls) -> dict:
+        meta = super().describe_metadata()
+        meta["supports_reply_sync"] = cls.is_imap_configured()
+        return meta
+
+    def __init__(self) -> None:
+        # Dynamic instance capability reflects whether IMAP_HOST is currently configured.
+        self.supports_reply_sync = self.is_imap_configured()  # type: ignore[misc]
 
     async def send(
         self,
@@ -79,4 +94,23 @@ class SmtpChannelProvider(MailChannelAbstract):
     async def fetch_replies(
         self, threads: set[str], *, days: int = 30
     ) -> list[InboundReplyRecord]:
-        return []
+        if not threads or not self.is_imap_configured():
+            return []
+        try:
+            creds = SmtpCredentials.from_settings()
+            client = SmtpClient(creds)
+            inbound = await client.replies(threads, days=days)
+            return [
+                InboundReplyRecord(
+                    provider_message_id=m.id,
+                    thread_id=m.thread_id,
+                    sender=m.sender,
+                    subject=m.subject,
+                    text=m.text,
+                    received_at=m.received_at,
+                    reply_class=classify_revert_text(m.text, is_automatic=m.is_automatic),
+                )
+                for m in inbound
+            ]
+        except (GmailAuthError, GmailTransientError) as exc:
+            raise ExternalServiceError(f"IMAP reply sync failed: {exc}") from exc

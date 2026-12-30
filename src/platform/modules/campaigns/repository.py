@@ -21,15 +21,12 @@ from src.config.constants import (
     SuppressionSource,
 )
 from src.database.models import (
-    InvestorFirm,
-    InvestorPerson,
     OutreachApproval,
     OutreachMessage,
     SendLedger,
     Suppression,
 )
 from src.database.types import utcnow
-from src.investors.models import InvestorActivity
 from src.outreach.models import (
     Audience,
     Campaign,
@@ -39,6 +36,14 @@ from src.outreach.models import (
     RecipientState,
     SendingMode,
     SendingPolicy,
+)
+from src.platform.modules.campaigns.adapters import (
+    SqlAlchemyCrmDirectoryAdapter,
+    SqlAlchemyInvestorDirectoryAdapter,
+)
+from src.platform.modules.campaigns.contracts import (
+    ContactDirectoryPort,
+    InvestorDirectoryPort,
 )
 from src.platform.modules.campaigns.domain import (
     AudienceType,
@@ -54,8 +59,6 @@ from src.platform.outbox.models import CampaignDispatchJob
 from src.platform.outbox.relay import OutboxWriter
 from src.platform.utils.domain import normalize_domain, normalize_email
 from src.platform.utils.excel_parser import ParsedRecipientRow, render_template_text
-from src.sales.enums import ActivityKind, ReplyClass
-from src.sales.models import SalesAccount, SalesActivity, SalesContact
 
 
 class SqlAlchemyCampaignRepository:
@@ -320,83 +323,26 @@ class SqlAlchemySendingPolicyRepository:
         return self._to_entity(row)
 
 
-def _to_reply_class(value: str) -> ReplyClass:
-    mapping = {
-        "interested": ReplyClass.INTERESTED,
-        "question": ReplyClass.QUESTION,
-        "not_now": ReplyClass.NOT_NOW,
-        "out_of_office": ReplyClass.OUT_OF_OFFICE,
-        "bounce": ReplyClass.BOUNCE,
-        "unsubscribe": ReplyClass.UNSUBSCRIBE,
-    }
-    return mapping.get(value.lower(), ReplyClass.OTHER)
-
-
 class SqlAlchemyCampaignTrackingRepository:
-    """Persists Excel recipients, OutreachMessage/SendLedger records, and Gmail reverts."""
+    """Persists campaign recipients, OutreachMessage/SendLedger records, and reverts.
 
-    def __init__(self, session: AsyncSession) -> None:
+    Bounded-context rule: accesses CRM & Fundraising records strictly via
+    injected ContactDirectoryPort / InvestorDirectoryPort adapters — ZERO direct
+    imports of Sales* or Investor* ORM models.
+    """
+
+    def __init__(
+        self,
+        session: AsyncSession,
+        *,
+        crm_directory: ContactDirectoryPort | None = None,
+        investor_directory: InvestorDirectoryPort | None = None,
+    ) -> None:
         self._session = session
-
-    async def _ensure_sales_contact(self, row: ParsedRecipientRow) -> SalesContact:
-        existing = await self._session.scalar(
-            select(SalesContact).where(func.lower(SalesContact.email) == row.email)
+        self._crm: ContactDirectoryPort = crm_directory or SqlAlchemyCrmDirectoryAdapter(session)
+        self._investors: InvestorDirectoryPort = (
+            investor_directory or SqlAlchemyInvestorDirectoryAdapter(session)
         )
-        if existing is not None:
-            return existing
-
-        norm_org = row.organization.strip().lower()
-        domain = normalize_domain(row.email.partition("@")[2])
-        account = await self._session.scalar(
-            select(SalesAccount).where(
-                (SalesAccount.domain == domain) | (SalesAccount.normalized_name == norm_org)
-            )
-        )
-        if account is None:
-            account = SalesAccount(
-                name=row.organization,
-                normalized_name=norm_org,
-                domain=domain or None,
-                source_kind="excel_import",
-            )
-            self._session.add(account)
-            await self._session.flush()
-
-        contact = SalesContact(
-            account_id=account.id,
-            full_name=row.full_name,
-            title=row.role,
-            email=row.email,
-            source_kind="excel_import",
-        )
-        self._session.add(contact)
-        await self._session.flush()
-        return contact
-
-    async def _ensure_investor_person(self, row: ParsedRecipientRow) -> InvestorPerson:
-        existing = await self._session.scalar(
-            select(InvestorPerson).where(func.lower(InvestorPerson.work_email) == row.email)
-        )
-        if existing is not None:
-            return existing
-
-        firm = await self._session.scalar(
-            select(InvestorFirm).where(func.lower(InvestorFirm.name) == row.organization.lower())
-        )
-        if firm is None:
-            firm = InvestorFirm(name=row.organization, investor_type="vc")
-            self._session.add(firm)
-            await self._session.flush()
-
-        person = InvestorPerson(
-            firm_id=firm.id,
-            full_name=row.full_name,
-            title=row.role,
-            work_email=row.email,
-        )
-        self._session.add(person)
-        await self._session.flush()
-        return person
 
     async def import_recipients(
         self,
@@ -422,11 +368,16 @@ class SqlAlchemyCampaignTrackingRepository:
             combined_note = " — ".join(p for p in (row.note, extra_summary) if p) or None
 
             if campaign.audience == "customers":
-                contact = await self._ensure_sales_contact(row)
+                contact_id = await self._crm.ensure_contact(
+                    email=row.email,
+                    full_name=row.full_name,
+                    organization=row.organization,
+                    role=row.role,
+                )
                 exists = await self._session.scalar(
                     select(CampaignRecipient).where(
                         CampaignRecipient.campaign_id == campaign.id,
-                        CampaignRecipient.contact_id == contact.id,
+                        CampaignRecipient.contact_id == contact_id,
                     )
                 )
                 if exists is not None:
@@ -434,21 +385,26 @@ class SqlAlchemyCampaignTrackingRepository:
                     continue
                 recipient = CampaignRecipient(
                     campaign_id=campaign.id,
-                    contact_id=contact.id,
+                    contact_id=contact_id,
                     state=RecipientState.READY,
                     note=combined_note,
                     note_by="excel_import" if combined_note else None,
                 )
                 self._session.add(recipient)
                 await self._session.flush()
-                sales_contact_id = contact.id
+                sales_contact_id = contact_id
                 investor_person_id = None
             else:
-                person = await self._ensure_investor_person(row)
+                person_id = await self._investors.ensure_investor(
+                    email=row.email,
+                    full_name=row.full_name,
+                    organization=row.organization,
+                    role=row.role,
+                )
                 exists = await self._session.scalar(
                     select(CampaignRecipient).where(
                         CampaignRecipient.campaign_id == campaign.id,
-                        CampaignRecipient.person_id == person.id,
+                        CampaignRecipient.person_id == person_id,
                     )
                 )
                 if exists is not None:
@@ -456,7 +412,7 @@ class SqlAlchemyCampaignTrackingRepository:
                     continue
                 recipient = CampaignRecipient(
                     campaign_id=campaign.id,
-                    person_id=person.id,
+                    person_id=person_id,
                     state=RecipientState.READY,
                     note=combined_note,
                     note_by="excel_import" if combined_note else None,
@@ -464,7 +420,7 @@ class SqlAlchemyCampaignTrackingRepository:
                 self._session.add(recipient)
                 await self._session.flush()
                 sales_contact_id = None
-                investor_person_id = person.id
+                investor_person_id = person_id
 
             subject_tpl = row.subject or step1.subject or campaign.name
             body_tpl = row.body or step1.body
@@ -676,7 +632,7 @@ class SqlAlchemyCampaignTrackingRepository:
 
         status_map = {
             "sent": DispatchStatus.SENT,
-            "failed_safe": DispatchStatus.FAILED_SAFE,
+            "failed_safe": DispatchStatus.FAILED_PRE_DISPATCH,
             "ambiguous": DispatchStatus.AMBIGUOUS,
         }
         ledger.dispatch_status = status_map[status]
@@ -697,7 +653,7 @@ class SqlAlchemyCampaignTrackingRepository:
                     if rec is not None and rec.state == RecipientState.READY:
                         rec.state = RecipientState.ACTIVE
             elif status == "failed_safe":
-                msg.state = MessageState.FAILED
+                msg.state = MessageState.FAILED_SAFE
         await self._session.flush()
 
     async def stage_next_steps(
@@ -752,22 +708,17 @@ class SqlAlchemyCampaignTrackingRepository:
             organization = ""
             role = None
             if rec.contact_id:
-                contact = await self._session.get(SalesContact, rec.contact_id)
-                if contact:
-                    full_name = contact.full_name
-                    role = contact.title
-                    acc = await self._session.get(SalesAccount, contact.account_id)
-                    if acc:
-                        organization = acc.name
+                summary = await self._crm.get_contact_summary(rec.contact_id)
+                if summary:
+                    full_name = summary.full_name
+                    role = summary.role
+                    organization = summary.organization
             elif rec.person_id:
-                person = await self._session.get(InvestorPerson, rec.person_id)
-                if person:
-                    full_name = person.full_name
-                    role = person.title
-                    if person.firm_id:
-                        firm = await self._session.get(InvestorFirm, person.firm_id)
-                        if firm:
-                            organization = firm.name
+                summary = await self._investors.get_investor_summary(rec.person_id)
+                if summary:
+                    full_name = summary.full_name
+                    role = summary.role
+                    organization = summary.organization
 
             subject = render_template_text(
                 next_step.subject or f"Re: {latest.subject}",
@@ -853,6 +804,78 @@ class SqlAlchemyCampaignTrackingRepository:
         )
         return found is not None
 
+    async def last_sent_within_days(
+        self, email: str, *, days: int
+    ) -> datetime | None:
+        if days <= 0:
+            return None
+        norm_email = normalize_email(email)
+        cutoff = utcnow() - timedelta(days=days)
+        ts = await self._session.scalar(
+            select(func.coalesce(SendLedger.completed_at, SendLedger.reserved_at))
+            .where(
+                SendLedger.recipient_normalized == norm_email,
+                SendLedger.dispatch_status.in_(
+                    [DispatchStatus.SENT, DispatchStatus.DISPATCHING, DispatchStatus.AMBIGUOUS]
+                ),
+                func.coalesce(SendLedger.completed_at, SendLedger.reserved_at) >= cutoff,
+            )
+            .order_by(func.coalesce(SendLedger.completed_at, SendLedger.reserved_at).desc())
+            .limit(1)
+        )
+        return ts
+
+    async def list_sent_history(
+        self,
+        *,
+        search: str | None = None,
+        status: str | None = None,
+        days: int | None = None,
+        limit: int = 200,
+    ) -> list[dict]:
+        stmt = (
+            select(SendLedger, OutreachMessage, Campaign)
+            .outerjoin(OutreachMessage, OutreachMessage.id == SendLedger.message_id)
+            .outerjoin(
+                CampaignRecipient,
+                CampaignRecipient.id == OutreachMessage.campaign_recipient_id,
+            )
+            .outerjoin(Campaign, Campaign.id == CampaignRecipient.campaign_id)
+            .order_by(SendLedger.reserved_at.desc())
+            .limit(limit)
+        )
+        if search and search.strip():
+            needle = f"%{search.strip().lower()}%"
+            stmt = stmt.where(func.lower(SendLedger.recipient_normalized).like(needle))
+        if status and status.strip():
+            stmt = stmt.where(SendLedger.dispatch_status == DispatchStatus(status.strip().lower()))
+        if days is not None and days > 0:
+            cutoff = utcnow() - timedelta(days=days)
+            stmt = stmt.where(SendLedger.reserved_at >= cutoff)
+
+        rows = (await self._session.execute(stmt)).all()
+        return [
+            {
+                "ledger_id": ledger.id,
+                "campaign_id": camp.id if camp else None,
+                "campaign_name": camp.name if camp else None,
+                "recipient_email": ledger.recipient_address,
+                "subject": msg.subject if msg else None,
+                "sequence_step": ledger.sequence_step,
+                "provider": ledger.provider,
+                "status": (
+                    ledger.dispatch_status.value
+                    if hasattr(ledger.dispatch_status, "value")
+                    else str(ledger.dispatch_status)
+                ),
+                "sent_at": ledger.completed_at,
+                "reserved_at": ledger.reserved_at,
+                "thread_id": ledger.thread_id,
+                "error_detail": ledger.error_detail,
+            }
+            for ledger, msg, camp in rows
+        ]
+
     async def record_dispatch_result(
         self,
         *,
@@ -898,7 +921,7 @@ class SqlAlchemyCampaignTrackingRepository:
             provider_message_id=provider_message_id,
             thread_id=thread_id,
             rfc_message_id=rfc_message_id,
-            dispatch_status=DispatchStatus.SENT if success else DispatchStatus.FAILED_SAFE,
+            dispatch_status=DispatchStatus.SENT if success else DispatchStatus.FAILED_PRE_DISPATCH,
             reserved_at=now,
             dispatch_started_at=now,
             completed_at=now if success else None,
@@ -950,38 +973,25 @@ class SqlAlchemyCampaignTrackingRepository:
         rec.state = RecipientState.REPLIED
         rec.stopped_reason = f"Reverted ({reply_class})"
 
-        rc = _to_reply_class(reply_class)
         snippet = reply_text.strip()[:500]
         if audience == "customers" and rec.contact_id:
-            contact = await self._session.get(SalesContact, rec.contact_id)
-            if contact:
-                self._session.add(
-                    SalesActivity(
-                        occurred_at=replied_at,
-                        kind=ActivityKind.REPLY,
-                        account_id=contact.account_id,
-                        contact_id=contact.id,
-                        lead_id=rec.lead_id,
-                        summary=snippet,
-                        actor="gmail_sync",
-                        reply_class=rc,
-                    )
-                )
+            await self._crm.record_reply_activity(
+                contact_id=rec.contact_id,
+                lead_id=rec.lead_id,
+                reply_class=reply_class,
+                snippet=snippet,
+                occurred_at=replied_at,
+                actor="mail_sync",
+            )
         elif audience == "investors" and rec.person_id:
-            person = await self._session.get(InvestorPerson, rec.person_id)
-            if person:
-                self._session.add(
-                    InvestorActivity(
-                        occurred_at=replied_at,
-                        kind=ActivityKind.REPLY,
-                        firm_id=person.firm_id,
-                        person_id=person.id,
-                        target_id=rec.target_id,
-                        summary=snippet,
-                        actor="gmail_sync",
-                        reply_class=rc,
-                    )
-                )
+            await self._investors.record_reply_activity(
+                person_id=rec.person_id,
+                target_id=rec.target_id,
+                reply_class=reply_class,
+                snippet=snippet,
+                occurred_at=replied_at,
+                actor="mail_sync",
+            )
         await self._session.flush()
 
     async def list_tracking_records(self, campaign_id: int) -> list[EmailTrackingRecord]:
@@ -1006,44 +1016,25 @@ class SqlAlchemyCampaignTrackingRepository:
             reply_snippet = None
 
             if rec.contact_id:
-                contact = await self._session.get(SalesContact, rec.contact_id)
-                if contact:
-                    full_name = contact.full_name
-                    role = contact.title
-                    email = contact.email or email
-                    acc = await self._session.get(SalesAccount, contact.account_id)
-                    if acc:
-                        organization = acc.name
-                act = await self._session.scalar(
-                    select(SalesActivity)
-                    .where(SalesActivity.contact_id == rec.contact_id, SalesActivity.reply_class.is_not(None))
-                    .order_by(SalesActivity.occurred_at.desc())
-                    .limit(1)
-                )
-                if act:
-                    reply_class = act.reply_class.value if act.reply_class else None
-                    replied_at = act.occurred_at
-                    reply_snippet = act.summary
+                summary = await self._crm.get_contact_summary(rec.contact_id)
+                if summary:
+                    full_name = summary.full_name
+                    role = summary.role
+                    email = summary.email or email
+                    organization = summary.organization
+                    reply_class = summary.last_reply_class
+                    replied_at = summary.last_replied_at
+                    reply_snippet = summary.last_reply_snippet
             elif rec.person_id:
-                person = await self._session.get(InvestorPerson, rec.person_id)
-                if person:
-                    full_name = person.full_name
-                    role = person.title
-                    email = person.work_email or email
-                    if person.firm_id:
-                        firm = await self._session.get(InvestorFirm, person.firm_id)
-                        if firm:
-                            organization = firm.name
-                act = await self._session.scalar(
-                    select(InvestorActivity)
-                    .where(InvestorActivity.person_id == rec.person_id, InvestorActivity.reply_class.is_not(None))
-                    .order_by(InvestorActivity.occurred_at.desc())
-                    .limit(1)
-                )
-                if act:
-                    reply_class = act.reply_class.value if act.reply_class else None
-                    replied_at = act.occurred_at
-                    reply_snippet = act.summary
+                summary = await self._investors.get_investor_summary(rec.person_id)
+                if summary:
+                    full_name = summary.full_name
+                    role = summary.role
+                    email = summary.email or email
+                    organization = summary.organization
+                    reply_class = summary.last_reply_class
+                    replied_at = summary.last_replied_at
+                    reply_snippet = summary.last_reply_snippet
 
             reverted = rec.state == RecipientState.REPLIED or reply_class is not None
             if reverted:
@@ -1052,7 +1043,7 @@ class SqlAlchemyCampaignTrackingRepository:
                 status = "sent"
             elif ledger and ledger.dispatch_status == DispatchStatus.AMBIGUOUS:
                 status = "ambiguous"
-            elif ledger and ledger.dispatch_status == DispatchStatus.FAILED_SAFE:
+            elif ledger and ledger.dispatch_status == DispatchStatus.FAILED_PRE_DISPATCH:
                 status = "failed"
             else:
                 status = "queued"
@@ -1122,6 +1113,22 @@ class SqlAlchemyCampaignTrackingRepository:
             )
             if msg.state == MessageState.APPROVED:
                 msg.state = MessageState.DRAFT
+        await self._session.flush()
+        return True
+
+    async def update_recipient_note(
+        self,
+        *,
+        campaign_id: int,
+        recipient_id: int,
+        note: str,
+        note_by: str,
+    ) -> bool:
+        rec = await self._session.get(CampaignRecipient, recipient_id)
+        if rec is None or rec.campaign_id != campaign_id:
+            return False
+        rec.note = note[:2000]
+        rec.note_by = note_by[:120]
         await self._session.flush()
         return True
 

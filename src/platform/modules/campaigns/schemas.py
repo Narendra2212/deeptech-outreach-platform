@@ -178,6 +178,48 @@ class CampaignReadinessResponse(BaseModel):
     supports_reply_sync: bool = False
     opt_out_link: bool = False
     v2_dispatch_enabled: bool = True
+    cooldown_days: int = 7
+
+
+class SentEmailHistoryItemDTO(BaseModel):
+    ledger_id: int
+    campaign_id: int | None = None
+    campaign_name: str | None = None
+    recipient_email: str
+    subject: str | None = None
+    sequence_step: int = 1
+    provider: str
+    status: str
+    sent_at: datetime | None = None
+    reserved_at: datetime | None = None
+    thread_id: str | None = None
+    error_detail: str | None = None
+
+
+class SentEmailHistoryResponse(BaseModel):
+    cooldown_days: int
+    total: int
+    items: list[SentEmailHistoryItemDTO]
+
+
+class DirectUrlScrapeRequest(StrictDTO):
+    urls: list[str] = Field(min_length=1, max_length=25)
+    audience: AudienceType = "investors"
+
+
+class DirectUrlScrapeResponse(BaseModel):
+    sites_scanned: int
+    discovered: int
+    prospects: list[dict]
+    skipped_sites: list[dict[str, str]] = Field(default_factory=list)
+
+
+class EnrichDomainsResponse(BaseModel):
+    campaign_id: int
+    domains_scanned: int
+    recipients_enriched: int
+    skipped_freemail: int
+    skipped_sites: list[dict[str, str]] = Field(default_factory=list)
 
 
 class RecordRevertRequest(StrictDTO):

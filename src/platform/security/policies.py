@@ -10,6 +10,8 @@ Mirrors Postiz's ``PoliciesGuard`` (``permissions.guard.ts``) +
 
 from __future__ import annotations
 
+import hmac
+import os
 from enum import StrEnum
 from typing import Annotated
 
@@ -58,8 +60,20 @@ POLICY_PERMISSION_MAP: dict[tuple[Section, Action], tuple[str, ...]] = {
 
 
 def get_actor_context(caller: Caller, request: Request) -> ActorContext:
-    """FastAPI equivalent of Postiz's ``@GetUserFromRequest()`` extractor."""
-    agent_id = request.headers.get("X-Agent-Id")
+    """FastAPI equivalent of Postiz's ``@GetUserFromRequest()`` extractor.
+
+    Agent identity (`X-Agent-Id`) is verified against `AGENT_SERVICE_TOKEN`
+    via `X-Service-Token` whenever a service token is configured, preventing
+    external callers from spoofing agent headers.
+    """
+    agent_id = (request.headers.get("X-Agent-Id") or "").strip() or None
+    if agent_id:
+        expected_token = os.getenv("AGENT_SERVICE_TOKEN", "").strip()
+        provided_token = (request.headers.get("X-Service-Token") or "").strip()
+        if expected_token and not hmac.compare_digest(provided_token, expected_token):
+            raise ForbiddenError(
+                "Unauthenticated agent identity header: valid X-Service-Token required."
+            )
     return ActorContext(
         actor_id=caller.name,
         kind="agent" if agent_id else "human",

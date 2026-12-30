@@ -4,14 +4,12 @@ import asyncio
 
 from src.config.settings import get_settings
 from src.search_engines.base import BaseSearchEngine, SearchResult
-from src.search_engines.bing import BingSearchEngine
 from src.search_engines.duckduckgo import DuckDuckGoSearchEngine
-from src.search_engines.google import GoogleSearchEngine
 from src.search_engines.serpapi import SerpAPISearchEngine
+from src.search_engines.tavily import TavilySearchEngine
 from src.utils.logging import get_logger
 
 logger = get_logger(__name__)
-settings = get_settings()
 
 
 class SearchEngineManager:
@@ -22,23 +20,18 @@ class SearchEngineManager:
         self._initialize_engines()
 
     def _initialize_engines(self) -> None:
-        """Initialize all available search engines."""
-        # Google CSE
-        if settings.google_api_key and settings.google_cse_id:
-            self.engines.append(GoogleSearchEngine(settings.google_api_key, settings.google_cse_id))
-            logger.info("Google CSE initialized")
+        """Initialize active search engines from live settings."""
+        s = get_settings()
 
-        # Bing
-        if settings.bing_api_key:
-            self.engines.append(BingSearchEngine(settings.bing_api_key))
-            logger.info("Bing Search initialized")
+        if s.tavily_api_key:
+            self.engines.append(TavilySearchEngine(s.tavily_api_key))
+            logger.info("Tavily Search initialized")
 
-        # SerpAPI
-        if settings.serpapi_key:
-            self.engines.append(SerpAPISearchEngine(settings.serpapi_key))
+        if s.serpapi_key:
+            self.engines.append(SerpAPISearchEngine(s.serpapi_key))
             logger.info("SerpAPI initialized")
 
-        # DuckDuckGo (always available, no API key)
+        # DuckDuckGo (zero-key fallback)
         self.engines.append(DuckDuckGoSearchEngine())
         logger.info("DuckDuckGo initialized")
 

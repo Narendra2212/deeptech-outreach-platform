@@ -214,6 +214,9 @@ class SendingPolicyService:
             )
         return out
 
+    async def get_by_area(self, area: str) -> SendingPolicyEntity | None:
+        return await self._repo.get_by_area(area)
+
     async def update_policy(
         self,
         *,
@@ -422,6 +425,23 @@ class CampaignTrackingService:
                 )
                 continue
 
+            # Cross-campaign cooldown guardrail: never email the same address again within N days.
+            cooldown_days = getattr(settings, "outreach_cooldown_days", 7)
+            if not dry_run and cooldown_days > 0 and hasattr(self._tracking, "last_sent_within_days"):
+                recent_ts = await self._tracking.last_sent_within_days(addr, days=cooldown_days)
+                if recent_ts is not None:
+                    skipped_suppressed += 1
+                    results.append(
+                        {
+                            "recipient_id": item["recipient_id"],
+                            "email": addr,
+                            "status": "cooldown_blocked",
+                            "last_sent_at": recent_ts.isoformat(),
+                            "cooldown_days": cooldown_days,
+                        }
+                    )
+                    continue
+
             digest = content_sha256(item["subject"], item["body_text"])
             unsub_url = unsubscribe_link(addr, settings)
             body_with_footer = item["body_text"]
@@ -553,6 +573,28 @@ class CampaignTrackingService:
             "ambiguous": ambiguous,
             "skipped_suppressed": skipped_suppressed,
             "results": results,
+        }
+
+    async def list_sent_history(
+        self,
+        *,
+        search: str | None = None,
+        status: str | None = None,
+        days: int | None = None,
+        limit: int = 200,
+    ) -> dict:
+        settings = get_settings()
+        items = (
+            await self._tracking.list_sent_history(
+                search=search, status=status, days=days, limit=limit
+            )
+            if hasattr(self._tracking, "list_sent_history")
+            else []
+        )
+        return {
+            "cooldown_days": getattr(settings, "outreach_cooldown_days", 7),
+            "total": len(items),
+            "items": items,
         }
 
     async def send_test_email(
@@ -776,3 +818,20 @@ class CampaignTrackingService:
         )
         if not ok:
             raise NotFoundError(f"Recipient {recipient_id} not found in campaign {campaign_id}.")
+
+    async def update_recipient_note(
+        self,
+        *,
+        campaign_id: int,
+        recipient_id: int,
+        note: str,
+        note_by: str,
+    ) -> bool:
+        if hasattr(self._tracking, "update_recipient_note"):
+            return await self._tracking.update_recipient_note(
+                campaign_id=campaign_id,
+                recipient_id=recipient_id,
+                note=note,
+                note_by=note_by,
+            )
+        return False

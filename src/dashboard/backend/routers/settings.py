@@ -235,11 +235,9 @@ async def feature_readiness(session: AsyncSession = Depends(get_session)):
             {
                 "key": "discovery",
                 "label": "Investor and grant discovery",
-                "ready": ready("GOOGLE_API_KEY", "GOOGLE_CSE_ID")
-                or ready("BING_API_KEY")
-                or ready("SERPAPI_KEY"),
+                "ready": ready("TAVILY_API_KEY") or ready("SERPAPI_KEY"),
                 "missing": [],
-                "note": "Any one search provider is sufficient.",
+                "note": "Add a free TAVILY_API_KEY (1,000/mo free) or SERPAPI_KEY.",
             },
         ],
     }

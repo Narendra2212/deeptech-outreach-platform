@@ -16,6 +16,7 @@ from typing import Literal
 
 from packages.contracts.outreach import DraftedEmailDTO, GuardrailIssueDTO
 from src.platform.errors import BudgetExceededError, ForbiddenError, GuardrailViolationError
+from src.platform.guardrails.store import GuardrailStorePort, InMemoryGuardrailStore
 from src.platform.utils.domain import normalize_domain, normalize_email
 
 _PLACEHOLDER_RE = re.compile(r"\{\{[^}]+\}\}|\[[A-Z][^\]]{1,40}\]|<[A-Z][^>]{1,30}>")
@@ -49,17 +50,18 @@ class ActionPolicy:
 class AgentGuardrailPipeline:
     """Composable controller guardrail pipeline injected via fx."""
 
-    def __init__(self, *, daily_token_limit: int = 500_000) -> None:
+    def __init__(
+        self,
+        *,
+        daily_token_limit: int = 500_000,
+        store: GuardrailStorePort | None = None,
+    ) -> None:
         self._daily_token_limit = daily_token_limit
-        self._token_day: date = date.today()
-        self._tokens_used_today: int = 0
-        self._active_locks: set[str] = set()
+        self._store: GuardrailStorePort = store or InMemoryGuardrailStore()
 
-    def _roll_day_if_needed(self) -> None:
-        today = date.today()
-        if today != self._token_day:
-            self._token_day = today
-            self._tokens_used_today = 0
+    @staticmethod
+    def _today_key() -> str:
+        return date.today().isoformat()
 
     def check_pre(
         self,
@@ -91,29 +93,27 @@ class AgentGuardrailPipeline:
                 f"for '{policy.action}'."
             )
 
-        # 4. Daily token budget gate
+        # 4. Daily token budget gate (shared across replicas when backed by Redis)
         if estimated_tokens > 0:
-            self._roll_day_if_needed()
-            if self._tokens_used_today + estimated_tokens > self._daily_token_limit:
+            used = self._store.get_tokens_used(self._today_key())
+            if used + estimated_tokens > self._daily_token_limit:
                 raise BudgetExceededError(
                     f"Daily AI token budget ({self._daily_token_limit}) would be exceeded."
                 )
 
         # 5. Concurrency lock (prevents runaway agent retry loops on same resource)
         if lock_key:
-            if lock_key in self._active_locks:
+            if not self._store.acquire_lock(lock_key):
                 raise GuardrailViolationError(
                     f"Concurrent AI workflow already running for '{lock_key}'."
                 )
-            self._active_locks.add(lock_key)
 
     def release_lock(self, lock_key: str | None) -> None:
         if lock_key:
-            self._active_locks.discard(lock_key)
+            self._store.release_lock(lock_key)
 
     def record_tokens(self, tokens: int) -> None:
-        self._roll_day_if_needed()
-        self._tokens_used_today += max(0, tokens)
+        self._store.add_tokens(self._today_key(), max(0, tokens))
 
     def check_outreach_drafts(
         self,

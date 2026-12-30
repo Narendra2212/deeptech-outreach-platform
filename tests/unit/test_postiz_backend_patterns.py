@@ -43,7 +43,7 @@ def test_llm_provider_manager_supports_hidden_providers_and_inventory(monkeypatc
     mgr = LLMProviderManager()
     assert mgr.resolve_active().identifier == "gemini"
     names = [p["identifier"] for p in mgr.list_providers()]
-    assert names == ["gemini", "openai", "deterministic"]
+    assert names == ["gemini", "groq", "grok", "openai", "deterministic"]
 
     # Postiz HIDDEN_PROVIDERS pattern: hiding gemini seamlessly promotes openai
     monkeypatch.setenv("HIDDEN_LLM_PROVIDERS", "gemini")
