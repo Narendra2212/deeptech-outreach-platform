@@ -163,6 +163,7 @@ def start() -> None:
 
 
 def stop() -> None:
-    from . import fastlane
+    from . import db, fastlane
 
     fastlane.stop()
+    db.close_pool()

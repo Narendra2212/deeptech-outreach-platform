@@ -157,13 +157,13 @@ class AgentServiceModel:
         from packages.contracts.providers import describe_active_llm_from_env
         from src.platform.clients.agent_client import HttpAgentServiceClient
 
-        agent_url = os.getenv("AGENT_SERVICE_URL", "").strip()
         active = describe_active_llm_from_env()
-        if not agent_url or not active["has_external_llm"]:
+        if not active["has_external_llm"]:
             raise ModelNotConfiguredError(
-                "Agent service or external LLM API key is not configured. "
-                "Set AGENT_SERVICE_URL and GEMINI_API_KEY / GROQ_API_KEY / XAI_API_KEY / OPENAI_API_KEY."
+                "No external LLM API key is configured. "
+                "Set GEMINI_API_KEY, GROQ_API_KEY, XAI_API_KEY, or OPENAI_API_KEY."
             )
+        agent_url = os.getenv("AGENT_SERVICE_URL", "").strip() or "http://agent-service:8100"
         self._client = HttpAgentServiceClient(
             base_url=agent_url,
             service_token=os.getenv("AGENT_SERVICE_TOKEN", ""),
