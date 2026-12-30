@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from typing import Literal
 import uuid
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -365,7 +365,8 @@ class SqlAlchemyCampaignTrackingRepository:
 
             # Persist custom Excel columns into recipient.note so AI agents can personalize using them
             extra_summary = " | ".join(f"{k}: {v}" for k, v in row.extra.items() if v)
-            combined_note = " — ".join(p for p in (row.note, extra_summary) if p) or None
+            raw_note = " — ".join(p for p in (row.note, extra_summary) if p) or None
+            combined_note = raw_note[:2000] if raw_note else None
 
             if campaign.audience == "customers":
                 contact_id = await self._crm.ensure_contact(
@@ -431,7 +432,7 @@ class SqlAlchemyCampaignTrackingRepository:
                 role=row.role,
                 note=row.note,
                 sender_name=campaign.sender_name,
-            )
+            )[:500]
             body = render_template_text(
                 body_tpl,
                 full_name=row.full_name,
@@ -451,8 +452,8 @@ class SqlAlchemyCampaignTrackingRepository:
                 campaign_recipient_id=recipient.id,
                 campaign_position=1,
                 sequence_step=1,
-                recipient_address=row.email,
-                recipient_normalized=row.email,
+                recipient_address=row.email[:300],
+                recipient_normalized=row.email[:300],
                 subject=subject,
                 body_text=body,
                 state=MessageState.DRAFT,
@@ -1131,6 +1132,81 @@ class SqlAlchemyCampaignTrackingRepository:
         rec.note_by = note_by[:120]
         await self._session.flush()
         return True
+
+    async def delete_recipient(
+        self,
+        *,
+        campaign_id: int,
+        recipient_id: int,
+    ) -> Literal["deleted", "not_found", "already_sent"]:
+        rec = await self._session.get(CampaignRecipient, recipient_id)
+        if rec is None or rec.campaign_id != campaign_id:
+            return "not_found"
+
+        msg_ids = list(
+            (
+                await self._session.scalars(
+                    select(OutreachMessage.id).where(
+                        OutreachMessage.campaign_recipient_id == rec.id
+                    )
+                )
+            ).all()
+        )
+        if msg_ids:
+            protected = await self._session.scalar(
+                select(SendLedger.id)
+                .where(
+                    SendLedger.message_id.in_(msg_ids),
+                    SendLedger.dispatch_status.in_(
+                        [
+                            DispatchStatus.SENT,
+                            DispatchStatus.DISPATCHING,
+                            DispatchStatus.AMBIGUOUS,
+                        ]
+                    ),
+                )
+                .limit(1)
+            )
+            if protected is not None:
+                return "already_sent"
+
+            await self._session.execute(
+                delete(SendLedger).where(SendLedger.message_id.in_(msg_ids))
+            )
+            await self._session.execute(
+                delete(OutreachApproval).where(OutreachApproval.message_id.in_(msg_ids))
+            )
+            await self._session.execute(
+                delete(OutreachMessage).where(OutreachMessage.id.in_(msg_ids))
+            )
+
+        await self._session.delete(rec)
+        await self._session.flush()
+        return "deleted"
+
+    async def clear_unsent_recipients(
+        self,
+        *,
+        campaign_id: int,
+    ) -> dict[str, int]:
+        rec_ids = list(
+            (
+                await self._session.scalars(
+                    select(CampaignRecipient.id).where(
+                        CampaignRecipient.campaign_id == campaign_id
+                    )
+                )
+            ).all()
+        )
+        deleted = 0
+        kept_sent = 0
+        for rid in rec_ids:
+            outcome = await self.delete_recipient(campaign_id=campaign_id, recipient_id=rid)
+            if outcome == "deleted":
+                deleted += 1
+            elif outcome == "already_sent":
+                kept_sent += 1
+        return {"deleted": deleted, "kept_sent": kept_sent}
 
 
 class SqlAlchemyDispatchJobRepository:

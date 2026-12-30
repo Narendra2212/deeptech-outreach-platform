@@ -33,8 +33,10 @@ from src.platform.modules.campaigns.schemas import (
     CampaignListResponse,
     CampaignReadinessResponse,
     CampaignResponse,
+    ClearUnsentRecipientsResponse,
     CreateCampaignRequest,
     CreateSuppressionRequest,
+    DeleteRecipientResponse,
     DirectUrlScrapeRequest,
     DirectUrlScrapeResponse,
     DispatchCampaignRequest,
@@ -595,4 +597,39 @@ async def update_recipient_email(
 ) -> dict:
     return await _ctrl(request, session).update_recipient_email(
         campaign_id, recipient_id, dto, actor=actor
+    )
+
+
+@router.delete(
+    "/campaigns/{campaign_id}/recipients/{recipient_id}",
+    response_model=DeleteRecipientResponse,
+    dependencies=[Depends(require_policy(Action.UPDATE, Section.CAMPAIGNS, allow_agent=False))],
+)
+async def delete_campaign_recipient(
+    campaign_id: int,
+    recipient_id: int,
+    request: Request,
+    session: ManagedSession,
+    actor: CurrentActor,
+) -> DeleteRecipientResponse:
+    """Remove a single unsent recipient from a campaign (keeps sent audit history safe)."""
+    return await _ctrl(request, session).delete_recipient(
+        campaign_id, recipient_id, actor=actor
+    )
+
+
+@router.delete(
+    "/campaigns/{campaign_id}/recipients",
+    response_model=ClearUnsentRecipientsResponse,
+    dependencies=[Depends(require_policy(Action.UPDATE, Section.CAMPAIGNS, allow_agent=False))],
+)
+async def clear_campaign_unsent_recipients(
+    campaign_id: int,
+    request: Request,
+    session: ManagedSession,
+    actor: CurrentActor,
+) -> ClearUnsentRecipientsResponse:
+    """Remove all unsent recipients from a campaign (e.g. clear an old Excel upload while keeping sent rows)."""
+    return await _ctrl(request, session).clear_unsent_recipients(
+        campaign_id, actor=actor
     )

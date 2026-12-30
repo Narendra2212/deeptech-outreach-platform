@@ -28,6 +28,7 @@ import {
   Send,
   ShieldBan,
   Sparkles,
+  Trash2,
   Upload,
   Wand2,
 } from 'lucide-react';
@@ -374,6 +375,32 @@ export function CampaignsPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
+  const deleteRecipient = useMutation({
+    mutationFn: (recipientId: number) =>
+      api.del<{ campaign_id: number; recipient_id: number; deleted: boolean }>(
+        `/api/v2/campaigns/${activeCampaignId}/recipients/${recipientId}`,
+      ),
+    onSuccess: () => {
+      toast.success('Recipient removed from campaign');
+      refreshAll();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const clearUnsent = useMutation({
+    mutationFn: () =>
+      api.del<{ campaign_id: number; deleted: number; kept_sent: number }>(
+        `/api/v2/campaigns/${activeCampaignId}/recipients`,
+      ),
+    onSuccess: (res) => {
+      const keptMsg = res.kept_sent > 0 ? ` (${res.kept_sent} already-sent row(s) kept for audit)` : '';
+      toast.success(`Removed ${res.deleted} unsent recipient(s)${keptMsg}`);
+      setLastBanner(`Cleared ${res.deleted} unsent recipient(s)${keptMsg}. Upload a fresh Excel/CSV anytime.`);
+      refreshAll();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
   const analytics = analyticsQ.data;
   const emails = analytics?.emails ?? [];
   const filteredEmails =
@@ -547,6 +574,26 @@ export function CampaignsPage() {
                       onClick={() => fileInputRef.current?.click()}
                     >
                       + Excel / CSV
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      loading={clearUnsent.isPending}
+                      disabled={(analytics?.summary.queued ?? 0) + (analytics?.summary.failed ?? 0) === 0}
+                      title="Delete all unsent Excel/imported recipients from this campaign (already-sent emails are always preserved)"
+                      icon={<Trash2 className="h-3.5 w-3.5" />}
+                      onClick={() => {
+                        const count = (analytics?.summary.queued ?? 0) + (analytics?.summary.failed ?? 0);
+                        if (
+                          window.confirm(
+                            `Remove ${count} unsent recipient(s) from "${activeCampaign.name}"? Already-sent emails will be preserved.`,
+                          )
+                        ) {
+                          clearUnsent.mutate();
+                        }
+                      }}
+                    >
+                      Clear Unsent
                     </Button>
                     <Button
                       size="sm"
@@ -858,10 +905,10 @@ export function CampaignsPage() {
                     },
                     {
                       key: 'revert',
-                      header: 'Revert',
+                      header: 'Actions',
                       align: 'right',
                       render: (r) => (
-                        <div onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
                           {r.reverted ? (
                             <div className="max-w-[180px] truncate text-xs text-[var(--ok-ink)]" title={r.reply_snippet ?? ''}>
                               {r.reply_snippet || r.reply_class || 'Replied'}
@@ -876,6 +923,22 @@ export function CampaignsPage() {
                               Log revert
                             </Button>
                           )}
+                          {(r.status === 'queued' || r.status === 'failed') ? (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              loading={deleteRecipient.isPending}
+                              title={`Remove ${r.email} from this campaign`}
+                              icon={<Trash2 className="h-3.5 w-3.5 text-rose-500" />}
+                              onClick={() => {
+                                if (window.confirm(`Remove ${r.full_name} (${r.email}) from this campaign?`)) {
+                                  deleteRecipient.mutate(r.recipient_id);
+                                }
+                              }}
+                            >
+                              Delete
+                            </Button>
+                          ) : null}
                         </div>
                       ),
                     },

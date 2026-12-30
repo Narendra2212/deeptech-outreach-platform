@@ -25,6 +25,23 @@ def _to_reply_class(value: str) -> ReplyClass:
     return mapping.get(value.lower(), ReplyClass.OTHER)
 
 
+_FREEMAIL_DOMAINS = frozenset(
+    {
+        "gmail.com",
+        "googlemail.com",
+        "yahoo.com",
+        "yahoo.co.in",
+        "outlook.com",
+        "hotmail.com",
+        "live.com",
+        "icloud.com",
+        "proton.me",
+        "protonmail.com",
+        "rediffmail.com",
+    }
+)
+
+
 class SqlAlchemyCrmDirectoryAdapter:
     """CRM-owned adapter shielding Campaigns from SalesAccount/SalesContact/SalesActivity."""
 
@@ -39,24 +56,35 @@ class SqlAlchemyCrmDirectoryAdapter:
         organization: str,
         role: str | None = None,
     ) -> int:
+        clean_email = email.strip().lower()[:320]
         existing = await self._session.scalar(
-            select(SalesContact).where(func.lower(SalesContact.email) == email.lower())
+            select(SalesContact).where(func.lower(SalesContact.email) == clean_email)
         )
         if existing is not None:
             return existing.id
 
-        norm_org = organization.strip().lower()
-        domain = normalize_domain(email.partition("@")[2])
-        account = await self._session.scalar(
-            select(SalesAccount).where(
-                (SalesAccount.domain == domain) | (SalesAccount.normalized_name == norm_org)
+        clean_org = (organization.strip() or "Unknown Organization")[:300]
+        norm_org = clean_org.lower()
+        raw_domain = normalize_domain(clean_email.partition("@")[2])
+        domain = raw_domain[:253] if (raw_domain and raw_domain not in _FREEMAIL_DOMAINS) else None
+
+        if domain:
+            account = await self._session.scalar(
+                select(SalesAccount).where(
+                    (func.lower(SalesAccount.domain) == domain)
+                    | (SalesAccount.normalized_name == norm_org)
+                )
             )
-        )
+        else:
+            account = await self._session.scalar(
+                select(SalesAccount).where(SalesAccount.normalized_name == norm_org)
+            )
+
         if account is None:
             account = SalesAccount(
-                name=organization,
+                name=clean_org,
                 normalized_name=norm_org,
-                domain=domain or None,
+                domain=domain,
                 evidence="excel_import",
             )
             self._session.add(account)
@@ -64,9 +92,9 @@ class SqlAlchemyCrmDirectoryAdapter:
 
         contact = SalesContact(
             account_id=account.id,
-            full_name=full_name,
-            title=role,
-            email=email,
+            full_name=(full_name.strip() or clean_email.partition("@")[0])[:200],
+            title=(role.strip()[:200] if role else None),
+            email=clean_email,
             evidence="excel_import",
         )
         self._session.add(contact)

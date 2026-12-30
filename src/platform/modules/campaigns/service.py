@@ -798,6 +798,44 @@ class CampaignTrackingService:
         await self._campaigns.get_campaign(campaign_id)
         return await self._tracking.list_tracking_records(campaign_id)
 
+    async def delete_recipient(
+        self,
+        *,
+        campaign_id: int,
+        recipient_id: int,
+    ) -> dict:
+        await self._campaigns.get_campaign(campaign_id)
+        outcome = await self._tracking.delete_recipient(
+            campaign_id=campaign_id,
+            recipient_id=recipient_id,
+        )
+        if outcome == "not_found":
+            raise NotFoundError(
+                f"Recipient {recipient_id} not found in campaign {campaign_id}."
+            )
+        if outcome == "already_sent":
+            raise ConflictError(
+                "Cannot delete a recipient that already has a sent, in-flight, or ambiguous email in send_ledger."
+            )
+        return {
+            "campaign_id": campaign_id,
+            "recipient_id": recipient_id,
+            "deleted": True,
+        }
+
+    async def clear_unsent_recipients(
+        self,
+        *,
+        campaign_id: int,
+    ) -> dict:
+        await self._campaigns.get_campaign(campaign_id)
+        counts = await self._tracking.clear_unsent_recipients(campaign_id=campaign_id)
+        return {
+            "campaign_id": campaign_id,
+            "deleted": counts["deleted"],
+            "kept_sent": counts["kept_sent"],
+        }
+
     async def update_recipient_email(
         self,
         *,
