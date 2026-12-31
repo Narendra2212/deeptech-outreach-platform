@@ -29,6 +29,7 @@ from src.platform.modules.campaigns.schemas import (
     AIRewriteDraftRequest,
     AIScrapeCampaignRequest,
     AIScrapeCampaignResponse,
+    ApproveMessagesResponse,
     CampaignAnalyticsResponse,
     CampaignListResponse,
     CampaignReadinessResponse,
@@ -43,8 +44,10 @@ from src.platform.modules.campaigns.schemas import (
     DispatchCampaignResponse,
     EnrichDomainsResponse,
     ExcelImportResponse,
+    MailChannelsResponse,
     ReasonRequest,
     RecordRevertRequest,
+    RecordRevertResponse,
     SendingPolicyResponse,
     SentEmailHistoryResponse,
     SuppressionResponse,
@@ -53,6 +56,7 @@ from src.platform.modules.campaigns.schemas import (
     TestEmailResponse,
     UpdateCampaignRequest,
     UpdateRecipientEmailRequest,
+    UpdateRecipientEmailResponse,
     UpdateSendingPolicyRequest,
 )
 from src.platform.security.policies import Action, CurrentActor, Section, require_policy
@@ -80,11 +84,12 @@ def _trigger_dispatch_task(job_id: int, dedupe_key: str) -> None:
 
 @router.get(
     "/channels",
+    response_model=MailChannelsResponse,
     dependencies=[Depends(require_policy(Action.READ, Section.CHANNELS))],
 )
-async def list_mail_channels(request: Request) -> dict[str, object]:
+async def list_mail_channels(request: Request) -> MailChannelsResponse:
     """Postiz IntegrationManager-style polymorphic listing of outbound mail channels."""
-    return {"channels": _container(request).mail_manager.list_channels()}
+    return MailChannelsResponse(channels=_container(request).mail_manager.list_channels())
 
 
 @router.get(
@@ -184,8 +189,11 @@ async def list_campaigns(
     actor: CurrentActor,
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
+    cursor: int | None = Query(default=None, ge=1),
 ) -> CampaignListResponse:
-    return await _ctrl(request, session).list_campaigns(actor=actor, limit=limit, offset=offset)
+    return await _ctrl(request, session).list_campaigns(
+        actor=actor, limit=limit, offset=offset, cursor=cursor
+    )
 
 
 @router.post(
@@ -253,11 +261,12 @@ async def approve_and_start_campaign(
 
 @router.post(
     "/campaigns/{campaign_id}/approve-messages",
+    response_model=ApproveMessagesResponse,
     dependencies=[Depends(require_policy(Action.APPROVE, Section.CAMPAIGNS, allow_agent=False))],
 )
 async def approve_campaign_messages(
     campaign_id: int, request: Request, session: ManagedSession, actor: CurrentActor
-) -> dict:
+) -> ApproveMessagesResponse:
     return await _ctrl(request, session).approve_pending_messages(campaign_id, actor=actor)
 
 
@@ -520,6 +529,7 @@ async def sync_campaign_replies(
 
 @router.post(
     "/campaigns/{campaign_id}/replies",
+    response_model=RecordRevertResponse,
     dependencies=[Depends(require_policy(Action.UPDATE, Section.CAMPAIGNS))],
 )
 async def record_campaign_revert(
@@ -528,7 +538,7 @@ async def record_campaign_revert(
     request: Request,
     session: ManagedSession,
     actor: CurrentActor,
-) -> dict:
+) -> RecordRevertResponse:
     return await _ctrl(request, session).record_revert(campaign_id, dto, actor=actor)
 
 
@@ -608,6 +618,7 @@ async def ai_personalize_campaign(
 
 @router.patch(
     "/campaigns/{campaign_id}/emails/{recipient_id}",
+    response_model=UpdateRecipientEmailResponse,
     dependencies=[Depends(require_policy(Action.UPDATE, Section.CAMPAIGNS))],
 )
 async def update_recipient_email(
@@ -617,7 +628,7 @@ async def update_recipient_email(
     request: Request,
     session: ManagedSession,
     actor: CurrentActor,
-) -> dict:
+) -> UpdateRecipientEmailResponse:
     return await _ctrl(request, session).update_recipient_email(
         campaign_id, recipient_id, dto, actor=actor
     )

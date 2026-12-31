@@ -158,6 +158,12 @@ class Settings(BaseSettings):
 
     # Output
     output_dir: Path = Field(default=Path("./data/output"), alias="OUTPUT_DIR")
+    content_studio_mode: str = Field(default="embedded", alias="CONTENT_STUDIO_MODE")
+    content_studio_url: str = Field(default="", alias="CONTENT_STUDIO_URL")
+
+    @property
+    def is_content_studio_external(self) -> bool:
+        return self.content_studio_mode.strip().lower() == "external"
 
     @field_validator("output_dir", mode="before")
     @classmethod

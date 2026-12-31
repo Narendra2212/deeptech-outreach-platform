@@ -71,7 +71,7 @@ def test_core_app_exposes_livez_and_readyz_routes() -> None:
 
 
 def test_circuit_breaker_admits_single_half_open_probe_not_thundering_herd() -> None:
-    breaker = CircuitBreaker(failure_threshold=2, recovery_timeout_s=0.01)
+    breaker = CircuitBreaker(failure_threshold=2, recovery_timeout_s=10.0)
     assert breaker.allow_request() is True
     breaker.record_failure()
     breaker.record_failure()
@@ -79,7 +79,7 @@ def test_circuit_breaker_admits_single_half_open_probe_not_thundering_herd() -> 
     assert breaker.allow_request() is False
 
     # Force recovery window expiry
-    breaker._opened_at = (breaker._opened_at or 0.0) - 1.0
+    breaker._opened_at = (breaker._opened_at or 0.0) - 20.0
     # First caller gets the single half-open probe slot
     assert breaker.allow_request() is True
     # Concurrent second caller is rejected while probe is in flight (no thundering herd!)

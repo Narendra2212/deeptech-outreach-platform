@@ -38,6 +38,7 @@ from src.platform.modules.campaigns.schemas import (
     AIRewriteDraftRequest,
     AIScrapeCampaignRequest,
     AIScrapeCampaignResponse,
+    ApproveMessagesResponse,
     CampaignAnalyticsResponse,
     CampaignListResponse,
     CampaignResponse,
@@ -51,12 +52,14 @@ from src.platform.modules.campaigns.schemas import (
     ExcelImportResponse,
     ReasonRequest,
     RecordRevertRequest,
+    RecordRevertResponse,
     SendingPolicyResponse,
     StepDTO,
     SuppressionResponse,
     SyncRepliesResponse,
     UpdateCampaignRequest,
     UpdateRecipientEmailRequest,
+    UpdateRecipientEmailResponse,
     UpdateSendingPolicyRequest,
 )
 from src.platform.utils.excel_parser import ParsedRecipientRow
@@ -120,6 +123,7 @@ class CampaignController:
         actor: ActorContext,
         limit: int = 50,
         offset: int = 0,
+        cursor: int | None = None,
     ) -> CampaignListResponse:
         audiences: list[AudienceType] = []
         if actor.can("sales.read"):
@@ -127,13 +131,15 @@ class CampaignController:
         if actor.can("fundraising.read"):
             audiences.append("investors")
         items, total = await self._campaigns.list_campaigns(
-            audiences=audiences, limit=limit, offset=offset
+            audiences=audiences, limit=limit, offset=offset, cursor=cursor
         )
+        next_cursor = items[-1].id if len(items) == limit and items[-1].id is not None else None
         return CampaignListResponse(
             items=[_to_campaign_dto(e) for e in items],
             total=total,
             limit=limit,
             offset=offset,
+            next_cursor=next_cursor,
         )
 
     async def get_campaign(self, campaign_id: int, *, actor: ActorContext) -> CampaignResponse:
@@ -247,7 +253,9 @@ class CampaignController:
         await self._tracking.approve_campaign_messages(campaign_id, approver=actor.actor_id)
         return _to_campaign_dto(approved)
 
-    async def approve_pending_messages(self, campaign_id: int, *, actor: ActorContext) -> dict:
+    async def approve_pending_messages(
+        self, campaign_id: int, *, actor: ActorContext
+    ) -> ApproveMessagesResponse:
         """HUMAN-ONLY action — bind content-hash approvals to newly added or edited drafts."""
         existing = await self._campaigns.get_campaign(campaign_id)
         self._guards.check_pre(
@@ -259,7 +267,7 @@ class CampaignController:
             ),
         )
         count = await self._tracking.approve_campaign_messages(campaign_id, approver=actor.actor_id)
-        return {"campaign_id": campaign_id, "approved_messages": count}
+        return ApproveMessagesResponse(campaign_id=campaign_id, approved_messages=count)
 
     async def pause_campaign(
         self, campaign_id: int, dto: ReasonRequest, *, actor: ActorContext
@@ -867,7 +875,7 @@ class CampaignController:
         dto: RecordRevertRequest,
         *,
         actor: ActorContext,
-    ) -> dict:
+    ) -> RecordRevertResponse:
         campaign = await self._campaigns.get_campaign(campaign_id)
         self._guards.check_pre(
             actor=actor,
@@ -877,12 +885,13 @@ class CampaignController:
                 allow_agent=True,
             ),
         )
-        return await self._tracking.record_manual_revert(
+        res = await self._tracking.record_manual_revert(
             campaign_id,
             recipient_id=dto.recipient_id,
             reply_text=dto.reply_text,
             reply_class=dto.reply_class,
         )
+        return RecordRevertResponse(**res)
 
     async def get_analytics(
         self,
@@ -1129,7 +1138,7 @@ class CampaignController:
         dto: UpdateRecipientEmailRequest,
         *,
         actor: ActorContext,
-    ) -> dict:
+    ) -> UpdateRecipientEmailResponse:
         campaign = await self._campaigns.get_campaign(campaign_id)
         self._guards.check_pre(
             actor=actor,
@@ -1147,7 +1156,9 @@ class CampaignController:
             written_by=actor.actor_id,
             problem=None,
         )
-        return {"campaign_id": campaign_id, "recipient_id": recipient_id, "updated": True}
+        return UpdateRecipientEmailResponse(
+            campaign_id=campaign_id, recipient_id=recipient_id, updated=True
+        )
 
     async def delete_recipient(
         self,

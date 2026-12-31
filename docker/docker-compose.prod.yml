@@ -60,6 +60,8 @@ services:
       - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-}
       - AGENT_SERVICE_URL=${AGENT_SERVICE_URL:-http://agent-service:8100}
       - AGENT_SERVICE_TOKEN=${AGENT_SERVICE_TOKEN:-}
+      - CONTENT_STUDIO_MODE=${CONTENT_STUDIO_MODE:-external}
+      - CONTENT_STUDIO_URL=${CONTENT_STUDIO_URL:-http://content-studio:8200}
       - LLM_PROVIDER=${LLM_PROVIDER:-}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - GROQ_API_KEY=${GROQ_API_KEY:-}
@@ -127,6 +129,43 @@ services:
           memory: 384M
           pids: 256
 
+  content-studio:
+    <<: *ours
+    networks: [default, edge]
+    # Standalone Content Studio microservice (video, carousels, industry news,
+    # social publishing, OBS device endpoints /obs/v1/*). Uses the shared SHA-tagged
+    # ECR image by default; override CONTENT_STUDIO_ECR_IMAGE once a dedicated ECR
+    # repo builds apps/content_studio/Dockerfile separately.
+    image: ${CONTENT_STUDIO_ECR_IMAGE:-${ECR_IMAGE:-deeptech-outreach:latest}}
+    command: ["uvicorn", "apps.content_studio.main:app", "--host", "0.0.0.0", "--port", "8200", "--no-server-header"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8200/livez', timeout=3)\""]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    environment:
+      - APP_ENV=production
+      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      - CORE_API_URL=${CORE_API_URL:-http://api:8000}
+      - AGENT_SERVICE_TOKEN=${AGENT_SERVICE_TOKEN:-}
+      - SECRET_KEY=${SECRET_KEY}
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-}
+      - JOB_EXCLUDE_KINDS=heavy
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+    depends_on:
+      - db
+      - api
+    volumes:
+      - app_data:/app/data
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          pids: 256
+
   # HTTPS. Runs only when site.conf on the server names a domain.
   caddy:
     <<: *hardened
@@ -154,6 +193,7 @@ services:
       retries: 3
     depends_on:
       - api
+      - content-studio
     deploy:
       resources:
         limits:
@@ -194,6 +234,8 @@ services:
       - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-}
       - AGENT_SERVICE_URL=${AGENT_SERVICE_URL:-http://agent-service:8100}
       - AGENT_SERVICE_TOKEN=${AGENT_SERVICE_TOKEN:-}
+      - CONTENT_STUDIO_MODE=${CONTENT_STUDIO_MODE:-external}
+      - CONTENT_STUDIO_URL=${CONTENT_STUDIO_URL:-http://content-studio:8200}
       - LLM_PROVIDER=${LLM_PROVIDER:-}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - GROQ_API_KEY=${GROQ_API_KEY:-}

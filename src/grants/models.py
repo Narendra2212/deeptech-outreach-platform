@@ -152,7 +152,9 @@ class GrantExpense(Base):
     application_id: Mapped[int] = mapped_column(
         ForeignKey("grant_applications.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    budget_line_id: Mapped[int] = mapped_column(ForeignKey("grant_budget_lines.id"), nullable=False)
+    budget_line_id: Mapped[int] = mapped_column(
+        ForeignKey("grant_budget_lines.id"), nullable=False, index=True
+    )
     amount: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
     spent_on: Mapped[date] = mapped_column(Date, nullable=False)
     #: The purchase invoice or payment. One document is charged once.

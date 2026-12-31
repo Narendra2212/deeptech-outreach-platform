@@ -30,6 +30,39 @@ MAX_TOOL_OUTPUT_CHARS = 8_000
 class PlatformBridgePort(Protocol):
     """Port for Platform HTTP proxy tools (zero SQLAlchemy inside apps/agent_service)."""
 
+    async def get_workspace_snapshot(
+        self,
+        *,
+        caller_actor: str,
+        caller_permissions: list[str],
+    ) -> dict[str, Any]: ...
+
+    async def list_campaigns(
+        self,
+        *,
+        caller_actor: str,
+        caller_permissions: list[str],
+        limit: int = 15,
+    ) -> dict[str, Any]: ...
+
+    async def search_crm(
+        self,
+        *,
+        query: str,
+        caller_actor: str,
+        caller_permissions: list[str],
+        limit: int = 10,
+    ) -> dict[str, Any]: ...
+
+    async def search_investors(
+        self,
+        *,
+        query: str,
+        caller_actor: str,
+        caller_permissions: list[str],
+        limit: int = 10,
+    ) -> dict[str, Any]: ...
+
     async def get_financial_facts(
         self,
         *,
