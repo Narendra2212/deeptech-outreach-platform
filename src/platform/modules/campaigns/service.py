@@ -269,6 +269,33 @@ class CampaignTrackingService:
             return await self._tracking.approve_campaign_messages(campaign_id, approver=approver)
         return 0
 
+    async def approve_recipient_email(
+        self,
+        *,
+        campaign_id: int,
+        recipient_id: int,
+        approver: str,
+    ) -> dict:
+        await self._campaigns.get_campaign(campaign_id)
+        if not hasattr(self._tracking, "approve_recipient_email"):
+            raise ConflictError("Single-recipient approval is not supported by this repository.")
+        res = await self._tracking.approve_recipient_email(
+            campaign_id=campaign_id,
+            recipient_id=recipient_id,
+            approver=approver,
+        )
+        if res is None:
+            raise NotFoundError(
+                f"No unsent draft found for recipient {recipient_id} in campaign {campaign_id}."
+            )
+        return {
+            "campaign_id": campaign_id,
+            "recipient_id": recipient_id,
+            "approved": True,
+            "approved_by": res["approved_by"],
+            "approved_at": res["approved_at"],
+        }
+
     async def enqueue_dispatch(
         self,
         campaign_id: int,
@@ -768,6 +795,8 @@ class CampaignTrackingService:
         sent_rows = [e for e in emails if e.status in {"sent", "reverted"}]
         reverted_rows = [e for e in emails if e.reverted]
         queued_rows = [e for e in emails if e.status == "queued"]
+        approved_ready_count = sum(1 for e in queued_rows if e.is_approved)
+        pending_approval_count = sum(1 for e in queued_rows if not e.is_approved)
         failed_rows = [e for e in emails if e.status == "failed"]
         ambiguous_rows = [e for e in emails if e.status == "ambiguous"]
         suppressed_rows = [e for e in emails if e.status == "suppressed"]
@@ -812,6 +841,8 @@ class CampaignTrackingService:
                 "total_recipients": total,
                 "sent": sent_count,
                 "queued": len(queued_rows),
+                "approved_ready": approved_ready_count,
+                "pending_approval": pending_approval_count,
                 "failed": len(failed_rows),
                 "ambiguous": len(ambiguous_rows),
                 "suppressed": len(suppressed_rows),

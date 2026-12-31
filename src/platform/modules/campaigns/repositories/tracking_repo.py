@@ -278,6 +278,58 @@ class SqlAlchemyCampaignTrackingRepository:
         await self._session.flush()
         return approved
 
+    async def approve_recipient_email(
+        self,
+        *,
+        campaign_id: int,
+        recipient_id: int,
+        approver: str,
+    ) -> dict | None:
+        now = utcnow()
+        rec = await self._session.get(CampaignRecipient, recipient_id)
+        if rec is None or rec.campaign_id != campaign_id:
+            return None
+        msg = await self._session.scalar(
+            select(OutreachMessage)
+            .where(
+                OutreachMessage.campaign_recipient_id == recipient_id,
+                OutreachMessage.state.in_([MessageState.DRAFT, MessageState.APPROVED]),
+            )
+            .order_by(OutreachMessage.sequence_step.desc(), OutreachMessage.id.desc())
+            .limit(1)
+        )
+        if msg is None:
+            return None
+
+        digest = content_sha256(msg.subject, msg.body_text)
+        existing = await self._session.scalar(
+            select(OutreachApproval)
+            .where(
+                OutreachApproval.message_id == msg.id,
+                OutreachApproval.content_sha256 == digest,
+                OutreachApproval.status == ApprovalStatus.ACTIVE,
+            )
+            .order_by(OutreachApproval.approved_at.desc())
+            .limit(1)
+        )
+        if existing is None:
+            approval = OutreachApproval(
+                message_id=msg.id,
+                content_sha256=digest,
+                approved_by=approver,
+                approved_at=now,
+                status=ApprovalStatus.ACTIVE,
+            )
+            self._session.add(approval)
+            approved_by = approver
+            approved_at = now
+        else:
+            approved_by = existing.approved_by
+            approved_at = existing.approved_at
+        msg.state = MessageState.APPROVED
+        await self._session.flush()
+        return {"approved_by": approved_by, "approved_at": approved_at}
+
     async def reserve_dispatch(
         self,
         *,
@@ -578,8 +630,9 @@ class SqlAlchemyCampaignTrackingRepository:
         limit: int = 200,
     ) -> list[dict]:
         stmt = (
-            select(SendLedger, OutreachMessage, Campaign)
+            select(SendLedger, OutreachMessage, Campaign, OutreachApproval)
             .outerjoin(OutreachMessage, OutreachMessage.id == SendLedger.message_id)
+            .outerjoin(OutreachApproval, OutreachApproval.id == SendLedger.approval_id)
             .outerjoin(
                 CampaignRecipient,
                 CampaignRecipient.id == OutreachMessage.campaign_recipient_id,
@@ -590,7 +643,12 @@ class SqlAlchemyCampaignTrackingRepository:
         )
         if search and search.strip():
             needle = f"%{search.strip().lower()}%"
-            stmt = stmt.where(func.lower(SendLedger.recipient_normalized).like(needle))
+            stmt = stmt.where(
+                or_(
+                    func.lower(SendLedger.recipient_normalized).like(needle),
+                    func.lower(func.coalesce(OutreachMessage.subject, "")).like(needle),
+                )
+            )
         if status and status.strip():
             stmt = stmt.where(SendLedger.dispatch_status == DispatchStatus(status.strip().lower()))
         if days is not None and days > 0:
@@ -598,27 +656,56 @@ class SqlAlchemyCampaignTrackingRepository:
             stmt = stmt.where(SendLedger.reserved_at >= cutoff)
 
         rows = (await self._session.execute(stmt)).all()
-        return [
-            {
-                "ledger_id": ledger.id,
-                "campaign_id": camp.id if camp else None,
-                "campaign_name": camp.name if camp else None,
-                "recipient_email": ledger.recipient_address,
-                "subject": msg.subject if msg else None,
-                "sequence_step": ledger.sequence_step,
-                "provider": ledger.provider,
-                "status": (
-                    ledger.dispatch_status.value
-                    if hasattr(ledger.dispatch_status, "value")
-                    else str(ledger.dispatch_status)
-                ),
-                "sent_at": ledger.completed_at,
-                "reserved_at": ledger.reserved_at,
-                "thread_id": ledger.thread_id,
-                "error_detail": ledger.error_detail,
-            }
-            for ledger, msg, camp in rows
-        ]
+        contact_cache: dict[int, tuple[str | None, str | None]] = {}
+        investor_cache: dict[int, tuple[str | None, str | None]] = {}
+        items: list[dict] = []
+        for ledger, msg, camp, approval in rows:
+            recipient_name: str | None = None
+            organization: str | None = None
+            if msg and msg.sales_contact_id:
+                cid = msg.sales_contact_id
+                if cid not in contact_cache:
+                    summary = await self._crm.get_contact_summary(cid)
+                    contact_cache[cid] = (
+                        (summary.full_name, summary.organization) if summary else (None, None)
+                    )
+                recipient_name, organization = contact_cache[cid]
+            elif msg and msg.recipient_person_id:
+                pid = msg.recipient_person_id
+                if pid not in investor_cache:
+                    summary = await self._investors.get_investor_summary(pid)
+                    investor_cache[pid] = (
+                        (summary.full_name, summary.organization) if summary else (None, None)
+                    )
+                recipient_name, organization = investor_cache[pid]
+
+            items.append(
+                {
+                    "ledger_id": ledger.id,
+                    "campaign_id": camp.id if camp else None,
+                    "campaign_name": camp.name if camp else None,
+                    "recipient_email": ledger.recipient_address,
+                    "recipient_name": recipient_name,
+                    "organization": organization,
+                    "subject": msg.subject if msg else None,
+                    "body_text": msg.body_text if msg else None,
+                    "sequence_step": ledger.sequence_step,
+                    "provider": ledger.provider,
+                    "status": (
+                        ledger.dispatch_status.value
+                        if hasattr(ledger.dispatch_status, "value")
+                        else str(ledger.dispatch_status)
+                    ),
+                    "sent_at": ledger.completed_at,
+                    "reserved_at": ledger.reserved_at,
+                    "thread_id": ledger.thread_id,
+                    "rfc_message_id": ledger.rfc_message_id,
+                    "approved_by": approval.approved_by if approval else None,
+                    "approved_at": approval.approved_at if approval else None,
+                    "error_detail": ledger.error_detail,
+                }
+            )
+        return items
 
     async def record_dispatch_result(
         self,
@@ -749,6 +836,25 @@ class SqlAlchemyCampaignTrackingRepository:
             )
         ).all()
 
+        # Batch-load active content-hash approvals for all messages in 1 query (zero N+1)
+        msg_ids = [msg.id for _rec, msg, _ledger in rows if msg is not None]
+        approvals_by_key: dict[tuple[int, str], OutreachApproval] = {}
+        if msg_ids:
+            active_approvals = (
+                await self._session.scalars(
+                    select(OutreachApproval)
+                    .where(
+                        OutreachApproval.message_id.in_(msg_ids),
+                        OutreachApproval.status == ApprovalStatus.ACTIVE,
+                    )
+                    .order_by(OutreachApproval.approved_at.desc())
+                )
+            ).all()
+            for ap in active_approvals:
+                key = (ap.message_id, ap.content_sha256)
+                if key not in approvals_by_key:
+                    approvals_by_key[key] = ap
+
         records: list[EmailTrackingRecord] = []
         for rec, msg, ledger in rows:
             full_name = "Recipient"
@@ -792,6 +898,12 @@ class SqlAlchemyCampaignTrackingRepository:
             else:
                 status = "queued"
 
+            active_approval = (
+                approvals_by_key.get((msg.id, content_sha256(msg.subject, msg.body_text)))
+                if msg is not None
+                else None
+            )
+
             records.append(
                 EmailTrackingRecord(
                     recipient_id=rec.id,
@@ -805,6 +917,9 @@ class SqlAlchemyCampaignTrackingRepository:
                     body_preview=(msg.body_text[:180] if msg and msg.body_text else ""),
                     body_text=(msg.body_text if msg and msg.body_text else ""),
                     note=rec.note,
+                    is_approved=active_approval is not None,
+                    approved_by=active_approval.approved_by if active_approval else None,
+                    approved_at=active_approval.approved_at if active_approval else None,
                     status=status,  # type: ignore[arg-type]
                     sent_at=ledger.completed_at if ledger else None,
                     provider=ledger.provider if ledger else None,

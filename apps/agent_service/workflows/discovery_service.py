@@ -356,14 +356,33 @@ class ProspectDiscoveryService:
             except Exception as exc:
                 skipped.append({"url": url, "reason": str(exc)[:180]})
 
+        has_search_key = bool(
+            os.getenv("TAVILY_API_KEY", "").strip() or os.getenv("SERPAPI_KEY", "").strip()
+        )
+        if prospects:
+            jelly_msg = (
+                f"Scraped {scanned} site(s) and found {len(prospects)} verified contact(s) "
+                "ready for personalized outreach!"
+            )
+            jelly_expr = "excited"
+        elif not req.seed_urls and not has_search_key:
+            jelly_msg = (
+                f"Scanned {scanned} site(s) with 0 contacts — TAVILY_API_KEY and SERPAPI_KEY are "
+                "not configured (DuckDuckGo fallback may be rate-limited). Add a search key in "
+                "Settings or paste direct VC URLs."
+            )
+            jelly_expr = "alert"
+        else:
+            jelly_msg = (
+                f"Scanned {scanned} site(s) — add seed VC/company URLs or broaden the query "
+                "to find published contacts."
+            )
+            jelly_expr = "curious"
+
         jelly = JellySignalDTO(
             character=req.character,
-            expression="excited" if prospects else "curious",
-            message=(
-                f"Scraped {scanned} site(s) and found {len(prospects)} verified contact(s) ready for personalized outreach!"
-                if prospects
-                else f"Scanned {scanned} site(s) — add seed VC/company URLs or broaden the query to find published contacts."
-            ),
+            expression=jelly_expr,
+            message=jelly_msg,
         )
         return ScrapeDiscoverResponse(
             trace_id=req.trace_id,

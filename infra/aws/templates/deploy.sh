@@ -106,10 +106,24 @@ if [ -z "$SECRET_ENCRYPTION_KEY" ]; then
   exit 1
 fi
 OPENAI_API_KEY=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("openai_api_key",""))')
-GOOGLE_API_KEY=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("google_api_key",""))')
-GOOGLE_CSE_ID=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("google_cse_id",""))')
-BING_API_KEY=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("bing_api_key",""))')
+GEMINI_API_KEY=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("gemini_api_key",""))')
+GROQ_API_KEY=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("groq_api_key",""))')
+XAI_API_KEY=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("xai_api_key",""))')
+LLM_PROVIDER=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("llm_provider","auto"))')
+TAVILY_API_KEY=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("tavily_api_key",""))')
 SERPAPI_KEY=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("serpapi_key",""))')
+SMTP_HOST=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("smtp_host",""))')
+SMTP_PORT=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("smtp_port","465"))')
+SMTP_USER=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("smtp_user",""))')
+SMTP_PASSWORD=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("smtp_password",""))')
+SMTP_FROM=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("smtp_from",""))')
+IMAP_HOST=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("imap_host",""))')
+IMAP_PORT=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("imap_port","993"))')
+DEFAULT_MAIL_CHANNEL=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("default_mail_channel",""))')
+AGENT_SERVICE_TOKEN=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("agent_service_token",""))')
+if [ -z "$AGENT_SERVICE_TOKEN" ]; then
+  AGENT_SERVICE_TOKEN=$(SECRET_KEY="$SECRET_KEY" python3 -c 'import hashlib,hmac,os; print(hmac.new(os.environ["SECRET_KEY"].encode(), b"aerora-agent-service-token", hashlib.sha256).hexdigest())')
+fi
 ALLOW_SHARED_API_KEY=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(str(json.load(sys.stdin).get("allow_shared_api_key",True)).lower())')
 PUBLIC_BASE_URL=$(echo "$APP_SECRET_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("public_base_url",""))')
 
@@ -123,11 +137,23 @@ POSTGRES_DB=$POSTGRES_DB
 SECRET_KEY=$SECRET_KEY
 API_KEY=$API_KEY
 SECRET_ENCRYPTION_KEY=$SECRET_ENCRYPTION_KEY
+AGENT_SERVICE_URL=http://agent-service:8100
+AGENT_SERVICE_TOKEN=$AGENT_SERVICE_TOKEN
+LLM_PROVIDER=$LLM_PROVIDER
+GEMINI_API_KEY=$GEMINI_API_KEY
+GROQ_API_KEY=$GROQ_API_KEY
+XAI_API_KEY=$XAI_API_KEY
 OPENAI_API_KEY=$OPENAI_API_KEY
-GOOGLE_API_KEY=$GOOGLE_API_KEY
-GOOGLE_CSE_ID=$GOOGLE_CSE_ID
-BING_API_KEY=$BING_API_KEY
+TAVILY_API_KEY=$TAVILY_API_KEY
 SERPAPI_KEY=$SERPAPI_KEY
+SMTP_HOST=$SMTP_HOST
+SMTP_PORT=$SMTP_PORT
+SMTP_USER=$SMTP_USER
+SMTP_PASSWORD=$SMTP_PASSWORD
+SMTP_FROM=$SMTP_FROM
+IMAP_HOST=$IMAP_HOST
+IMAP_PORT=$IMAP_PORT
+DEFAULT_MAIL_CHANNEL=$DEFAULT_MAIL_CHANNEL
 ALLOW_SHARED_API_KEY=$ALLOW_SHARED_API_KEY
 PUBLIC_BASE_URL=$PUBLIC_BASE_URL
 ECR_IMAGE=$ECR_REPOSITORY_URL:$IMAGE_TAG

@@ -39,6 +39,7 @@ from src.platform.modules.campaigns.schemas import (
     AIScrapeCampaignRequest,
     AIScrapeCampaignResponse,
     ApproveMessagesResponse,
+    ApproveRecipientEmailResponse,
     CampaignAnalyticsResponse,
     CampaignListResponse,
     CampaignResponse,
@@ -924,6 +925,9 @@ class CampaignController:
                     body_preview=e.body_preview,
                     body_text=e.body_text,
                     note=e.note,
+                    is_approved=e.is_approved,
+                    approved_by=e.approved_by,
+                    approved_at=e.approved_at,
                     status=e.status,
                     sent_at=e.sent_at,
                     provider=e.provider,
@@ -1159,6 +1163,30 @@ class CampaignController:
         return UpdateRecipientEmailResponse(
             campaign_id=campaign_id, recipient_id=recipient_id, updated=True
         )
+
+    async def approve_recipient_email(
+        self,
+        campaign_id: int,
+        recipient_id: int,
+        *,
+        actor: ActorContext,
+    ) -> ApproveRecipientEmailResponse:
+        """HUMAN-ONLY action — bind SHA-256 content approval to a single recipient draft."""
+        campaign = await self._campaigns.get_campaign(campaign_id)
+        self._guards.check_pre(
+            actor=actor,
+            policy=ActionPolicy(
+                action="campaigns.approve_email",
+                required_permission=f"{campaign.area}.approve",
+                allow_agent=False,
+            ),
+        )
+        res = await self._tracking.approve_recipient_email(
+            campaign_id=campaign_id,
+            recipient_id=recipient_id,
+            approver=actor.actor_id,
+        )
+        return ApproveRecipientEmailResponse(**res)
 
     async def delete_recipient(
         self,

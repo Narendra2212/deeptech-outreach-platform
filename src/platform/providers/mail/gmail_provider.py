@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from typing import Literal
 
 from src.integrations.gmail import (
     GmailAuthError,
@@ -14,6 +15,7 @@ from src.integrations.gmail import (
 from src.platform.errors import ExternalServiceError
 from src.platform.providers.mail.base import (
     InboundReplyRecord,
+    MailboxMessageRecord,
     MailAmbiguousError,
     MailChannelAbstract,
     MailPreDispatchError,
@@ -99,3 +101,34 @@ class GmailChannelProvider(MailChannelAbstract):
             ]
         except (GmailAuthError, GmailTransientError) as exc:
             raise ExternalServiceError(f"Gmail reply sync failed: {exc}") from exc
+
+    async def fetch_mailbox_messages(
+        self,
+        *,
+        folder: Literal["sent", "inbox"] = "sent",
+        limit: int = 25,
+    ) -> tuple[list[MailboxMessageRecord], bool, str | None]:
+        try:
+            creds = GmailCredentials.from_settings()
+            client = GmailClient(creds)
+            raw_items = await client.list_mailbox_messages(folder=folder, limit=limit)
+            records = [
+                MailboxMessageRecord(
+                    provider_message_id=item["provider_message_id"],
+                    folder=folder,
+                    sender=item["sender"],
+                    recipient=item["recipient"],
+                    subject=item["subject"],
+                    body_text=item["body_text"],
+                    snippet=item["snippet"],
+                    sent_at=item["sent_at"],
+                    thread_id=item.get("thread_id"),
+                    rfc_message_id=item.get("rfc_message_id"),
+                )
+                for item in raw_items
+            ]
+            return records, True, None
+        except GmailAuthError as exc:
+            return [], False, str(exc)
+        except GmailTransientError as exc:
+            return [], True, f"Gmail mailbox fetch failed: {exc}"

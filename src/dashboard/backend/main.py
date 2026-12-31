@@ -84,6 +84,13 @@ async def lifespan(app: FastAPI):
         except Exception as exc:  # noqa: BLE001 - startup must not be blocked
             logger.warning("Could not load stored credentials", error=str(exc))
 
+    try:
+        from src.platform.clients.agent_client import sync_agent_credentials_from_env
+
+        await sync_agent_credentials_from_env(app.state.platform_container.agent_client)
+    except Exception as exc:  # noqa: BLE001 - best effort
+        logger.warning("Could not sync credentials to agent-service on startup", error=str(exc))
+
     if not settings.is_content_studio_external:
         await run_in_threadpool(content_studio.start)
     else:
@@ -161,8 +168,9 @@ app.add_middleware(Limits, settings=settings)
 
 @app.get("/", include_in_schema=False)
 async def root() -> RedirectResponse:
-    """Send browsers to the interface."""
-    return RedirectResponse(url="/ui/", status_code=307)
+    """Send browsers to the configured primary interface (/app/ in prod, /ui/ in legacy/test mode)."""
+    target = "/app/" if get_settings().primary_ui_path.rstrip("/") == "/app" else "/ui/"
+    return RedirectResponse(url=target, status_code=307)
 
 
 if FRONTEND_DIR.is_dir():

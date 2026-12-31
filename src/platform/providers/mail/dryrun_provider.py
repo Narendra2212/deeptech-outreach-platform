@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+from typing import Literal
 import uuid
 
 from src.platform.providers.mail.base import (
     InboundReplyRecord,
+    MailboxMessageRecord,
     MailChannelAbstract,
     MailSendReceipt,
     register_mail_channel,
@@ -67,3 +70,42 @@ class DryRunChannelProvider(MailChannelAbstract):
     async def fetch_replies(self, threads: set[str], *, days: int = 30) -> list[InboundReplyRecord]:
         del days
         return [r for r in self._canned_replies if r.thread_id in threads]
+
+    async def fetch_mailbox_messages(
+        self,
+        *,
+        folder: Literal["sent", "inbox"] = "sent",
+        limit: int = 25,
+    ) -> tuple[list[MailboxMessageRecord], bool, str | None]:
+        now = datetime.now(UTC).replace(tzinfo=None)
+        if folder == "sent":
+            items = [
+                MailboxMessageRecord(
+                    provider_message_id=f"dry-msg-{idx}",
+                    folder="sent",
+                    sender="dry-run@local",
+                    recipient=entry["recipient"],
+                    subject=entry["subject"],
+                    body_text=entry["body_text"],
+                    snippet=entry["body_text"][:220],
+                    sent_at=now,
+                    thread_id=entry.get("thread_id"),
+                )
+                for idx, entry in enumerate(reversed(self.sent_log[-limit:]), start=1)
+            ]
+            return items, True, None
+        items = [
+            MailboxMessageRecord(
+                provider_message_id=r.provider_message_id,
+                folder="inbox",
+                sender=r.sender,
+                recipient="dry-run@local",
+                subject=r.subject,
+                body_text=r.text,
+                snippet=r.text[:220],
+                sent_at=r.received_at,
+                thread_id=r.thread_id,
+            )
+            for r in self._canned_replies[:limit]
+        ]
+        return items, True, None
