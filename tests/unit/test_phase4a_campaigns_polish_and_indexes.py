@@ -230,6 +230,9 @@ def test_high_traffic_fk_columns_indexed_in_orm_and_migration() -> None:
     for table_name, col_name in expected:
         assert f"ix_{table_name}_{col_name}" in mig_text
 
+    # Guard against accidental unmigrated index drift on investor_meetings.round_id
+    assert Base.metadata.tables["investor_meetings"].c["round_id"].index is not True
+
 
 # ---------------------------------------------------------------------------
 # Task 4: 100% response_model coverage on /api/v2/* & keyset cursor pagination
