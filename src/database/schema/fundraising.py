@@ -635,7 +635,7 @@ class InvestorMeeting(Base, TimestampMixin):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
 
     round_id: Mapped[int | None] = mapped_column(
-        ForeignKey("fundraising_rounds.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("fundraising_rounds.id", ondelete="SET NULL"), nullable=True
     )
     target_id: Mapped[int | None] = mapped_column(
         ForeignKey("investor_targets.id", ondelete="SET NULL"), nullable=True, index=True
