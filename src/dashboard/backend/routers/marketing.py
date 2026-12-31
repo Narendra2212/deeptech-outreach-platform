@@ -394,14 +394,54 @@ async def change_plan(
     return out(plan)
 
 
+@router.get("/studio/status")
+async def studio_status() -> dict[str, object]:
+    """Report Content Studio deployment mode (external microservice vs embedded) & live health."""
+    settings = get_settings()
+    if settings.is_content_studio_external:
+        from src.platform.clients.content_studio_client import HttpContentStudioClient
+
+        client = HttpContentStudioClient(
+            base_url=settings.content_studio_url or "http://content-studio:8200"
+        )
+        healthy = await client.is_healthy()
+        return {
+            "mode": "external",
+            "healthy": healthy,
+            "url_configured": bool(settings.content_studio_url),
+        }
+    return {"mode": "embedded", "healthy": True, "url_configured": False}
+
+
 @router.post("/studio/open", status_code=204)
 async def open_studio(request: Request, caller: Caller, session: Session) -> Response:
     """Sign the caller in to the content studio, whose pages use a cookie."""
+    settings = get_settings()
     known = caller.user_id is not None
-    if not known and (get_settings().api_key or not get_settings().is_development):
+    if not known and (settings.api_key or not settings.is_development):
         raise HTTPException(403, "Sign in with your own account to use the content studio")
     name = (await session.get(User, caller.user_id)).full_name if known else caller.name
-    token = await run_in_threadpool(gateway.open_for, caller, name, request)
+    if settings.is_content_studio_external:
+        from src.core.middleware import caller_address
+        from src.platform.clients.content_studio_client import HttpContentStudioClient
+
+        role = gateway.role_for(caller)
+        if not role:
+            raise HTTPException(403, "You do not have permission to open Content Studio")
+        client = HttpContentStudioClient(
+            base_url=settings.content_studio_url or "http://content-studio:8200"
+        )
+        token = await client.open_session(
+            email=caller.name,
+            name=name,
+            role=role,
+            platform_user_id=caller.user_id,
+            platform_session_id=caller.session_id,
+            client_ip=caller_address(request) or "",
+            user_agent=(request.headers.get("user-agent") or "")[:200],
+        )
+    else:
+        token = await run_in_threadpool(gateway.open_for, caller, name, request)
     response = Response(status_code=204)
     studio_auth.set_session_cookie(response, token, request)
     return response

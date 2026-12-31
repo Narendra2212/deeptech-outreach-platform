@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -68,6 +68,28 @@ class CampaignListResponse(BaseModel):
     total: int
     limit: int
     offset: int
+    next_cursor: int | None = None
+
+
+class MailChannelsResponse(BaseModel):
+    channels: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class ApproveMessagesResponse(BaseModel):
+    campaign_id: int
+    approved_messages: int
+
+
+class RecordRevertResponse(BaseModel):
+    campaign_id: int
+    recipient_id: int
+    reply_class: str
+
+
+class UpdateRecipientEmailResponse(BaseModel):
+    campaign_id: int
+    recipient_id: int
+    updated: bool
 
 
 class AIDraftCampaignRequest(StrictDTO):

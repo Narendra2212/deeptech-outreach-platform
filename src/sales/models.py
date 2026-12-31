@@ -385,7 +385,7 @@ class SalesActivity(Base):
         ForeignKey("sales_accounts.id", ondelete="CASCADE"), nullable=False
     )
     contact_id: Mapped[int | None] = mapped_column(
-        ForeignKey("sales_contacts.id", ondelete="SET NULL"), nullable=True
+        ForeignKey("sales_contacts.id", ondelete="SET NULL"), nullable=True, index=True
     )
     lead_id: Mapped[int | None] = mapped_column(
         ForeignKey("sales_leads.id", ondelete="SET NULL"), nullable=True, index=True

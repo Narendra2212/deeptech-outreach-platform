@@ -1,4 +1,4 @@
-"""Automated AST architecture-boundary tests enforcing AGENTS.md & HIMS rules.
+"""Automated AST architecture-boundary tests enforcing AGENTS.md rules.
 
 Fails CI immediately if:
 1. Any production file under src/platform/ imports apps.agent_service.
@@ -40,8 +40,15 @@ def _imports_in(path: Path) -> set[str]:
 def test_platform_never_imports_agent_service():
     for py_file in Path("src").rglob("*.py"):
         imports = _imports_in(py_file)
-        bad = [m for m in imports if m == "apps.agent_service" or m.startswith("apps.agent_service.")]
-        assert not bad, f"{py_file} must not import apps.agent_service in production: {bad}"
+        bad = [
+            m
+            for m in imports
+            if m == "apps.agent_service"
+            or m.startswith("apps.agent_service.")
+            or m == "apps.content_studio"
+            or m.startswith("apps.content_studio.")
+        ]
+        assert not bad, f"{py_file} must not import standalone apps/* services in production: {bad}"
 
 
 def test_agent_service_never_imports_src_or_sqlalchemy():
@@ -56,12 +63,14 @@ def test_agent_service_never_imports_src_or_sqlalchemy():
 
 
 def test_campaigns_repository_has_no_cross_module_orm_imports():
-    repo_file = Path("src/platform/modules/campaigns/repository.py")
-    imports = _imports_in(repo_file)
-    forbidden = [
-        m for m in imports if m.startswith("src.sales") or m.startswith("src.investors")
-    ]
-    assert not forbidden, f"campaigns/repository.py must use directory ports, not {forbidden}"
+    repo_files = [Path("src/platform/modules/campaigns/repository.py")]
+    repo_files.extend(sorted(Path("src/platform/modules/campaigns/repositories").glob("*.py")))
+    for repo_file in repo_files:
+        imports = _imports_in(repo_file)
+        forbidden = [
+            m for m in imports if m.startswith("src.sales") or m.startswith("src.investors")
+        ]
+        assert not forbidden, f"{repo_file} must use directory ports, not {forbidden}"
 
 
 def test_campaigns_non_infra_layers_have_no_sqlalchemy_and_router_has_no_commit():

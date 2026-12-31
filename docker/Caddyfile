@@ -19,5 +19,14 @@
 	request_body {
 		max_size 25MB
 	}
-	reverse_proxy api:8000
+
+	# Standalone Content Studio microservice routes (keeps existing URLs & OBS /obs/v1/* intact)
+	@studio path /admin /admin/* /approvals /approvals/* /industry-news /industry-news/* /media/grant /media/grant/* /public/blog-feed.json /legal /legal/* /s /s/* /obs/v1 /obs/v1/* /jobs /jobs/* /creative/sweep /creative/sweep/* /publishing/prepare /publishing/prepare/* /api/v1 /api/v1/* /logout
+	handle @studio {
+		reverse_proxy content-studio:8200
+	}
+
+	handle {
+		reverse_proxy api:8000
+	}
 }

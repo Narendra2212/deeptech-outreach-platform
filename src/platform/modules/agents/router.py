@@ -46,40 +46,68 @@ class RunAgentDTO(BaseModel):
     max_steps: int = Field(default=6, ge=1, le=12)
 
 
+class PersonasListResponse(BaseModel):
+    total: int
+    items: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class SkillsListResponse(BaseModel):
+    packs: list[str] = Field(default_factory=list)
+    total: int = 0
+    items: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class ToolsListResponse(BaseModel):
+    total: int = 0
+    items: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class ProvidersListResponse(BaseModel):
+    active: dict[str, Any] = Field(default_factory=dict)
+    providers: list[dict[str, Any]] = Field(default_factory=list)
+
+
 @router.get(
     "/personas",
+    response_model=PersonasListResponse,
     dependencies=[Depends(require_policy(Action.READ, Section.AGENTS))],
 )
-async def list_personas(request: Request) -> dict[str, object]:
+async def list_personas(request: Request) -> PersonasListResponse:
     items = await _container(request).agent_client.list_characters()
-    return {"total": len(items), "items": [c.model_dump() for c in items]}
+    return PersonasListResponse(total=len(items), items=[c.model_dump() for c in items])
 
 
 @router.get(
     "/skills",
+    response_model=SkillsListResponse,
     dependencies=[Depends(require_policy(Action.READ, Section.AGENTS))],
 )
 async def list_skills(
     request: Request,
     pack: str | None = Query(default=None),
-) -> dict[str, Any]:
-    return await _container(request).agent_client.list_skills(pack=pack)
+) -> SkillsListResponse:
+    data = await _container(request).agent_client.list_skills(pack=pack)
+    return SkillsListResponse(**data)
 
 
 @router.get(
     "/tools",
+    response_model=ToolsListResponse,
     dependencies=[Depends(require_policy(Action.READ, Section.AGENTS))],
 )
-async def list_tools(request: Request) -> dict[str, Any]:
-    return await _container(request).agent_client.list_tools()
+async def list_tools(request: Request) -> ToolsListResponse:
+    data = await _container(request).agent_client.list_tools()
+    return ToolsListResponse(**data)
 
 
 @router.get(
     "/providers",
+    response_model=ProvidersListResponse,
     dependencies=[Depends(require_policy(Action.READ, Section.AGENTS))],
 )
-async def list_providers(request: Request) -> dict[str, Any]:
-    return await _container(request).agent_client.list_providers()
+async def list_providers(request: Request) -> ProvidersListResponse:
+    data = await _container(request).agent_client.list_providers()
+    return ProvidersListResponse(**data)
 
 
 @router.post(

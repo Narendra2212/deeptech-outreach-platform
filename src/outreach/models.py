@@ -66,7 +66,7 @@ class Campaign(Base, Stamped):
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     audience: Mapped[Audience] = mapped_column(str_enum(Audience), nullable=False, index=True)
     round_id: Mapped[int | None] = mapped_column(
-        ForeignKey("fundraising_rounds.id", ondelete="SET NULL"), nullable=True
+        ForeignKey("fundraising_rounds.id", ondelete="SET NULL"), nullable=True, index=True
     )
     state: Mapped[CampaignState] = mapped_column(
         str_enum(CampaignState), nullable=False, default=CampaignState.DRAFT, index=True
@@ -132,13 +132,13 @@ class CampaignRecipient(Base, Stamped):
         ForeignKey("sales_contacts.id", ondelete="CASCADE"), nullable=True, index=True
     )
     lead_id: Mapped[int | None] = mapped_column(
-        ForeignKey("sales_leads.id", ondelete="CASCADE"), nullable=True
+        ForeignKey("sales_leads.id", ondelete="CASCADE"), nullable=True, index=True
     )
     person_id: Mapped[int | None] = mapped_column(
         ForeignKey("investor_people.id", ondelete="CASCADE"), nullable=True, index=True
     )
     target_id: Mapped[int | None] = mapped_column(
-        ForeignKey("investor_targets.id", ondelete="CASCADE"), nullable=True
+        ForeignKey("investor_targets.id", ondelete="CASCADE"), nullable=True, index=True
     )
     state: Mapped[RecipientState] = mapped_column(
         str_enum(RecipientState), nullable=False, default=RecipientState.READY, index=True
@@ -179,13 +179,13 @@ class CampaignProspect(Base, Stamped):
         ForeignKey("sales_accounts.id", ondelete="CASCADE"), nullable=True, index=True
     )
     lead_id: Mapped[int | None] = mapped_column(
-        ForeignKey("sales_leads.id", ondelete="CASCADE"), nullable=True
+        ForeignKey("sales_leads.id", ondelete="CASCADE"), nullable=True, index=True
     )
     firm_id: Mapped[int | None] = mapped_column(
         ForeignKey("investor_firms.id", ondelete="CASCADE"), nullable=True, index=True
     )
     target_id: Mapped[int | None] = mapped_column(
-        ForeignKey("investor_targets.id", ondelete="CASCADE"), nullable=True
+        ForeignKey("investor_targets.id", ondelete="CASCADE"), nullable=True, index=True
     )
     #: Word for word from their pages: ``[{"quote", "url"}]``. Nothing the model said itself.
     facts: Mapped[list] = mapped_column(JSON, nullable=False, default=list)

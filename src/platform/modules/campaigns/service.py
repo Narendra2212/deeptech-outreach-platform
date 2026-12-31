@@ -56,7 +56,12 @@ class CampaignService:
         audiences: list[AudienceType],
         limit: int = 50,
         offset: int = 0,
+        cursor: int | None = None,
     ) -> tuple[list[CampaignEntity], int]:
+        if cursor is not None:
+            return await self._repo.list_campaigns(
+                audiences=audiences, limit=limit, offset=offset, cursor=cursor
+            )
         return await self._repo.list_campaigns(audiences=audiences, limit=limit, offset=offset)
 
     async def get_campaign(self, campaign_id: int) -> CampaignEntity:

@@ -1245,7 +1245,7 @@ class OutreachMessage(Base, TimestampMixin):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
 
     round_id: Mapped[int | None] = mapped_column(
-        ForeignKey("fundraising_rounds.id", ondelete="SET NULL"), nullable=True
+        ForeignKey("fundraising_rounds.id", ondelete="SET NULL"), nullable=True, index=True
     )
     target_id: Mapped[int | None] = mapped_column(
         ForeignKey("investor_targets.id", ondelete="SET NULL"), nullable=True, index=True
@@ -1378,11 +1378,13 @@ class SendLedger(Base):
     message_id: Mapped[int] = mapped_column(
         ForeignKey("outreach_messages.id"), nullable=False, unique=True
     )
-    approval_id: Mapped[int] = mapped_column(ForeignKey("outreach_approvals.id"), nullable=False)
+    approval_id: Mapped[int] = mapped_column(
+        ForeignKey("outreach_approvals.id"), nullable=False, index=True
+    )
     approval_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
 
     recipient_person_id: Mapped[int | None] = mapped_column(
-        ForeignKey("investor_people.id"), nullable=True
+        ForeignKey("investor_people.id"), nullable=True, index=True
     )
     recipient_address: Mapped[str] = mapped_column(String(300), nullable=False)
     recipient_normalized: Mapped[str] = mapped_column(String(300), nullable=False)
@@ -1432,7 +1434,7 @@ class InvestorMeeting(Base, TimestampMixin):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
 
     round_id: Mapped[int | None] = mapped_column(
-        ForeignKey("fundraising_rounds.id", ondelete="SET NULL"), nullable=True
+        ForeignKey("fundraising_rounds.id", ondelete="SET NULL"), nullable=True, index=True
     )
     target_id: Mapped[int | None] = mapped_column(
         ForeignKey("investor_targets.id", ondelete="SET NULL"), nullable=True, index=True

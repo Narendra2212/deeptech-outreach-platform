@@ -84,10 +84,17 @@ async def lifespan(app: FastAPI):
         except Exception as exc:  # noqa: BLE001 - startup must not be blocked
             logger.warning("Could not load stored credentials", error=str(exc))
 
-    await run_in_threadpool(content_studio.start)
+    if not settings.is_content_studio_external:
+        await run_in_threadpool(content_studio.start)
+    else:
+        logger.info(
+            "Content Studio running in external microservice mode",
+            url=settings.content_studio_url or "http://content-studio:8200",
+        )
 
     yield
-    content_studio.stop()
+    if not settings.is_content_studio_external:
+        content_studio.stop()
     await engine.dispose()
     logger.info("Application shutdown")
 
@@ -144,8 +151,10 @@ create_default_platform_module().register(app)
 # Everything except the interface's own files and /health needs a signed-in
 # caller with the right permission; see src/core/middleware.py.
 install_guard(app, settings, AsyncSessionLocal)
-# Outside it: the content studio's pages have their own guard (src/content_studio/gateway.py).
-app.add_middleware(Gateway, studio=content_studio.app, platform=app, settings=settings)
+# Outside it: in embedded dev/test mode, Gateway mounts Content Studio in-process.
+# In external microservice mode (prod), Caddy routes Studio paths directly to content-studio:8200.
+if not settings.is_content_studio_external:
+    app.add_middleware(Gateway, studio=content_studio.app, platform=app, settings=settings)
 # Outermost of all, so that a flood costs nothing behind it.
 app.add_middleware(Limits, settings=settings)
 

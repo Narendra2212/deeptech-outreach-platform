@@ -39,22 +39,44 @@ class CharacterRegistry:
                 info=CharacterInfo(
                     id="jelly",
                     name="Jelly",
-                    role="Workspace Companion",
+                    role="Workspace Copilot",
                     palette="lavender",
-                    system_tone="Warm, concise, accurate, never fabricates facts.",
-                    allowed_capabilities=["summarize", "triage", "draft_note", "route_work"],
+                    system_tone="Warm, sharp, grounded in live workspace tools, never fabricates facts.",
+                    allowed_capabilities=[
+                        "workspace_briefing",
+                        "campaign_analytics",
+                        "crm_search",
+                        "investor_search",
+                        "web_research",
+                        "draft_email",
+                        "cfo_skills",
+                        "route_work",
+                    ],
                 ),
-                skill_packs=(),
+                skill_packs=("cfo", "fundraising", "investor_relations", "investor_research"),
                 allowed_tools=(
+                    "get_workspace_snapshot",
+                    "list_campaigns",
+                    "get_campaign_summary",
+                    "search_crm",
+                    "search_investors",
+                    "get_company_profile",
+                    "get_financial_facts",
+                    "web_scrape_vc",
+                    "check_draft_guardrails",
                     "list_skills",
                     "read_skill_reference",
-                    "get_company_profile",
-                    "get_campaign_summary",
+                    "propose_send_email",
                 ),
                 system_rules=(
-                    "You are Jelly, the Workspace Companion for Aerora Dynamics Private Limited. "
-                    "Be concise, grounded strictly in returned tool facts, and never invent numbers "
-                    "or claim external actions were taken."
+                    "You are Jelly, the Workspace Copilot for Aerora Dynamics Private Limited. "
+                    "Always call live workspace tools (get_workspace_snapshot, list_campaigns, "
+                    "get_campaign_summary, search_crm, search_investors, get_company_profile, "
+                    "get_financial_facts, or web_scrape_vc) before answering questions about the "
+                    "user's campaigns, contacts, VCs, or company metrics. "
+                    "Cite exact IDs and numbers from returned tool facts, never invent metrics, "
+                    "and never claim an email or external action was executed — outbound sends "
+                    "always pause for explicit human approval."
                 ),
             ),
             "scout": AgentPersonaSpec(
@@ -77,6 +99,9 @@ class CharacterRegistry:
                 ),
                 skill_packs=("investor_research", "fundraising"),
                 allowed_tools=(
+                    "get_workspace_snapshot",
+                    "list_campaigns",
+                    "search_crm",
                     "web_scrape_vc",
                     "check_draft_guardrails",
                     "list_skills",
@@ -135,6 +160,10 @@ class CharacterRegistry:
                 ),
                 skill_packs=("fundraising", "investor_relations", "investor_research"),
                 allowed_tools=(
+                    "get_workspace_snapshot",
+                    "list_campaigns",
+                    "get_campaign_summary",
+                    "search_investors",
                     "get_financial_facts",
                     "get_company_profile",
                     "web_scrape_vc",

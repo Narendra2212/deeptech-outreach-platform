@@ -130,7 +130,7 @@ jobs:
 
       - name: Test Docker image
         run: |
-          docker run --rm deeptech-outreach:latest python -c "import src.dashboard.backend.main, apps.agent_service.main; print('OK')"
+          docker run --rm deeptech-outreach:latest python -c "import src.dashboard.backend.main, apps.agent_service.main, apps.content_studio.main; print('OK')"
 
       # Everything below only runs on pushes to main -- PRs and pushes to
       # develop build/smoke-test the image but never touch AWS.

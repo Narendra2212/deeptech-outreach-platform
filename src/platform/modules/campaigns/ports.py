@@ -161,9 +161,10 @@ class CampaignRepositoryPort(Protocol):
     async def list_campaigns(
         self,
         *,
-        audiences: list[AudienceType],
+        audiences: list[AudienceType] | None = None,
         limit: int = 50,
         offset: int = 0,
+        cursor: int | None = None,
     ) -> tuple[list[CampaignEntity], int]: ...
 
     async def get_by_id(self, campaign_id: int) -> CampaignEntity | None: ...
