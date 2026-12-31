@@ -1,14 +1,47 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { KeyRound, ShieldCheck } from 'lucide-react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { CheckCircle2, KeyRound, MailCheck, ShieldCheck, UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { api, clearSession, setApiKey, setToken } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 
-type Mode = 'signin' | 'code' | 'forgot' | 'signup' | 'message';
+type Mode = 'signin' | 'code' | 'forgot' | 'signup' | 'join' | 'reset' | 'confirm' | 'message';
+
+interface InvitationMeta {
+  email?: string;
+  full_name?: string;
+  roles?: string[];
+  invited_by?: string;
+}
+
+function parseDeepLink(pathname: string): { mode: 'join' | 'reset' | 'confirm'; token: string } | null {
+  const clean = pathname.replace(/^\/+/, '');
+  const parts = clean.split('/');
+  if (parts.length >= 2 && (parts[0] === 'join' || parts[0] === 'reset' || parts[0] === 'confirm')) {
+    const token = decodeURIComponent(parts.slice(1).join('/')).trim();
+    if (token) return { mode: parts[0], token };
+  }
+  return null;
+}
+
+function safeNextPath(search: string): string | null {
+  const params = new URLSearchParams(search);
+  const raw = (params.get('next') || '').trim();
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//')) return null;
+  return raw;
+}
 
 export function LoginGate() {
   const { refresh } = useAuth();
-  const [mode, setMode] = useState<Mode>('signin');
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const deepLink = useMemo(() => parseDeepLink(location.pathname), [location.pathname]);
+  const nextTarget = useMemo(() => safeNextPath(location.search), [location.search]);
+
+  const [mode, setMode] = useState<Mode>(deepLink?.mode ?? 'signin');
+  const [linkToken, setLinkToken] = useState<string>(deepLink?.token ?? '');
+  const [inviteMeta, setInviteMeta] = useState<InvitationMeta | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [password2, setPassword2] = useState('');
@@ -24,6 +57,30 @@ export function LoginGate() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    if (deepLink) {
+      setMode(deepLink.mode);
+      setLinkToken(deepLink.token);
+      setError(null);
+    }
+  }, [deepLink]);
+
+  useEffect(() => {
+    if (mode !== 'join' || !linkToken) return;
+    setBusy(true);
+    api
+      .post<InvitationMeta>('/api/auth/invitation', { token: linkToken })
+      .then((meta) => {
+        setInviteMeta(meta);
+        if (meta.email) setEmail(meta.email);
+        if (meta.full_name) setFullName(meta.full_name);
+      })
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : 'This invitation link is invalid or expired.');
+      })
+      .finally(() => setBusy(false));
+  }, [mode, linkToken]);
+
+  useEffect(() => {
     api
       .get<{ sign_up?: boolean; first_run?: boolean }>('/api/auth/options')
       .then((opts) => {
@@ -32,6 +89,22 @@ export function LoginGate() {
       })
       .catch(() => {});
   }, []);
+
+  const afterSignedIn = async () => {
+    await refresh();
+    if (nextTarget) {
+      if (nextTarget.startsWith('/admin') || nextTarget.startsWith('/approvals') || nextTarget.startsWith('/industry-news')) {
+        try {
+          await api.post('/api/marketing/studio/open', {});
+          window.location.assign(nextTarget);
+          return;
+        } catch {
+          // Fall back to standard SPA navigation if studio open fails
+        }
+      }
+      navigate(nextTarget.replace(/^\/app/, '') || '/overview', { replace: true });
+    }
+  };
 
   const handleSignIn = async (e: FormEvent) => {
     e.preventDefault();
@@ -50,12 +123,12 @@ export function LoginGate() {
           setMode('code');
         } else if (reply.token) {
           setToken(reply.token);
-          await refresh();
+          await afterSignedIn();
         }
       } else if (apiKeyVal.trim()) {
         setApiKey(apiKeyVal.trim());
         setApiKeyVal('');
-        await refresh();
+        await afterSignedIn();
       } else {
         setError('Enter your email and password, or provide an API key.');
       }
@@ -74,7 +147,7 @@ export function LoginGate() {
     try {
       const reply = await api.post<{ token: string }>('/api/auth/login/code', { ticket, code: code.trim() });
       setToken(reply.token);
-      await refresh();
+      await afterSignedIn();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Invalid code');
     } finally {
@@ -121,6 +194,91 @@ export function LoginGate() {
     }
   };
 
+  const handleJoin = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (password !== password2) {
+      setError('The two passwords do not match.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const reply = await api.post<{ message?: string }>('/api/auth/join', {
+        token: linkToken,
+        password,
+        ...(fullName.trim() ? { full_name: fullName.trim() } : {}),
+      });
+      setPassword('');
+      setPassword2('');
+      setInfoMsg({
+        title: 'Account activated',
+        body: reply.message ?? 'Your account is ready. Sign in with your new password.',
+      });
+      navigate('/overview', { replace: true });
+      setMode('message');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not activate invitation');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleReset = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (password !== password2) {
+      setError('The two passwords do not match.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.post('/api/auth/reset', { token: linkToken, password });
+      setPassword('');
+      setPassword2('');
+      setInfoMsg({
+        title: 'Password updated',
+        body: 'Your password has been changed. Sign in with your new password.',
+      });
+      navigate('/overview', { replace: true });
+      setMode('message');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Reset link is invalid or expired');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirm = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      const reply = await api.post<{ message?: string }>('/api/auth/confirm', {
+        token: linkToken,
+        password,
+      });
+      setPassword('');
+      setInfoMsg({
+        title: 'Address confirmed',
+        body: reply.message ?? 'Thank you. An administrator will review your account request.',
+      });
+      navigate('/overview', { replace: true });
+      setMode('message');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not confirm email address');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const backToSignIn = () => {
+    setError(null);
+    setPassword('');
+    setPassword2('');
+    if (deepLink) navigate('/overview', { replace: true });
+    setMode('signin');
+  };
+
   return (
     <div className="flex min-h-full items-center justify-center bg-[var(--canvas)] px-4 py-12">
       <div className="w-full max-w-sm rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-[var(--shadow-md)]">
@@ -152,7 +310,7 @@ export function LoginGate() {
                 autoComplete="username"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@aeroradynamics.com"
+                placeholder="you@aeroradynamics.in"
                 className="h-9 w-full rounded-md border border-[var(--border-strong)] bg-[var(--canvas)] px-3 text-sm text-[var(--ink)] focus:border-[var(--accent)] focus:outline-none"
               />
             </div>
@@ -250,7 +408,7 @@ export function LoginGate() {
             </Button>
             <button
               type="button"
-              onClick={() => setMode('signin')}
+              onClick={backToSignIn}
               className="w-full text-center text-xs text-[var(--muted)] hover:text-[var(--ink)] cursor-pointer"
             >
               Back to sign in
@@ -266,7 +424,7 @@ export function LoginGate() {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@aeroradynamics.com"
+              placeholder="you@aeroradynamics.in"
               className="h-9 w-full rounded-md border border-[var(--border-strong)] bg-[var(--canvas)] px-3 text-sm text-[var(--ink)] focus:border-[var(--accent)] focus:outline-none"
             />
             <Button type="submit" variant="primary" loading={busy} className="w-full">
@@ -274,7 +432,7 @@ export function LoginGate() {
             </Button>
             <button
               type="button"
-              onClick={() => setMode('signin')}
+              onClick={backToSignIn}
               className="w-full text-center text-xs text-[var(--muted)] hover:text-[var(--ink)] cursor-pointer"
             >
               Back to sign in
@@ -326,7 +484,128 @@ export function LoginGate() {
             </Button>
             <button
               type="button"
-              onClick={() => setMode('signin')}
+              onClick={backToSignIn}
+              className="w-full text-center text-xs text-[var(--muted)] hover:text-[var(--ink)] cursor-pointer"
+            >
+              Back to sign in
+            </button>
+          </form>
+        ) : null}
+
+        {mode === 'join' ? (
+          <form onSubmit={handleJoin} className="space-y-3">
+            <div className="flex items-center gap-2 text-sm font-semibold text-[var(--ink)]">
+              <UserPlus className="h-4 w-4 text-[var(--accent)]" />
+              <span>Accept your invitation</span>
+            </div>
+            {inviteMeta?.email ? (
+              <div className="rounded-md border border-[var(--border)] bg-[var(--canvas)] px-3 py-2 text-xs text-[var(--muted)]">
+                <div>
+                  Account: <span className="font-mono text-[var(--ink)]">{inviteMeta.email}</span>
+                </div>
+                {inviteMeta.roles && inviteMeta.roles.length > 0 ? (
+                  <div className="mt-0.5">Roles: {inviteMeta.roles.join(', ')}</div>
+                ) : null}
+              </div>
+            ) : null}
+            <input
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              placeholder="Full name"
+              className="h-9 w-full rounded-md border border-[var(--border-strong)] bg-[var(--canvas)] px-3 text-sm text-[var(--ink)]"
+            />
+            <input
+              type="password"
+              required
+              autoComplete="new-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Choose a password (12+ characters)"
+              className="h-9 w-full rounded-md border border-[var(--border-strong)] bg-[var(--canvas)] px-3 text-sm text-[var(--ink)]"
+            />
+            <input
+              type="password"
+              required
+              autoComplete="new-password"
+              value={password2}
+              onChange={(e) => setPassword2(e.target.value)}
+              placeholder="Confirm password"
+              className="h-9 w-full rounded-md border border-[var(--border-strong)] bg-[var(--canvas)] px-3 text-sm text-[var(--ink)]"
+            />
+            <Button type="submit" variant="primary" loading={busy} className="w-full">
+              Activate account
+            </Button>
+            <button
+              type="button"
+              onClick={backToSignIn}
+              className="w-full text-center text-xs text-[var(--muted)] hover:text-[var(--ink)] cursor-pointer"
+            >
+              Back to sign in
+            </button>
+          </form>
+        ) : null}
+
+        {mode === 'reset' ? (
+          <form onSubmit={handleReset} className="space-y-3">
+            <div className="flex items-center gap-2 text-sm font-semibold text-[var(--ink)]">
+              <KeyRound className="h-4 w-4 text-[var(--accent)]" />
+              <span>Set a new password</span>
+            </div>
+            <input
+              type="password"
+              required
+              autoComplete="new-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="New password (12+ characters)"
+              className="h-9 w-full rounded-md border border-[var(--border-strong)] bg-[var(--canvas)] px-3 text-sm text-[var(--ink)]"
+            />
+            <input
+              type="password"
+              required
+              autoComplete="new-password"
+              value={password2}
+              onChange={(e) => setPassword2(e.target.value)}
+              placeholder="Confirm new password"
+              className="h-9 w-full rounded-md border border-[var(--border-strong)] bg-[var(--canvas)] px-3 text-sm text-[var(--ink)]"
+            />
+            <Button type="submit" variant="primary" loading={busy} className="w-full">
+              Update password
+            </Button>
+            <button
+              type="button"
+              onClick={backToSignIn}
+              className="w-full text-center text-xs text-[var(--muted)] hover:text-[var(--ink)] cursor-pointer"
+            >
+              Back to sign in
+            </button>
+          </form>
+        ) : null}
+
+        {mode === 'confirm' ? (
+          <form onSubmit={handleConfirm} className="space-y-3">
+            <div className="flex items-center gap-2 text-sm font-semibold text-[var(--ink)]">
+              <MailCheck className="h-4 w-4 text-[var(--accent)]" />
+              <span>Confirm your email address</span>
+            </div>
+            <p className="text-xs text-[var(--muted)]">
+              Re-enter the password you chose during sign-up to confirm your address.
+            </p>
+            <input
+              type="password"
+              required
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Your sign-up password"
+              className="h-9 w-full rounded-md border border-[var(--border-strong)] bg-[var(--canvas)] px-3 text-sm text-[var(--ink)]"
+            />
+            <Button type="submit" variant="primary" loading={busy} className="w-full">
+              Confirm address
+            </Button>
+            <button
+              type="button"
+              onClick={backToSignIn}
               className="w-full text-center text-xs text-[var(--muted)] hover:text-[var(--ink)] cursor-pointer"
             >
               Back to sign in
@@ -336,9 +615,12 @@ export function LoginGate() {
 
         {mode === 'message' && infoMsg ? (
           <div className="space-y-4">
-            <h2 className="text-sm font-semibold text-[var(--ink)]">{infoMsg.title}</h2>
+            <div className="flex items-center gap-2 text-sm font-semibold text-[var(--ink)]">
+              <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+              <h2>{infoMsg.title}</h2>
+            </div>
             <p className="text-xs text-[var(--muted)]">{infoMsg.body}</p>
-            <Button variant="secondary" className="w-full" onClick={() => setMode('signin')}>
+            <Button variant="secondary" className="w-full" onClick={backToSignIn}>
               Back to sign in
             </Button>
           </div>

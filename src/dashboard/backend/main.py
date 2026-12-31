@@ -161,8 +161,9 @@ app.add_middleware(Limits, settings=settings)
 
 @app.get("/", include_in_schema=False)
 async def root() -> RedirectResponse:
-    """Send browsers to the interface."""
-    return RedirectResponse(url="/ui/", status_code=307)
+    """Send browsers to the configured primary interface (/app/ in prod, /ui/ in legacy/test mode)."""
+    target = "/app/" if get_settings().primary_ui_path.rstrip("/") == "/app" else "/ui/"
+    return RedirectResponse(url=target, status_code=307)
 
 
 if FRONTEND_DIR.is_dir():

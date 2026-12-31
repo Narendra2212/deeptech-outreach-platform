@@ -42,7 +42,11 @@ def can_mail(settings: Settings) -> bool:
 
 
 def address_of(settings: Settings, page: str) -> str:
-    return f"{(settings.public_base_url or '').rstrip('/')}/ui/#/{page}"
+    base = (settings.public_base_url or "").rstrip("/")
+    clean_page = page.lstrip("/")
+    if settings.primary_ui_path.rstrip("/") == "/app":
+        return f"{base}/app/{clean_page}"
+    return f"{base}/ui/#/{clean_page}"
 
 
 async def deliver(letter: Letter) -> bool:
