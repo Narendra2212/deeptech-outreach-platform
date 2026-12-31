@@ -45,8 +45,8 @@ def test_react_login_gate_supports_join_reset_and_confirm_deeplinks() -> None:
 
 
 def test_production_architecture_and_ops_runbook_exists_with_rollback_toggles() -> None:
-    runbook = pathlib.Path("docs_rs/14_PRODUCTION_ARCHITECTURE_AND_OPS_RUNBOOK.md")
-    assert runbook.is_file(), "Missing docs_rs/14_PRODUCTION_ARCHITECTURE_AND_OPS_RUNBOOK.md"
+    runbook = pathlib.Path("docs/PRODUCTION_ARCHITECTURE_AND_OPS_RUNBOOK.md")
+    assert runbook.is_file(), "Missing docs/PRODUCTION_ARCHITECTURE_AND_OPS_RUNBOOK.md"
     text = runbook.read_text(encoding="utf-8")
     for key in (
         "agent-service",
