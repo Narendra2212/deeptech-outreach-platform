@@ -42,6 +42,14 @@ class CampaignTrackingRepositoryPort(Protocol):
         approver: str,
     ) -> int: ...
 
+    async def approve_recipient_email(
+        self,
+        *,
+        campaign_id: int,
+        recipient_id: int,
+        approver: str,
+    ) -> dict | None: ...
+
     async def reserve_dispatch(
         self,
         *,

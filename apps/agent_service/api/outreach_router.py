@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import os
+
 from fastapi import APIRouter, Query, Request
+from pydantic import BaseModel, Field
 
 from apps.agent_service.fx.container import AgentServiceContainer
 from packages.contracts.agents import (
@@ -94,6 +97,41 @@ async def complete_llm(
         provider=getattr(llm, "provider_name", "custom"),
         model=res.model,
     )
+
+
+_SYNCABLE_CREDENTIAL_KEYS = frozenset(
+    {
+        "GEMINI_API_KEY",
+        "GROQ_API_KEY",
+        "XAI_API_KEY",
+        "OPENAI_API_KEY",
+        "TAVILY_API_KEY",
+        "SERPAPI_KEY",
+        "LLM_PROVIDER",
+    }
+)
+
+
+class CredentialsSyncRequest(BaseModel):
+    credentials: dict[str, str] = Field(default_factory=dict)
+
+
+@router.post("/internal/credentials-sync")
+async def sync_credentials(payload: CredentialsSyncRequest) -> dict[str, object]:
+    """Receive allow-listed AI/search credentials synced from Core Platform Settings UI."""
+    applied: list[str] = []
+    cleared: list[str] = []
+    for key, val in payload.credentials.items():
+        if key not in _SYNCABLE_CREDENTIAL_KEYS:
+            continue
+        clean = (val or "").strip()
+        if clean:
+            os.environ[key] = clean
+            applied.append(key)
+        elif key in os.environ:
+            os.environ.pop(key, None)
+            cleared.append(key)
+    return {"applied": sorted(applied), "cleared": sorted(cleared)}
 
 
 @router.post("/outreach/draft", response_model=DraftSequenceResponse)

@@ -122,6 +122,11 @@ async def set_credential(
     # Take effect now rather than on the next restart, so an operator who has
     # just pasted a key can use the feature it unlocks.
     await apply_stored_credentials(session)
+    container = getattr(request.app.state, "platform_container", None)
+    if container is not None:
+        from src.platform.clients.agent_client import sync_agent_credentials_from_env
+
+        await sync_agent_credentials_from_env(container.agent_client)
     return await store.describe(name)
 
 
@@ -147,6 +152,11 @@ async def delete_credential(
     # Withdraw it from the running configuration too, otherwise the feature
     # would keep working until the next restart.
     await apply_stored_credentials(session)
+    container = getattr(request.app.state, "platform_container", None)
+    if container is not None:
+        from src.platform.clients.agent_client import sync_agent_credentials_from_env
+
+        await sync_agent_credentials_from_env(container.agent_client)
     return await store.describe(name)
 
 

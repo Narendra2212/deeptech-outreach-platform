@@ -80,6 +80,14 @@ class ApproveMessagesResponse(BaseModel):
     approved_messages: int
 
 
+class ApproveRecipientEmailResponse(BaseModel):
+    campaign_id: int
+    recipient_id: int
+    approved: bool
+    approved_by: str
+    approved_at: datetime
+
+
 class RecordRevertResponse(BaseModel):
     campaign_id: int
     recipient_id: int
@@ -201,6 +209,15 @@ class CampaignReadinessResponse(BaseModel):
     opt_out_link: bool = False
     v2_dispatch_enabled: bool = True
     cooldown_days: int = 7
+    agent_service_configured: bool = False
+    agent_service_reachable: bool = False
+    ai_ready: bool = False
+    ai_provider: str | None = None
+    ai_model: str | None = None
+    ai_warning: str | None = None
+    search_ready: bool = False
+    search_providers: list[str] = Field(default_factory=list)
+    search_warning: str | None = None
 
 
 class SentEmailHistoryItemDTO(BaseModel):
@@ -208,13 +225,19 @@ class SentEmailHistoryItemDTO(BaseModel):
     campaign_id: int | None = None
     campaign_name: str | None = None
     recipient_email: str
+    recipient_name: str | None = None
+    organization: str | None = None
     subject: str | None = None
+    body_text: str | None = None
     sequence_step: int = 1
     provider: str
     status: str
     sent_at: datetime | None = None
     reserved_at: datetime | None = None
     thread_id: str | None = None
+    rfc_message_id: str | None = None
+    approved_by: str | None = None
+    approved_at: datetime | None = None
     error_detail: str | None = None
 
 
@@ -222,6 +245,29 @@ class SentEmailHistoryResponse(BaseModel):
     cooldown_days: int
     total: int
     items: list[SentEmailHistoryItemDTO]
+
+
+class MailboxMessageDTO(BaseModel):
+    provider_message_id: str
+    folder: Literal["sent", "inbox"]
+    sender: str
+    recipient: str
+    subject: str
+    body_text: str
+    snippet: str
+    sent_at: datetime
+    thread_id: str | None = None
+    rfc_message_id: str | None = None
+
+
+class MailboxHistoryResponse(BaseModel):
+    supported: bool
+    provider: str
+    folder: Literal["sent", "inbox"]
+    account: str | None = None
+    reason: str | None = None
+    total: int
+    items: list[MailboxMessageDTO] = Field(default_factory=list)
 
 
 class DirectUrlScrapeRequest(StrictDTO):
@@ -301,6 +347,9 @@ class EmailTrackingRowDTO(BaseModel):
     body_preview: str
     body_text: str = ""
     note: str | None = None
+    is_approved: bool = False
+    approved_by: str | None = None
+    approved_at: datetime | None = None
     status: Literal["queued", "sent", "failed", "ambiguous", "reverted", "suppressed"]
     sent_at: datetime | None = None
     provider: str | None = None
@@ -317,6 +366,8 @@ class CampaignAnalyticsSummaryDTO(BaseModel):
     total_recipients: int
     sent: int
     queued: int
+    approved_ready: int = 0
+    pending_approval: int = 0
     failed: int
     ambiguous: int = 0
     suppressed: int

@@ -87,21 +87,32 @@ class OutreachAgentService:
                     )
                 )
 
+        active_model = self._llm.model_name
+        is_fallback = active_model == "deterministic-template-v1"
+        if is_fallback:
+            jelly_msg = (
+                f"Drafted {len(drafts)} email(s) with template fallback — add GEMINI_API_KEY, "
+                "GROQ_API_KEY, XAI_API_KEY, or OPENAI_API_KEY in Settings for full AI personalization."
+            )
+            jelly_expr = "alert"
+        elif flagged_count:
+            jelly_msg = f"Drafted {len(drafts)} email(s); {flagged_count} flagged by guardrails for review."
+            jelly_expr = "alert"
+        else:
+            jelly_msg = f"Drafted {len(drafts)} grounded email(s) ready for human approval."
+            jelly_expr = "proud"
+
         jelly = JellySignalDTO(
             character=persona.id,
-            expression="alert" if flagged_count else "proud",
-            message=(
-                f"Drafted {len(drafts)} email(s); {flagged_count} flagged by guardrails for review."
-                if flagged_count
-                else f"Drafted {len(drafts)} grounded email(s) ready for human approval."
-            ),
+            expression=jelly_expr,
+            message=jelly_msg,
         )
         return DraftSequenceResponse(
             trace_id=req.trace_id,
             campaign_id=req.campaign_id,
             drafts=drafts,
             tokens_used=total_tokens,
-            model=self._llm.model_name,
+            model=active_model,
             jelly=jelly,
         )
 

@@ -60,6 +60,22 @@ class InboundReplyRecord:
     reply_class: ReplyClassType
 
 
+@dataclass(frozen=True, slots=True)
+class MailboxMessageRecord:
+    """A message fetched live from the user's connected mailbox (IMAP or Gmail)."""
+
+    provider_message_id: str
+    folder: Literal["sent", "inbox"]
+    sender: str
+    recipient: str
+    subject: str
+    body_text: str
+    snippet: str
+    sent_at: datetime
+    thread_id: str | None = None
+    rfc_message_id: str | None = None
+
+
 class MailSenderPort(Protocol):
     identifier: ClassVar[str]
     supports_reply_sync: ClassVar[bool]
@@ -183,6 +199,20 @@ class MailChannelAbstract(ABC):
                 extra={"channel": self.identifier, "error": str(exc)},
             )
             return [], str(exc)
+
+    async def fetch_mailbox_messages(
+        self,
+        *,
+        folder: Literal["sent", "inbox"] = "sent",
+        limit: int = 25,
+    ) -> tuple[list[MailboxMessageRecord], bool, str | None]:
+        """Fetch live Sent/Inbox history from the mailbox when supported by this channel."""
+        del folder, limit
+        return (
+            [],
+            False,
+            f"Channel '{self.identifier}' does not support live mailbox browsing.",
+        )
 
 
 _ChannelCls = TypeVar("_ChannelCls", bound=type[MailChannelAbstract])

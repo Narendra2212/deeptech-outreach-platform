@@ -9,6 +9,8 @@ All domain errors are mapped cleanly by src/platform/middleware/error_handler.py
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Header, Query, Request, UploadFile
 
 from packages.contracts.outreach import CharacterInfo, RewriteEmailResponse, ScrapeDiscoverRequest
@@ -30,6 +32,7 @@ from src.platform.modules.campaigns.schemas import (
     AIScrapeCampaignRequest,
     AIScrapeCampaignResponse,
     ApproveMessagesResponse,
+    ApproveRecipientEmailResponse,
     CampaignAnalyticsResponse,
     CampaignListResponse,
     CampaignReadinessResponse,
@@ -45,6 +48,8 @@ from src.platform.modules.campaigns.schemas import (
     EnrichDomainsResponse,
     ExcelImportResponse,
     MailChannelsResponse,
+    MailboxHistoryResponse,
+    MailboxMessageDTO,
     ReasonRequest,
     RecordRevertRequest,
     RecordRevertResponse,
@@ -98,10 +103,69 @@ async def list_mail_channels(request: Request) -> MailChannelsResponse:
     dependencies=[Depends(require_policy(Action.READ, Section.CAMPAIGNS))],
 )
 async def campaign_readiness(request: Request) -> CampaignReadinessResponse:
-    """Report live outbound mail provider, sender, reply-sync capability, and opt-out readiness."""
+    """Report live outbound mail, AI agent-service, LLM key, and web-search readiness."""
+    import os
+    from src.platform.clients.agent_client import sync_agent_credentials_from_env
+
     settings = get_settings()
     mail_ready = is_mail_configured(settings)
-    channel = _container(request).resolve_mail_sender()
+    container = _container(request)
+    channel = container.resolve_mail_sender()
+
+    # Probe decoupled agent-service & self-heal synced Settings credentials if reachable
+    agent_client = container.agent_client
+    configured_url = getattr(agent_client, "configured_url", None)
+    if configured_url is None:
+        configured_url = getattr(agent_client, "_base_url", "") or ""
+    agent_configured = bool(str(configured_url).strip())
+    agent_reachable = False
+    ai_ready = False
+    ai_provider: str | None = None
+    ai_model: str | None = None
+    ai_warning: str | None = None
+
+    if not agent_configured:
+        ai_warning = (
+            "Agent service is not configured. Set AGENT_SERVICE_URL "
+            "(e.g. http://agent-service:8100) and AGENT_SERVICE_TOKEN."
+        )
+    else:
+        try:
+            await sync_agent_credentials_from_env(agent_client)
+            prov_info = await agent_client.list_providers()
+            agent_reachable = True
+            active = prov_info.get("active") if isinstance(prov_info, dict) else {}
+            if isinstance(active, dict):
+                ai_provider = active.get("provider")
+                ai_model = active.get("model")
+                ai_ready = bool(active.get("has_external_llm"))
+            if not ai_ready:
+                ai_warning = (
+                    "No AI API key configured — add GEMINI_API_KEY (free tier), GROQ_API_KEY, "
+                    "XAI_API_KEY, or OPENAI_API_KEY in Settings for full AI personalization."
+                )
+        except Exception:  # noqa: BLE001
+            ai_warning = (
+                f"Agent service at {configured_url} is unreachable — check that the "
+                "agent-service container is running and AGENT_SERVICE_TOKEN matches."
+            )
+
+    search_providers: list[str] = []
+    if os.getenv("TAVILY_API_KEY", "").strip() or (settings.tavily_api_key or "").strip():
+        search_providers.append("tavily")
+    if os.getenv("SERPAPI_KEY", "").strip() or (settings.serpapi_key or "").strip():
+        search_providers.append("serpapi")
+    search_ready = bool(search_providers)
+    search_warning = (
+        None
+        if search_ready
+        else (
+            "Neither TAVILY_API_KEY nor SERPAPI_KEY is configured — web search uses "
+            "DuckDuckGo fallback (may return 0 results on cloud servers). Add a key in Settings "
+            "or paste direct VC URLs."
+        )
+    )
+
     return CampaignReadinessResponse(
         mail_ready=mail_ready,
         mail_provider=active_mail_provider(settings),
@@ -110,6 +174,15 @@ async def campaign_readiness(request: Request) -> CampaignReadinessResponse:
         opt_out_link=bool(settings.public_base_url),
         v2_dispatch_enabled=bool(settings.campaigns_v2_dispatch_enabled),
         cooldown_days=settings.outreach_cooldown_days,
+        agent_service_configured=agent_configured,
+        agent_service_reachable=agent_reachable,
+        ai_ready=ai_ready,
+        ai_provider=ai_provider,
+        ai_model=ai_model,
+        ai_warning=ai_warning,
+        search_ready=search_ready,
+        search_providers=search_providers,
+        search_warning=search_warning,
     )
 
 
@@ -132,6 +205,62 @@ async def list_sent_email_history(
         actor=actor, search=search, status=status, days=days, limit=limit
     )
     return SentEmailHistoryResponse(**data)
+
+
+@router.get(
+    "/campaigns/mailbox-history",
+    response_model=MailboxHistoryResponse,
+    dependencies=[Depends(require_policy(Action.READ, Section.CAMPAIGNS))],
+)
+async def fetch_live_mailbox_history(
+    request: Request,
+    folder: Literal["sent", "inbox"] = Query(default="sent"),
+    limit: int = Query(default=25, ge=1, le=50),
+) -> MailboxHistoryResponse:
+    """Fetch recent Sent or Inbox emails live from IMAP or Gmail without holding a DB session."""
+    settings = get_settings()
+    channel = _container(request).resolve_mail_sender()
+    provider_id = getattr(channel, "identifier", "mail")
+    account = configured_sender_address(settings)
+
+    if not hasattr(channel, "fetch_mailbox_messages"):
+        return MailboxHistoryResponse(
+            supported=False,
+            provider=provider_id,
+            folder=folder,
+            account=account,
+            reason=f"Channel '{provider_id}' does not support live mailbox browsing.",
+            total=0,
+            items=[],
+        )
+
+    records, supported, reason = await channel.fetch_mailbox_messages(
+        folder=folder, limit=limit
+    )
+    items = [
+        MailboxMessageDTO(
+            provider_message_id=r.provider_message_id,
+            folder=r.folder,
+            sender=r.sender,
+            recipient=r.recipient,
+            subject=r.subject,
+            body_text=r.body_text,
+            snippet=r.snippet,
+            sent_at=r.sent_at,
+            thread_id=r.thread_id,
+            rfc_message_id=r.rfc_message_id,
+        )
+        for r in records
+    ]
+    return MailboxHistoryResponse(
+        supported=supported,
+        provider=provider_id,
+        folder=folder,
+        account=account,
+        reason=reason,
+        total=len(items),
+        items=items,
+    )
 
 
 @router.post(
@@ -568,6 +697,9 @@ async def ai_scrape_campaign(
     session: ManagedSession,
     actor: CurrentActor,
 ) -> AIScrapeCampaignResponse:
+    from src.platform.clients.agent_client import sync_agent_credentials_from_env
+
+    await sync_agent_credentials_from_env(_container(request).agent_client)
     return await _ctrl(request, session).scrape_and_fill(
         campaign_id,
         dto,
@@ -608,6 +740,9 @@ async def ai_personalize_campaign(
     session: ManagedSession,
     actor: CurrentActor,
 ) -> AIPersonalizeCampaignResponse:
+    from src.platform.clients.agent_client import sync_agent_credentials_from_env
+
+    await sync_agent_credentials_from_env(_container(request).agent_client)
     return await _ctrl(request, session).personalize_saved_recipients(
         campaign_id,
         dto,
@@ -631,6 +766,24 @@ async def update_recipient_email(
 ) -> UpdateRecipientEmailResponse:
     return await _ctrl(request, session).update_recipient_email(
         campaign_id, recipient_id, dto, actor=actor
+    )
+
+
+@router.post(
+    "/campaigns/{campaign_id}/emails/{recipient_id}/approve",
+    response_model=ApproveRecipientEmailResponse,
+    dependencies=[Depends(require_policy(Action.APPROVE, Section.CAMPAIGNS, allow_agent=False))],
+)
+async def approve_recipient_email(
+    campaign_id: int,
+    recipient_id: int,
+    request: Request,
+    session: ManagedSession,
+    actor: CurrentActor,
+) -> ApproveRecipientEmailResponse:
+    """Human-only content-hash approval for a single recipient draft."""
+    return await _ctrl(request, session).approve_recipient_email(
+        campaign_id, recipient_id, actor=actor
     )
 
 

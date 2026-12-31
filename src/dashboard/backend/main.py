@@ -84,6 +84,13 @@ async def lifespan(app: FastAPI):
         except Exception as exc:  # noqa: BLE001 - startup must not be blocked
             logger.warning("Could not load stored credentials", error=str(exc))
 
+    try:
+        from src.platform.clients.agent_client import sync_agent_credentials_from_env
+
+        await sync_agent_credentials_from_env(app.state.platform_container.agent_client)
+    except Exception as exc:  # noqa: BLE001 - best effort
+        logger.warning("Could not sync credentials to agent-service on startup", error=str(exc))
+
     if not settings.is_content_studio_external:
         await run_in_threadpool(content_studio.start)
     else:

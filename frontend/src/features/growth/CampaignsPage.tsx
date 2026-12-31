@@ -4,10 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
+  Eye,
   FileSpreadsheet,
-  FlaskConical,
   Globe,
   Mail,
   MessageSquareReply,
@@ -16,22 +14,25 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
-  Save,
   Send,
   Settings2,
   ShieldBan,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Upload,
-  Wand2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/Button';
 import { DataTable } from '@/components/ui/DataTable';
 import { PageHeader, Panel, StatStrip } from '@/components/ui/PagePrimitives';
-import { FormDrawer, SlideOver } from '@/components/ui/SlideOver';
+import { FormDrawer } from '@/components/ui/SlideOver';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { CampaignAnalyticsCharts } from '@/features/growth/campaigns/CampaignAnalyticsCharts';
+import {
+  EmailInspectorDrawer,
+  type InspectorEmailRow,
+} from '@/features/growth/campaigns/EmailInspectorDrawer';
 import { SentHistoryTab } from '@/features/growth/campaigns/SentHistoryTab';
 import { UrlScraperTab } from '@/features/growth/campaigns/UrlScraperTab';
 import { api, formatDateTime } from '@/lib/api';
@@ -52,29 +53,7 @@ interface CampaignItem {
   created_at?: string | null;
 }
 
-interface EmailRow {
-  recipient_id: number;
-  message_id?: number | null;
-  full_name: string;
-  email: string;
-  organization: string;
-  role?: string | null;
-  step: number;
-  subject: string;
-  body_preview: string;
-  body_text?: string;
-  note?: string | null;
-  status: 'queued' | 'sent' | 'failed' | 'ambiguous' | 'reverted' | 'suppressed';
-  sent_at?: string | null;
-  provider?: string | null;
-  provider_message_id?: string | null;
-  thread_id?: string | null;
-  reverted: boolean;
-  reply_class?: string | null;
-  replied_at?: string | null;
-  reply_snippet?: string | null;
-  error_detail?: string | null;
-}
+type EmailRow = InspectorEmailRow;
 
 interface CampaignReadinessPayload {
   mail_ready: boolean;
@@ -84,6 +63,15 @@ interface CampaignReadinessPayload {
   opt_out_link: boolean;
   v2_dispatch_enabled: boolean;
   cooldown_days: number;
+  agent_service_configured?: boolean;
+  agent_service_reachable?: boolean;
+  ai_ready?: boolean;
+  ai_provider?: string | null;
+  ai_model?: string | null;
+  ai_warning?: string | null;
+  search_ready?: boolean;
+  search_providers?: string[];
+  search_warning?: string | null;
 }
 
 interface SendingModeRow {
@@ -102,6 +90,8 @@ interface AnalyticsPayload {
     total_recipients: number;
     sent: number;
     queued: number;
+    approved_ready?: number;
+    pending_approval?: number;
     failed: number;
     ambiguous?: number;
     suppressed: number;
@@ -124,18 +114,16 @@ export function CampaignsPage() {
 
   const [tab, setTab] = useState<'workspace' | 'url_scraper' | 'sent_history' | 'sending_mode' | 'do_not_contact'>('workspace');
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [statusFilter, setStatusFilter] = useState<'all' | 'reverted' | 'sent' | 'queued' | 'failed' | 'ambiguous'>('all');
+  const [statusFilter, setStatusFilter] = useState<
+    'all' | 'needs_approval' | 'approved' | 'sent' | 'reverted' | 'failed' | 'ambiguous'
+  >('all');
   const [createOpen, setCreateOpen] = useState(false);
   const [scrapeOpen, setScrapeOpen] = useState(false);
   const [suppressOpen, setSuppressOpen] = useState(false);
   const [editModeRow, setEditModeRow] = useState<SendingModeRow | null>(null);
   const [revertTarget, setRevertTarget] = useState<{ recipient_id: number; full_name: string } | null>(null);
   const [inspectRow, setInspectRow] = useState<EmailRow | null>(null);
-  const [editSubject, setEditSubject] = useState('');
-  const [editBody, setEditBody] = useState('');
-  const [rewritePrompt, setRewritePrompt] = useState('');
   const [lastBanner, setLastBanner] = useState<string | null>(null);
-  const [needsDraftApproval, setNeedsDraftApproval] = useState(false);
   const [activeJob, setActiveJob] = useState<{ campaignId: number; jobId: number } | null>(null);
 
   const readinessQ = useQuery({
@@ -266,12 +254,25 @@ export function CampaignsPage() {
       return { cid, res };
     },
     onSuccess: ({ cid, res }) => {
-      const msg = `Excel loaded (${res.filename}): +${res.imported} recipients saved (${res.blocked_suppressed} DNC blocked, ${res.skipped_duplicate} dupes, ${res.invalid_count} invalid). Click "AI Personalize All" or approve drafts before sending.`;
+      const msg = `Excel loaded (${res.filename}): +${res.imported} recipients saved (${res.blocked_suppressed} DNC blocked, ${res.skipped_duplicate} dupes, ${res.invalid_count} invalid).`;
       setLastBanner(msg);
-      if (res.imported > 0) setNeedsDraftApproval(true);
-      jelly.setExpression('excited', `Imported ${res.imported} rows! Ready for AI personalization.`);
+      jelly.setExpression('excited', `Imported ${res.imported} rows! Personalizing emails…`);
       toast.success(`Imported ${res.imported} rows from ${res.filename}`);
       refreshAll(cid);
+
+      if (res.imported > 0) {
+        if (readiness?.agent_service_reachable === false) {
+          toast.warning(
+            readiness.ai_warning ??
+              'Agent service is not reachable — check AGENT_SERVICE_URL / AGENT_SERVICE_TOKEN or Settings before running AI Personalize.',
+          );
+        } else {
+          if (readiness?.ai_warning) {
+            toast.warning(readiness.ai_warning);
+          }
+          aiPersonalize.mutate(cid);
+        }
+      }
     },
     onError: (err: Error) => {
       jelly.setExpression('alert', err.message);
@@ -302,22 +303,35 @@ export function CampaignsPage() {
   });
 
   const aiPersonalize = useMutation({
-    mutationFn: async () => {
-      if (!activeCampaignId) throw new Error('Create or select a campaign first.');
-      const char = activeCampaign?.audience === 'investors' ? 'atlas' : 'scout';
+    mutationFn: async (campaignIdOverride?: number) => {
+      const cid = typeof campaignIdOverride === 'number' ? campaignIdOverride : activeCampaignId;
+      if (!cid) throw new Error('Create or select a campaign first.');
+      const targetCamp = campaigns.find((c) => c.id === cid) ?? activeCampaign;
+      const char = targetCamp?.audience === 'investors' ? 'atlas' : 'scout';
       jelly.setExpression('working', 'AI Agent is reading your sheet & drafting personalized emails…');
-      return api.post<any>(`/api/v2/campaigns/${activeCampaignId}/ai-personalize`, {
+      return api.post<any>(`/api/v2/campaigns/${cid}/ai-personalize`, {
         character: char,
         max_recipients: 25,
       });
     },
     onSuccess: (res) => {
+      const isTemplateFallback = res.model === 'deterministic-template-v1';
       setLastBanner(
-        `AI (${res.model}) personalized ${res.personalized} email(s)${res.flagged ? ` · ${res.flagged} flagged by guardrails` : ''}. Review rows below, then approve drafts before dispatching.`,
+        isTemplateFallback
+          ? `Drafted ${res.personalized} email(s) using template fallback (add GEMINI_API_KEY / GROQ_API_KEY / XAI_API_KEY / OPENAI_API_KEY in Settings for full LLM personalization).`
+          : `AI (${res.model}) personalized ${res.personalized} email(s)${res.flagged ? ` · ${res.flagged} flagged by guardrails` : ''}. Review rows below, then approve drafts before dispatching.`,
       );
-      if (res.personalized > 0) setNeedsDraftApproval(true);
-      jelly.setExpression(res.flagged ? 'alert' : 'proud', res.jelly?.message ?? `Personalized ${res.personalized} emails!`);
-      toast.success(`Personalized ${res.personalized} email(s) via decoupled agent-service`);
+      jelly.setExpression(
+        res.flagged || isTemplateFallback ? 'alert' : 'proud',
+        res.jelly?.message ?? `Personalized ${res.personalized} emails!`,
+      );
+      if (isTemplateFallback) {
+        toast.warning(
+          'Drafted with template fallback — add GEMINI_API_KEY, GROQ_API_KEY, XAI_API_KEY, or OPENAI_API_KEY in Settings for full AI personalization.',
+        );
+      } else {
+        toast.success(`Personalized ${res.personalized} email(s) via ${res.model}`);
+      }
       refreshAll();
     },
     onError: (err: Error) => {
@@ -400,10 +414,17 @@ export function CampaignsPage() {
     mutationFn: ({ op, body }: { op: string; body?: unknown }) =>
       api.post(`/api/v2/campaigns/${activeCampaignId}/${op}`, body ?? {}),
     onSuccess: (_, v) => {
-      if (v.op === 'approve-and-start' || v.op === 'approve-messages') {
-        setNeedsDraftApproval(false);
-      }
       toast.success(`Campaign ${v.op.replace(/-/g, ' ')}`);
+      refreshAll();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const approveSingleEmail = useMutation({
+    mutationFn: (recipientId: number) =>
+      api.post(`/api/v2/campaigns/${activeCampaignId}/emails/${recipientId}/approve`, {}),
+    onSuccess: () => {
+      toast.success('Email draft approved');
       refreshAll();
     },
     onError: (e: Error) => toast.error(e.message),
@@ -451,65 +472,43 @@ export function CampaignsPage() {
   const analytics = analyticsQ.data;
   const readiness = readinessQ.data;
   const emails = analytics?.emails ?? [];
+  const pendingApprovalCount =
+    analytics?.summary.pending_approval ??
+    emails.filter((e) => e.status === 'queued' && !e.is_approved).length;
+  const approvedReadyCount =
+    analytics?.summary.approved_ready ??
+    emails.filter((e) => e.status === 'queued' && Boolean(e.is_approved)).length;
+
   const filteredEmails =
     statusFilter === 'all'
       ? emails
-      : statusFilter === 'reverted'
-        ? emails.filter((e) => e.reverted)
-        : emails.filter((e) => e.status === statusFilter);
+      : statusFilter === 'needs_approval'
+        ? emails.filter((e) => e.status === 'queued' && !e.is_approved)
+        : statusFilter === 'approved'
+          ? emails.filter((e) => e.status === 'queued' && Boolean(e.is_approved))
+          : statusFilter === 'reverted'
+            ? emails.filter((e) => e.reverted)
+            : emails.filter((e) => e.status === statusFilter);
 
   const openInspector = (row: EmailRow) => {
     setInspectRow(row);
-    setEditSubject(row.subject);
-    setEditBody(row.body_text || row.body_preview || '');
-    setRewritePrompt('');
   };
 
   const inspectIndex = inspectRow
     ? filteredEmails.findIndex((r) => r.recipient_id === inspectRow.recipient_id)
     : -1;
 
+  // Keep inspected row fresh after save/approve refetches
+  const liveInspectRow =
+    inspectRow
+      ? emails.find((r) => r.recipient_id === inspectRow.recipient_id) ?? inspectRow
+      : null;
+
   const stepInspector = (delta: -1 | 1) => {
     if (inspectIndex < 0) return;
     const next = filteredEmails[inspectIndex + delta];
     if (next) openInspector(next);
   };
-
-  const saveInspectedEmail = async (advanceAfter: boolean) => {
-    if (!activeCampaignId || !inspectRow) return;
-    await api.patch(`/api/v2/campaigns/${activeCampaignId}/emails/${inspectRow.recipient_id}`, {
-      subject: editSubject,
-      body_text: editBody,
-    });
-    if (activeCampaign?.state === 'active') {
-      setNeedsDraftApproval(true);
-    }
-    toast.success('Personalized email saved');
-    refreshAll();
-    if (advanceAfter && inspectIndex >= 0 && inspectIndex + 1 < filteredEmails.length) {
-      openInspector(filteredEmails[inspectIndex + 1]);
-    } else {
-      setInspectRow(null);
-    }
-  };
-
-  useEffect(() => {
-    if (!inspectRow) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.altKey && e.key === 'ArrowLeft') {
-        e.preventDefault();
-        stepInspector(-1);
-      } else if (e.altKey && e.key === 'ArrowRight') {
-        e.preventDefault();
-        stepInspector(1);
-      } else if (e.altKey && e.key === 'Enter') {
-        e.preventDefault();
-        void saveInspectedEmail(true);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  });
 
   return (
     <div>
@@ -629,6 +628,33 @@ export function CampaignsPage() {
             </div>
           ) : null}
 
+          {/* AI Agent & Web Search Readiness Strip */}
+          {readiness && (readiness.ai_warning || readiness.search_warning) ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/5 px-3.5 py-2 text-xs">
+              <div className="flex flex-wrap items-center gap-3">
+                {readiness.ai_warning ? (
+                  <span className="flex items-center gap-1.5 text-amber-700 dark:text-amber-300">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                    <span>{readiness.ai_warning}</span>
+                  </span>
+                ) : (
+                  <span className="text-emerald-700 dark:text-emerald-300 font-medium">
+                    ● AI Ready ({readiness.ai_provider} · {readiness.ai_model})
+                  </span>
+                )}
+                {readiness.search_warning ? (
+                  <span className="text-[var(--muted)]">· {readiness.search_warning}</span>
+                ) : null}
+              </div>
+              <Link
+                to="/system/settings"
+                className="shrink-0 font-semibold text-[var(--accent)] underline-offset-2 hover:underline"
+              >
+                Open Settings →
+              </Link>
+            </div>
+          ) : null}
+
           {/* Dual-Path Onboarding / Quick Start Cards — always obvious when empty */}
           {campaigns.length === 0 && !listQ.isLoading ? (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -685,7 +711,6 @@ export function CampaignsPage() {
                     onClick={() => {
                       setSelectedId(c.id);
                       setLastBanner(null);
-                      setNeedsDraftApproval(false);
                     }}
                     className={cn(
                       'flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-[transform,background-color] duration-150 active:scale-[0.97] cursor-pointer',
@@ -806,50 +831,70 @@ export function CampaignsPage() {
                     <div className="rounded-xl border border-[var(--border)] bg-[var(--canvas)]/60 p-2.5 space-y-2">
                       <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
                         <span>2. Personalize &amp; Approve</span>
-                        <span className="tabular-nums">{analytics?.summary.queued ?? 0} queued</span>
+                        <span className="tabular-nums">
+                          {pendingApprovalCount > 0 ? (
+                            <span className="text-amber-600 dark:text-amber-400">
+                              {pendingApprovalCount} need approval
+                            </span>
+                          ) : approvedReadyCount > 0 ? (
+                            <span className="text-emerald-600 dark:text-emerald-400">
+                              {approvedReadyCount} approved
+                            </span>
+                          ) : (
+                            `${analytics?.summary.queued ?? 0} queued`
+                          )}
+                        </span>
                       </div>
-                      <div className="flex flex-wrap gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <Button
                           size="sm"
-                          variant="primary"
+                          variant={pendingApprovalCount === 0 && (analytics?.summary.queued ?? 0) > 0 ? 'secondary' : 'secondary'}
                           loading={aiPersonalize.isPending}
                           disabled={(analytics?.summary.queued ?? 0) === 0}
                           icon={<Sparkles className="h-3.5 w-3.5" />}
-                          onClick={() => aiPersonalize.mutate()}
+                          onClick={() => aiPersonalize.mutate(undefined)}
                         >
-                          AI Personalize All
+                          AI personalize all
                         </Button>
                         {activeCampaign.state === 'draft' || activeCampaign.state === 'pending_approval' ? (
                           <Button
                             size="sm"
-                            variant="secondary"
+                            variant="primary"
                             loading={lifecycleOp.isPending}
-                            icon={<CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />}
+                            disabled={(analytics?.summary.total_recipients ?? 0) === 0}
+                            icon={<CheckCircle2 className="h-3.5 w-3.5" />}
                             onClick={() => lifecycleOp.mutate({ op: 'approve-and-start' })}
                           >
-                            Approve &amp; Start
+                            {pendingApprovalCount > 0
+                              ? `Approve campaign & ${pendingApprovalCount} drafts`
+                              : 'Approve & start'}
                           </Button>
                         ) : activeCampaign.state === 'paused' ? (
                           <Button
                             size="sm"
-                            variant="secondary"
+                            variant="primary"
                             loading={lifecycleOp.isPending}
-                            icon={<RotateCcw className="h-3.5 w-3.5 text-emerald-500" />}
+                            icon={<RotateCcw className="h-3.5 w-3.5" />}
                             onClick={() => lifecycleOp.mutate({ op: 'resume' })}
                           >
-                            Resume Campaign
+                            Resume campaign
                           </Button>
-                        ) : activeCampaign.state === 'active' ? (
+                        ) : activeCampaign.state === 'active' && pendingApprovalCount > 0 ? (
                           <Button
                             size="sm"
-                            variant={needsDraftApproval ? 'primary' : 'secondary'}
+                            variant="primary"
                             loading={lifecycleOp.isPending}
                             icon={<CheckCircle2 className="h-3.5 w-3.5" />}
-                            title="Bind content-hash approval to newly imported, personalized, or edited drafts"
+                            title="Bind content-hash approval to all unapproved drafts"
                             onClick={() => lifecycleOp.mutate({ op: 'approve-messages' })}
                           >
-                            {needsDraftApproval ? 'Approve Updated Drafts' : 'Approve Drafts'}
+                            Approve {pendingApprovalCount} draft{pendingApprovalCount === 1 ? '' : 's'}
                           </Button>
+                        ) : activeCampaign.state === 'active' && approvedReadyCount > 0 ? (
+                          <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                            <ShieldCheck className="h-3.5 w-3.5" />
+                            All {approvedReadyCount} approved
+                          </span>
                         ) : null}
                       </div>
                     </div>
@@ -857,35 +902,57 @@ export function CampaignsPage() {
                     {/* Stage 3: Dispatch & Track Reverts */}
                     <div className="rounded-xl border border-[var(--border)] bg-[var(--canvas)]/60 p-2.5 space-y-2">
                       <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
-                        <span>3. Dispatch &amp; Track</span>
-                        <span className="tabular-nums">{analytics?.summary.sent ?? 0} sent</span>
+                        <span>3. Send &amp; Track</span>
+                        <span className="tabular-nums">
+                          {approvedReadyCount} ready · {analytics?.summary.sent ?? 0} sent
+                        </span>
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         <Button
                           size="sm"
                           variant="secondary"
                           loading={dispatchMail.isPending}
+                          disabled={(analytics?.summary.queued ?? 0) === 0}
                           icon={<Play className="h-3.5 w-3.5" />}
                           onClick={() => dispatchMail.mutate({ dryRun: true })}
                         >
-                          Dry-Run
+                          Dry-run
                         </Button>
                         <Button
                           size="sm"
                           variant="primary"
                           loading={dispatchMail.isPending}
-                          disabled={activeCampaign.state !== 'active' || readiness?.mail_ready === false}
+                          disabled={
+                            activeCampaign.state !== 'active' ||
+                            readiness?.mail_ready === false ||
+                            approvedReadyCount === 0
+                          }
                           title={
                             readiness?.mail_ready === false
                               ? 'Configure SMTP or Gmail credentials in Settings first'
                               : activeCampaign.state !== 'active'
-                                ? 'Approve & Start this campaign before live sending'
-                                : 'Queue live email dispatch via worker'
+                                ? 'Approve & start this campaign before live sending'
+                                : approvedReadyCount === 0
+                                  ? 'Approve at least one draft in Step 2 before sending'
+                                  : `Send up to ${Math.min(approvedReadyCount, activeCampaign.daily_limit)} approved email(s) from ${readiness?.sender ?? 'your mailbox'}`
                           }
                           icon={<Send className="h-3.5 w-3.5" />}
-                          onClick={() => dispatchMail.mutate({ dryRun: false })}
+                          onClick={() => {
+                            const batch = Math.min(approvedReadyCount, activeCampaign.daily_limit);
+                            if (
+                              window.confirm(
+                                `Send ${batch} approved email${batch === 1 ? '' : 's'} from ${
+                                  readiness?.sender ?? activeCampaign.sender_name
+                                } (${(readiness?.mail_provider ?? 'mail').toUpperCase()})?`,
+                              )
+                            ) {
+                              dispatchMail.mutate({ dryRun: false });
+                            }
+                          }}
                         >
-                          Send Email
+                          {approvedReadyCount > 0
+                            ? `Send ${Math.min(approvedReadyCount, activeCampaign.daily_limit)} approved`
+                            : 'Send emails'}
                         </Button>
                         <Button
                           size="sm"
@@ -894,7 +961,7 @@ export function CampaignsPage() {
                           icon={<RefreshCw className="h-3.5 w-3.5" />}
                           onClick={() => syncReplies.mutate()}
                         >
-                          Sync Reverts
+                          Sync replies
                         </Button>
                         {activeCampaign.state === 'active' ? (
                           <Button
@@ -913,10 +980,10 @@ export function CampaignsPage() {
                     </div>
                   </div>
 
-                  {needsDraftApproval && activeCampaign.state === 'active' ? (
+                  {pendingApprovalCount > 0 && activeCampaign.state === 'active' ? (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-xs">
-                      <span className="font-medium text-amber-700 dark:text-amber-300">
-                        New or edited drafts need content-hash approval before Send Email will dispatch them.
+                      <span className="font-medium text-amber-800 dark:text-amber-300">
+                        {pendingApprovalCount} draft{pendingApprovalCount === 1 ? ' needs' : 's need'} your approval before Send emails will dispatch {pendingApprovalCount === 1 ? 'it' : 'them'}. Review individual rows below or approve all at once.
                       </span>
                       <Button
                         size="sm"
@@ -925,7 +992,7 @@ export function CampaignsPage() {
                         icon={<CheckCircle2 className="h-3.5 w-3.5" />}
                         onClick={() => lifecycleOp.mutate({ op: 'approve-messages' })}
                       >
-                        Approve Drafts Now
+                        Approve all {pendingApprovalCount}
                       </Button>
                     </div>
                   ) : null}
@@ -939,19 +1006,31 @@ export function CampaignsPage() {
               {/* Live KPI Strip */}
               <StatStrip
                 items={[
-                  { label: 'Sheet Recipients', value: analytics?.summary.total_recipients ?? 0 },
-                  { label: 'Emails Sent', value: analytics?.summary.sent ?? 0, tone: 'ok' },
+                  {
+                    label: 'Sheet Recipients',
+                    value: analytics?.summary.total_recipients ?? 0,
+                    hint: `${approvedReadyCount} approved · ${pendingApprovalCount} need approval`,
+                  },
+                  {
+                    label: 'Approved & Ready',
+                    value: approvedReadyCount,
+                    hint:
+                      pendingApprovalCount > 0
+                        ? `${pendingApprovalCount} draft${pendingApprovalCount === 1 ? '' : 's'} waiting for approval`
+                        : 'All queued drafts approved',
+                    tone: pendingApprovalCount > 0 ? 'warn' : approvedReadyCount > 0 ? 'ok' : 'neutral',
+                  },
+                  {
+                    label: 'Emails Sent',
+                    value: analytics?.summary.sent ?? 0,
+                    hint: `${analytics?.summary.failed ?? 0} failed · ${analytics?.summary.ambiguous ?? 0} ambiguous`,
+                    tone: (analytics?.summary.ambiguous ?? 0) > 0 ? 'warn' : 'ok',
+                  },
                   {
                     label: 'Reverts (Replies)',
                     value: analytics?.summary.reverted ?? 0,
-                    hint: `${analytics?.summary.reply_rate_pct ?? 0}% reply rate`,
+                    hint: `${analytics?.summary.reply_rate_pct ?? 0}% reply rate · ${analytics?.summary.interested ?? 0} interested`,
                     tone: (analytics?.summary.reverted ?? 0) > 0 ? 'ok' : 'neutral',
-                  },
-                  {
-                    label: 'Interested / Queued',
-                    value: `${analytics?.summary.interested ?? 0} / ${analytics?.summary.queued ?? 0}`,
-                    hint: `${analytics?.summary.failed ?? 0} failed · ${analytics?.summary.ambiguous ?? 0} ambiguous · ${analytics?.summary.bounced ?? 0} bounced`,
-                    tone: (analytics?.summary.ambiguous ?? 0) > 0 ? 'warn' : 'neutral',
                   },
                 ]}
               />
@@ -965,23 +1044,33 @@ export function CampaignsPage() {
 
               {/* Per-Email Delivery & Revert Ledger */}
               <Panel
-                title="Per-Email Sheet, AI Drafts & Revert Tracking"
-                description="Click any row to read/edit the personalized email or ask the AI agent to rewrite it before sending"
+                title="Per-email review, approval & delivery ledger"
+                description="Click any row to read, edit, rewrite with AI, and approve before sending — or view exact delivery details for sent emails"
                 actions={
                   <div className="flex flex-wrap gap-1.5">
-                    {(['all', 'reverted', 'sent', 'queued', 'failed', 'ambiguous'] as const).map((f) => (
+                    {(
+                      [
+                        { id: 'all', label: 'All', count: emails.length },
+                        { id: 'needs_approval', label: 'Needs approval', count: pendingApprovalCount },
+                        { id: 'approved', label: 'Approved', count: approvedReadyCount },
+                        { id: 'sent', label: 'Sent', count: analytics?.summary.sent ?? 0 },
+                        { id: 'reverted', label: 'Reverted', count: analytics?.summary.reverted ?? 0 },
+                        { id: 'failed', label: 'Failed', count: analytics?.summary.failed ?? 0 },
+                        { id: 'ambiguous', label: 'Ambiguous', count: analytics?.summary.ambiguous ?? 0 },
+                      ] as const
+                    ).map((f) => (
                       <button
-                        key={f}
+                        key={f.id}
                         type="button"
-                        onClick={() => setStatusFilter(f)}
+                        onClick={() => setStatusFilter(f.id)}
                         className={cn(
-                          'rounded-lg px-2.5 py-1 text-xs font-semibold capitalize cursor-pointer',
-                          statusFilter === f
+                          'rounded-lg px-2.5 py-1 text-xs font-semibold tabular-nums transition-colors cursor-pointer',
+                          statusFilter === f.id
                             ? 'bg-[var(--accent)] text-white'
                             : 'bg-[var(--surface-subtle)] text-[var(--muted)] hover:text-[var(--ink)]',
                         )}
                       >
-                        {f}
+                        {f.label} ({f.count})
                       </button>
                     ))}
                   </div>
@@ -992,8 +1081,8 @@ export function CampaignsPage() {
                   loading={analyticsQ.isLoading}
                   rowKey={(r, i) => `${r.recipient_id}-${r.step}-${i}`}
                   onRowClick={openInspector}
-                  emptyTitle="No recipients in this campaign yet"
-                  emptyDescription="Click '+ Excel / CSV' to upload your sheet or 'Scrape Web' to discover VCs and prospects automatically."
+                  emptyTitle="No recipients match this filter"
+                  emptyDescription="Click '+ Excel / CSV' to upload your sheet, 'Scrape Web' to discover prospects, or switch back to All."
                   columns={[
                     {
                       key: 'full_name',
@@ -1032,29 +1121,44 @@ export function CampaignsPage() {
                     },
                     {
                       key: 'status',
-                      header: 'Status',
+                      header: 'Approval & Delivery',
                       sortable: true,
                       render: (r) => (
-                        <StatusBadge
-                          status={
-                            r.reverted
-                              ? `reverted (${r.reply_class ?? 'reply'})`
-                              : r.status === 'ambiguous'
-                                ? 'ambiguous (check inbox)'
-                                : r.status
-                          }
-                          tone={
-                            r.reverted
-                              ? 'ok'
-                              : r.status === 'failed'
-                                ? 'bad'
+                        <div className="space-y-0.5">
+                          <StatusBadge
+                            status={
+                              r.reverted
+                                ? `reverted (${r.reply_class ?? 'reply'})`
                                 : r.status === 'ambiguous'
-                                  ? 'warn'
-                                  : r.status === 'sent'
-                                    ? 'info'
-                                    : 'neutral'
-                          }
-                        />
+                                  ? 'ambiguous · check mailbox'
+                                  : r.status === 'queued'
+                                    ? r.is_approved
+                                      ? 'approved · ready'
+                                      : 'needs approval'
+                                    : r.status
+                            }
+                            tone={
+                              r.reverted
+                                ? 'ok'
+                                : r.status === 'failed'
+                                  ? 'bad'
+                                  : r.status === 'ambiguous'
+                                    ? 'warn'
+                                    : r.status === 'sent'
+                                      ? 'info'
+                                      : r.status === 'queued'
+                                        ? r.is_approved
+                                          ? 'ok'
+                                          : 'warn'
+                                        : 'neutral'
+                            }
+                          />
+                          {r.status === 'queued' && r.is_approved && r.approved_by ? (
+                            <div className="text-[10px] text-[var(--muted)]">
+                              by {r.approved_by}
+                            </div>
+                          ) : null}
+                        </div>
                       ),
                     },
                     {
@@ -1064,7 +1168,9 @@ export function CampaignsPage() {
                         <div className="text-xs tabular-nums">
                           <div>{r.sent_at ? formatDateTime(r.sent_at) : '—'}</div>
                           {r.thread_id ? (
-                            <div className="font-mono text-[10px] text-[var(--subtle)]">{r.thread_id}</div>
+                            <div className="max-w-[140px] truncate font-mono text-[10px] text-[var(--subtle)]" title={r.thread_id}>
+                              {r.thread_id}
+                            </div>
                           ) : null}
                         </div>
                       ),
@@ -1075,20 +1181,35 @@ export function CampaignsPage() {
                       align: 'right',
                       render: (r) => (
                         <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-                          {r.reverted ? (
-                            <div className="max-w-[180px] truncate text-xs text-[var(--ok-ink)]" title={r.reply_snippet ?? ''}>
-                              {r.reply_snippet || r.reply_class || 'Replied'}
-                            </div>
-                          ) : (
+                          {r.status === 'queued' && !r.is_approved ? (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              loading={approveSingleEmail.isPending}
+                              icon={<CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />}
+                              onClick={() => approveSingleEmail.mutate(r.recipient_id)}
+                            >
+                              Approve
+                            </Button>
+                          ) : null}
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            icon={<Eye className="h-3.5 w-3.5" />}
+                            onClick={() => openInspector(r)}
+                          >
+                            {r.status === 'sent' || r.reverted ? 'View sent' : 'Review'}
+                          </Button>
+                          {r.status === 'sent' && !r.reverted ? (
                             <Button
                               size="sm"
                               variant="ghost"
                               icon={<MessageSquareReply className="h-3.5 w-3.5" />}
                               onClick={() => setRevertTarget({ recipient_id: r.recipient_id, full_name: r.full_name })}
                             >
-                              Log revert
+                              Log reply
                             </Button>
-                          )}
+                          ) : null}
                           {(r.status === 'queued' || r.status === 'failed') ? (
                             <Button
                               size="sm"
@@ -1102,7 +1223,7 @@ export function CampaignsPage() {
                                 }
                               }}
                             >
-                              Delete
+                              Remove
                             </Button>
                           ) : null}
                         </div>
@@ -1196,146 +1317,29 @@ export function CampaignsPage() {
         />
       ) : null}
 
-      {/* Slide-Over Email Inspector, Test Preview & Keyboard Draft Review (Alt+Left/Right, Alt+Enter) */}
-      <SlideOver
-        open={inspectRow !== null}
+      {/* Context-First Email Inspector Drawer (From/To envelope, Save & Approve, Sent Receipt) */}
+      <EmailInspectorDrawer
+        open={liveInspectRow !== null}
+        row={liveInspectRow}
+        index={inspectIndex}
+        total={filteredEmails.length}
+        campaignId={activeCampaignId}
+        campaignState={activeCampaign?.state ?? null}
+        audience={activeCampaign?.audience ?? 'investors'}
+        senderAddress={readiness?.sender}
+        mailProvider={readiness?.mail_provider}
+        mailReady={Boolean(readiness?.mail_ready)}
+        sendingTest={sendTestMail.isPending}
         onClose={() => setInspectRow(null)}
-        title={
-          inspectRow
-            ? `${inspectRow.full_name} · ${inspectRow.organization}${
-                inspectIndex >= 0 ? ` (${inspectIndex + 1} / ${filteredEmails.length})` : ''
-              }`
-            : 'Email draft'
-        }
-        description={inspectRow?.email}
-        width="xl"
-        footer={
-          inspectRow ? (
-            <div className="flex w-full flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={inspectIndex <= 0}
-                  title="Previous draft (Alt+Left)"
-                  icon={<ChevronLeft className="h-3.5 w-3.5" />}
-                  onClick={() => stepInspector(-1)}
-                >
-                  Prev
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={inspectIndex < 0 || inspectIndex >= filteredEmails.length - 1}
-                  title="Next draft (Alt+Right)"
-                  icon={<ChevronRight className="h-3.5 w-3.5" />}
-                  onClick={() => stepInspector(1)}
-                >
-                  Next
-                </Button>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  loading={sendTestMail.isPending}
-                  disabled={readiness?.mail_ready === false}
-                  title="Send a [TEST] copy of this email to your own configured sender inbox"
-                  icon={<FlaskConical className="h-3.5 w-3.5" />}
-                  onClick={() => sendTestMail.mutate(inspectRow.recipient_id)}
-                >
-                  Send Test to Me
-                </Button>
-              </div>
-              <div className="flex items-center gap-2">
-                <Button variant="secondary" onClick={() => setInspectRow(null)}>
-                  Close
-                </Button>
-                <Button
-                  variant="secondary"
-                  icon={<Save className="h-3.5 w-3.5" />}
-                  onClick={() => void saveInspectedEmail(false)}
-                >
-                  Save
-                </Button>
-                {inspectIndex >= 0 && inspectIndex < filteredEmails.length - 1 ? (
-                  <Button
-                    variant="primary"
-                    title="Save this email and jump to next recipient (Alt+Enter)"
-                    icon={<Save className="h-3.5 w-3.5" />}
-                    onClick={() => void saveInspectedEmail(true)}
-                  >
-                    Save &amp; Next
-                  </Button>
-                ) : null}
-              </div>
-            </div>
-          ) : null
-        }
-      >
-        {inspectRow ? (
-          <div className="space-y-4">
-            {inspectRow.note ? (
-              <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-3 text-xs text-[var(--ink)]">
-                <div className="font-semibold text-[var(--muted)]">Scraped Thesis / Sheet Context</div>
-                <p className="mt-1">{inspectRow.note}</p>
-              </div>
-            ) : null}
-
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-[var(--ink)]">Subject</label>
-              <input
-                value={editSubject}
-                onChange={(e) => setEditSubject(e.target.value)}
-                className="h-9 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas)] px-3 text-sm text-[var(--ink)]"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-[var(--ink)]">Email body</label>
-              <textarea
-                rows={10}
-                value={editBody}
-                onChange={(e) => setEditBody(e.target.value)}
-                className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas)] p-3 text-sm leading-relaxed text-[var(--ink)]"
-              />
-            </div>
-
-            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 space-y-2">
-              <div className="text-xs font-semibold text-[var(--ink)]">Ask AI Agent to rewrite this draft</div>
-              <div className="flex gap-2">
-                <input
-                  value={rewritePrompt}
-                  onChange={(e) => setRewritePrompt(e.target.value)}
-                  placeholder="e.g., Make it sharper and reference our deep-tech seed round…"
-                  className="h-9 flex-1 rounded-xl border border-[var(--border-strong)] bg-[var(--canvas)] px-3 text-xs text-[var(--ink)]"
-                />
-                <Button
-                  size="sm"
-                  variant="primary"
-                  disabled={!rewritePrompt.trim()}
-                  icon={<Wand2 className="h-3.5 w-3.5" />}
-                  onClick={async () => {
-                    if (!activeCampaignId) return;
-                    jelly.setExpression('thinking', 'Rewriting draft…');
-                    const res = await api.post<any>(`/api/v2/campaigns/${activeCampaignId}/ai-rewrite`, {
-                      character: activeCampaign?.audience === 'investors' ? 'atlas' : 'scout',
-                      subject: editSubject,
-                      body: editBody,
-                      instruction: rewritePrompt.trim(),
-                    });
-                    setEditBody(res.body);
-                    if (res.subject) setEditSubject(res.subject);
-                    setRewritePrompt('');
-                    jelly.setExpression(res.passed_guardrails ? 'happy' : 'alert', res.jelly?.message);
-                    toast.success('Draft rewritten by agent-service');
-                  }}
-                >
-                  Rewrite
-                </Button>
-              </div>
-            </div>
-          </div>
-        ) : null}
-      </SlideOver>
+        onStep={stepInspector}
+        onSendTest={(recipientId) => sendTestMail.mutate(recipientId)}
+        onSavedOrApproved={(advanceAfter) => {
+          refreshAll();
+          if (advanceAfter && inspectIndex >= 0 && inspectIndex + 1 < filteredEmails.length) {
+            openInspector(filteredEmails[inspectIndex + 1]);
+          }
+        }}
+      />
 
       {/* AI Scrape VCs / Fundraisers / Leads Drawer */}
       <FormDrawer
@@ -1403,8 +1407,15 @@ export function CampaignsPage() {
           setLastBanner(
             `Scraped ${res.sites_scanned} site(s): discovered ${res.discovered}, saved +${res.imported} into sheet, personalized ${res.personalized} email(s).`,
           );
-          jelly.setExpression(res.imported > 0 ? 'excited' : 'curious', res.jelly?.message);
-          toast.success(`Scraped ${res.sites_scanned} sites · +${res.imported} saved · ${res.personalized} personalized`);
+          jelly.setExpression(res.imported > 0 ? 'excited' : 'alert', res.jelly?.message);
+          if (res.discovered === 0) {
+            toast.warning(
+              res.jelly?.message ||
+                'No contacts found — check SERPAPI_KEY / TAVILY_API_KEY in Settings or paste direct VC URLs.',
+            );
+          } else {
+            toast.success(`Scraped ${res.sites_scanned} sites · +${res.imported} saved · ${res.personalized} personalized`);
+          }
           refreshAll(cid);
         }}
       />

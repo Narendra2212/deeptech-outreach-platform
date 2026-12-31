@@ -46,11 +46,20 @@ export function UrlScraperTab({
     },
     onSuccess: (res) => {
       setDirectScrapeRes(res);
-      jelly.setExpression(
-        'proud',
-        `Found ${res.discovered} prospect(s) from ${res.sites_scanned} site(s).`,
-      );
-      toast.success(`Scraped ${res.sites_scanned} site(s) · found ${res.discovered} contact(s)`);
+      if (res.discovered === 0) {
+        const firstReason = res.skipped_sites?.[0]?.reason;
+        const msg = firstReason
+          ? `Scraped ${res.sites_scanned} site(s) with 0 emails found (${firstReason}).`
+          : `Scraped ${res.sites_scanned} site(s) with 0 published contact emails found.`;
+        jelly.setExpression('alert', msg);
+        toast.warning(msg);
+      } else {
+        jelly.setExpression(
+          'proud',
+          `Found ${res.discovered} prospect(s) from ${res.sites_scanned} site(s).`,
+        );
+        toast.success(`Scraped ${res.sites_scanned} site(s) · found ${res.discovered} contact(s)`);
+      }
     },
     onError: (err: Error) => {
       jelly.setExpression('alert', err.message);

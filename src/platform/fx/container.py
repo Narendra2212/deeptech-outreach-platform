@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.platform.clients.agent_client import (
+    DynamicAgentServiceClient,
     HttpAgentServiceClient,
     OutreachAgentPort,
     UnavailableAgentClient,
@@ -70,14 +71,7 @@ def build_platform_container(
             store=store,
         )
     if agent_client is None:
-        agent_url = os.getenv("AGENT_SERVICE_URL", "").strip()
-        if agent_url:
-            agent_client = HttpAgentServiceClient(
-                base_url=agent_url,
-                service_token=os.getenv("AGENT_SERVICE_TOKEN", ""),
-            )
-        else:
-            agent_client = UnavailableAgentClient()
+        agent_client = DynamicAgentServiceClient()
 
     resolved_mail_manager = mail_manager or MailChannelManager()
 

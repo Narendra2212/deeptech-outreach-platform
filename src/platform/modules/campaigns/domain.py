@@ -187,6 +187,9 @@ class EmailTrackingRecord:
     status: Literal["queued", "sent", "failed", "ambiguous", "reverted", "suppressed"] = "queued"
     body_text: str = ""
     note: str | None = None
+    is_approved: bool = False
+    approved_by: str | None = None
+    approved_at: datetime | None = None
     sent_at: datetime | None = None
     provider: str | None = None
     provider_message_id: str | None = None

@@ -40,11 +40,66 @@ from src.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
-__all__ = ["SmtpClient", "SmtpCredentials"]
+__all__ = ["SmtpClient", "SmtpCredentials", "_discover_imap_folder"]
 
 DEFAULT_SMTP_PORT = 465
 DEFAULT_IMAP_PORT = 993
 _MSG_ID_RE = re.compile(r"<[^>\s]+>")
+_IMAP_LIST_RE = re.compile(rb'\((?P<flags>[^)]*)\)\s+"?(?P<delim>[^"\s]+)"?\s+(?P<name>.+)$')
+_SENT_FOLDER_CANDIDATES = (
+    "sent",
+    "sent items",
+    "sent messages",
+    "inbox.sent",
+    "inbox/sent",
+    "[gmail]/sent mail",
+)
+
+
+def _quote_imap_mailbox(name: str) -> str:
+    cleaned = name.strip()
+    if cleaned.startswith('"') and cleaned.endswith('"'):
+        return cleaned
+    escaped = cleaned.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
+def _discover_imap_folder(conn, folder: str) -> str | None:
+    """Resolve an IMAP folder name for 'inbox' or 'sent' across GoDaddy/M365/Gmail."""
+    target = (folder or "sent").strip().lower()
+    if target == "inbox":
+        return "INBOX"
+
+    status, raw_lines = conn.list()
+    if status != "OK" or not raw_lines:
+        return "Sent"
+
+    parsed_boxes: list[tuple[str, str]] = []
+    for line in raw_lines:
+        raw = line if isinstance(line, bytes) else str(line).encode("utf-8", "ignore")
+        match = _IMAP_LIST_RE.search(raw.strip())
+        if not match:
+            continue
+        flags = match.group("flags").decode("utf-8", "ignore").lower()
+        box_name = match.group("name").decode("utf-8", "ignore").strip().strip('"')
+        parsed_boxes.append((flags, box_name))
+
+    # 1. Prefer RFC 6154 \Sent special-use attribute
+    for flags, box_name in parsed_boxes:
+        if "\\sent" in flags:
+            return _quote_imap_mailbox(box_name)
+
+    # 2. Match common Sent folder names case-insensitively
+    for _flags, box_name in parsed_boxes:
+        if box_name.lower() in _SENT_FOLDER_CANDIDATES:
+            return _quote_imap_mailbox(box_name)
+
+    # 3. Fallback substring match for localized/nested Sent folders
+    for _flags, box_name in parsed_boxes:
+        if "sent" in box_name.lower():
+            return _quote_imap_mailbox(box_name)
+
+    return "Sent"
 
 
 def _parse_port(raw: str | int | None, *, default: int = DEFAULT_SMTP_PORT) -> int:
@@ -367,5 +422,88 @@ class SmtpClient:
             return await asyncio.to_thread(self._fetch_replies_sync, threads, days=days)
         except imaplib.IMAP4.error as exc:
             raise GmailAuthError(f"IMAP authentication/sync failed: {exc}") from exc
+        except (OSError, TimeoutError) as exc:
+            raise GmailTransientError(f"IMAP server unreachable: {exc}") from exc
+
+    def _fetch_mailbox_messages_sync(self, *, folder: str, limit: int) -> list[dict]:
+        if not self.credentials.imap_host:
+            return []
+        bounded_limit = max(1, min(limit, 50))
+        context = ssl.create_default_context()
+        conn = imaplib.IMAP4_SSL(
+            self.credentials.imap_host,
+            self.credentials.imap_port,
+            ssl_context=context,
+            timeout=self.timeout,
+        )
+        items: list[dict] = []
+        try:
+            conn.login(self.credentials.user, self.credentials.password)
+            mailbox = _discover_imap_folder(conn, folder)
+            if not mailbox:
+                return []
+            status, _ = conn.select(mailbox, readonly=True)
+            if status != "OK":
+                return []
+            status, data = conn.search(None, "ALL")
+            if status != "OK" or not data or not data[0]:
+                return []
+            msg_nums = list(reversed(data[0].split()[-bounded_limit:]))
+            for num in msg_nums:
+                fstatus, fetched = conn.fetch(num, "(RFC822)")
+                if fstatus != "OK" or not fetched or not isinstance(fetched[0], tuple):
+                    continue
+                raw_bytes = fetched[0][1]
+                if not isinstance(raw_bytes, bytes):
+                    continue
+                parsed = message_from_bytes(raw_bytes)
+                msg_id = (parsed.get("Message-ID") or f"imap-{num.decode('ascii', 'ignore')}").strip()
+                sender = parseaddr(parsed.get("From", ""))[1].strip() or _decode_header_text(
+                    parsed.get("From")
+                )
+                recipient = parseaddr(parsed.get("To", ""))[1].strip() or _decode_header_text(
+                    parsed.get("To")
+                )
+                subject = _decode_header_text(parsed.get("Subject")) or "(no subject)"
+                body_text = _extract_body_text(parsed)
+                try:
+                    dt = parsedate_to_datetime(parsed.get("Date", ""))
+                    sent_at = dt.astimezone(UTC).replace(tzinfo=None)
+                except Exception:  # noqa: BLE001
+                    sent_at = datetime.now(UTC).replace(tzinfo=None)
+
+                items.append(
+                    {
+                        "provider_message_id": msg_id,
+                        "folder": folder,
+                        "sender": sender,
+                        "recipient": recipient,
+                        "subject": subject,
+                        "body_text": body_text[:10_000],
+                        "snippet": body_text[:220],
+                        "sent_at": sent_at,
+                        "thread_id": (parsed.get("In-Reply-To") or msg_id).strip(),
+                        "rfc_message_id": msg_id,
+                    }
+                )
+        finally:
+            try:
+                conn.logout()
+            except Exception:  # noqa: BLE001
+                pass
+        return items
+
+    async def list_mailbox_messages(
+        self, *, folder: str = "sent", limit: int = 25
+    ) -> list[dict]:
+        """Fetch recent Sent or INBOX emails over IMAP (read-only)."""
+        if not self.credentials.imap_host:
+            return []
+        try:
+            return await asyncio.to_thread(
+                self._fetch_mailbox_messages_sync, folder=folder, limit=limit
+            )
+        except imaplib.IMAP4.error as exc:
+            raise GmailAuthError(f"IMAP mailbox read failed: {exc}") from exc
         except (OSError, TimeoutError) as exc:
             raise GmailTransientError(f"IMAP server unreachable: {exc}") from exc

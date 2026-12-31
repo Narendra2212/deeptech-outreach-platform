@@ -318,6 +318,41 @@ class GmailClient:
             if not page:
                 return found
 
+    async def list_mailbox_messages(
+        self, *, folder: str = "sent", limit: int = 25
+    ) -> list[dict[str, Any]]:
+        """Fetch recent Sent or Inbox messages from Gmail (requires gmail.readonly scope)."""
+        if not await self.able_to("read"):
+            raise GmailAuthError(
+                "Gmail token lacks gmail.readonly scope — reconnect Gmail OAuth with read scope to browse live mailbox history."
+            )
+        bounded_limit = max(1, min(limit, 50))
+        q = "in:sent" if folder == "sent" else "in:inbox"
+        listing = await self._call("GET", "/messages", params={"q": q, "maxResults": bounded_limit})
+        items: list[dict[str, Any]] = []
+        for entry in listing.get("messages", [])[:bounded_limit]:
+            whole = await self._call("GET", f"/messages/{entry['id']}", params={"format": "full"})
+            headers = _headers(whole)
+            body_text = _text_of(whole.get("payload", {})) or whole.get("snippet", "")
+            sent_at = datetime.fromtimestamp(int(whole["internalDate"]) / 1000, UTC).replace(
+                tzinfo=None
+            )
+            items.append(
+                {
+                    "provider_message_id": whole["id"],
+                    "folder": folder,
+                    "sender": parseaddr(headers.get("from", ""))[1] or headers.get("from", ""),
+                    "recipient": parseaddr(headers.get("to", ""))[1] or headers.get("to", ""),
+                    "subject": headers.get("subject", "(no subject)"),
+                    "body_text": body_text[:10_000],
+                    "snippet": (whole.get("snippet") or body_text[:220])[:220],
+                    "sent_at": sent_at,
+                    "thread_id": whole.get("threadId"),
+                    "rfc_message_id": headers.get("message-id"),
+                }
+            )
+        return items
+
     async def _message_id_header(self, message_id: str) -> str | None:
         """The Message-ID Gmail really used. Only known when reading is allowed."""
         if not self._scopes & ABILITIES["read"]:
