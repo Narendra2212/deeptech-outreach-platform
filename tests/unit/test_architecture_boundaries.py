@@ -81,6 +81,17 @@ def test_campaigns_non_infra_layers_have_no_sqlalchemy_and_router_has_no_commit(
         assert not bad, f"{fname} must not import sqlalchemy: {bad}"
     assert "session.commit(" not in (base / "router.py").read_text()
 
+    # Enforce the exact same strict layering across every Phase 6 bounded-context module
+    for mod_name in ("crm", "fundraising", "grants", "discovery"):
+        mod_dir = Path("src/platform/modules") / mod_name
+        for fname in ("contracts.py", "schemas.py", "service.py", "router.py"):
+            fpath = mod_dir / fname
+            if fpath.exists():
+                imports = _imports_in(fpath)
+                bad = [m for m in imports if m == "sqlalchemy" or m.startswith("sqlalchemy.")]
+                assert not bad, f"{mod_name}/{fname} must not import sqlalchemy: {bad}"
+        assert "session.commit(" not in (mod_dir / "router.py").read_text()
+
 
 @pytest.mark.asyncio
 async def test_unavailable_agent_client_fails_cleanly_with_503_error():

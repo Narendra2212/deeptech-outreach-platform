@@ -38,6 +38,10 @@ class Section(StrEnum):
     SETTINGS = "settings"
     SUPPRESSIONS = "suppressions"
     CHANNELS = "channels"
+    CRM = "crm"
+    FUNDRAISING = "fundraising"
+    GRANTS = "grants"
+    DISCOVERY = "discovery"
 
 
 #: Maps each (Section, Action) pair to the set of permissions where ANY match satisfies access.
@@ -56,6 +60,16 @@ POLICY_PERMISSION_MAP: dict[tuple[Section, Action], tuple[str, ...]] = {
     (Section.AGENTS, Action.AI_RUN): ("agents.run", "sales.write", "fundraising.write", "finance.read"),
     (Section.SETTINGS, Action.READ): ("settings.read",),
     (Section.SETTINGS, Action.UPDATE): ("settings.write",),
+    (Section.CRM, Action.READ): ("sales.read",),
+    (Section.CRM, Action.CREATE): ("sales.write",),
+    (Section.CRM, Action.UPDATE): ("sales.write",),
+    (Section.FUNDRAISING, Action.READ): ("fundraising.read",),
+    (Section.FUNDRAISING, Action.CREATE): ("fundraising.write",),
+    (Section.FUNDRAISING, Action.UPDATE): ("fundraising.write",),
+    (Section.GRANTS, Action.READ): ("fundraising.read",),
+    (Section.GRANTS, Action.CREATE): ("fundraising.write",),
+    (Section.DISCOVERY, Action.READ): ("sales.read", "fundraising.read"),
+    (Section.DISCOVERY, Action.AI_RUN): ("sales.write", "fundraising.write"),
 }
 
 
