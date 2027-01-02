@@ -1,5 +1,5 @@
 # Multi-stage build for DeepTech Outreach Platform
-FROM python:3.11-slim as builder
+FROM python:3.15-slim as builder
 
 WORKDIR /app
 
@@ -27,7 +27,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # Production stage
-FROM python:3.11-slim
+FROM python:3.15-slim
 
 WORKDIR /app
 
